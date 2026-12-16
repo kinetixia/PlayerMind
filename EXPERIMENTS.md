@@ -1,0 +1,104 @@
+# Experiments
+
+## Execution levels
+
+Every result is labelled with exactly one level. A report never mixes them up.
+
+| Level | Name in reports | What actually happened | Can it say "pass"? |
+|---|---|---|---|
+| A | read the code | Static inspection: tokenised Luau, parsed Rojo projects and constant tables. Nothing ran. | No. At most "fail" (when confirmed high-severity problems block the journey) or "inconclusive" |
+| B | checked by numbers or tests | Deterministic work: arithmetic on constants from your config, or your own test commands | Yes, for what it measured |
+| C | seen in a Studio playtest | Claude drove a running game through Roblox's Studio MCP and recorded what the tools returned | Yes, if observations were recorded |
+
+## Epistemic status
+
+| Status | Meaning |
+|---|---|
+| observed | Seen in a running game (level C only) |
+| confirmed | Parsed or computed deterministically, for example "this GetAsync isn't inside pcall" |
+| inferred | A heuristic reading of code, for example "identifiers mention pets, so there's probably a pet system" |
+| hypothetical | A guess about player experience, for example "new players may not find the shop" |
+
+## Profiles
+
+Built-in profiles: `first-time`, `casual`, `progression`, `collector`, `social`, `competitive`, `accessibility`, `adversarial`. Each has goals, an experience level, priorities, allowed actions, stopping conditions, signals to watch, assumptions and limitations, plus three numbers used by the economy model:
+
+| Profile | actions/min | patience (s) | session (min) |
+|---|---|---|---|
+| first-time | 20 | 60 | 8 |
+| casual | 25 | 120 | 10 |
+| progression | 45 | 300 | 30 |
+| collector | 30 | 180 | 20 |
+| social | 20 | 180 | 15 |
+| competitive | 60 | 240 | 25 |
+| accessibility | 12 | 120 | 10 |
+| adversarial | 600 | 600 | 10 |
+
+These numbers are assumptions chosen to be readable and easy to change. They aren't measurements of real players. Edit them or add your own profiles (see [USAGE.md](USAGE.md)). Editing a profile invalidates every result that used it.
+
+## Journeys
+
+A journey is proposed only when the mechanics it needs are present:
+
+| Journey | Needs | Offline level B via |
+|---|---|---|
+| J-onboarding | any Luau | economy model (time to first reward only) or tests |
+| J-first-reward | a currency or reward constant | economy model or tests |
+| J-first-upgrade | priced items | economy model or tests |
+| J-progression | three or more priced items | economy model or tests |
+| J-inventory | inventory, pet or egg systems | tests |
+| J-shop | shop, upgrade or tycoon buttons | tests |
+| J-session-flow | persistence or lifecycle code | tests |
+| J-multiplayer | rounds or teams | tests |
+| J-adversarial | remotes | tests |
+
+All of them can also run live (level C).
+
+## The economy model (level B)
+
+Inputs come from constant data modules (`return { ... }` or `local Config = {} ... return Config`), parsed without executing anything:
+
+- **costs**: keys containing `Price` or `Cost` (item names come from a sibling `Name` or from the table key)
+- **reward per action**: keys like `ClickReward`, `CoinsPerClick`, `Reward`, or a code pattern like `coins.Value += 5`
+- **passive income**: keys like `CashPerSecond`, `IncomePerSecond`
+- **starting balance**: keys like `StartingCoins`, or the leaderstat's initial `.Value = N`
+
+Formulas:
+
+```
+income/s                = rewardPerAction x actionsPerMinute / 60 + passiveIncomePerSecond
+secondsToAfford(item)   = max(0, cost - balance) / income/s     (items bought in price order)
+first-upgrade passes    when secondsToAfford(cheapest) <= patienceSeconds x 3
+first-reward passes     when 60 / actionsPerMinute (or 1 s of passive income) <= patienceSeconds
+progression wall        when one gap is >= 4x the previous gap and longer than 60 s
+```
+
+Limits: income is assumed constant (an upgrade that doubles income isn't modelled unless your test commands cover it), randomness such as egg odds isn't modelled, and the thresholds are heuristics, not research results.
+
+## Comparisons
+
+`/playermind:compare` analyses two snapshots the same way:
+
+- **baseline / variant**: `WORKTREE` (files on disk), a git revision (read with `git ls-tree` and `git cat-file`, never checked out), or `dir:<path>` for one of this repository's worktrees
+- **set**: numeric overrides applied to the variant's economy model only
+
+Metrics: `secondsToFirstItem`, `actionsToFirstItem`, `secondsToFirstReward`, `itemsAffordableInSession`, `maxGapRatio` (level B), and `findingsHigh`, `findingsTotal`, `mechanicsCount` (level A).
+
+Verdict:
+- **supports**: every compared profile moved in the expected direction
+- **rejects**: none moved in the expected direction
+- **cannot-determine**: mixed results, or the metric couldn't be computed
+
+Confounders are listed: every other changed file, journeys that appear or disappear, and reward changes you didn't ask for. With more than one changed file the report says the effect can't be attributed to a single change. A comparison is evidence about the model and the code. It doesn't prove how players will react.
+
+## Invalidation and reuse
+
+Each result stores what it depended on: content hashes of the relevant files, the engine version, the profile's hash, the environment and any overrides. Economy results also store a fingerprint of the economy model, so adding a new price anywhere invalidates them. Before reusing a result, PlayerMind re-derives all of this. If anything differs the result is stale and isn't reused, and `/playermind:verify` reruns stale offline results. Stale live results are listed so they can be repeated in Studio.
+
+## Live runs (level C)
+
+1. `playermind_experiment` with level C returns a protocol: prerequisites, rules, and steps that each name a capability, the Studio MCP tools Roblox documents for it, what to observe, and optionally a read-only Luau probe.
+2. Claude performs each step with the Studio MCP tools available in that session and records observations with `playermind_record_observation`.
+3. `playermind_finish_run` closes the run. If nothing was observed, the outcome is forced to inconclusive.
+
+Roblox's own playtest subagent (a Studio beta) can be used for a step. Its verdict is recorded as one observation, with a note that it can give false passes.

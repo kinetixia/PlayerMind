@@ -1,0 +1,28 @@
+{
+  "_comment": "Hand-written ground truth for the fixtures: what a careful human reviewer would list after reading the code.",
+  "simulator": {
+    "gameType": "simulator",
+    "mechanics": [["currency", "Coins"], ["leaderstat", "Rebirths"], ["remote", "Click"], ["remote", "HatchEgg"], ["persistence", "DataStore"], ["pet", "pets"], ["egg", "eggs / hatching"], ["tutorial", "tutorial / hints"], ["zone", "zones / islands"], ["inventory", "inventory"]],
+    "rules": []
+  },
+  "tycoon": {
+    "gameType": "tycoon",
+    "mechanics": [["currency", "Cash"], ["persistence", "DataStore"], ["tycoon-dropper", "droppers / collectors"], ["tycoon-button", "tycoon plots / buttons"]],
+    "rules": ["data/unprotected-datastore-call", "data/no-bindtoclose"]
+  },
+  "obby": {
+    "gameType": "obby",
+    "mechanics": [["leaderstat", "Stage"], ["checkpoint", "checkpoints"], ["hazard", "hazards"], ["persistence", "DataStore"]],
+    "rules": []
+  },
+  "rounds": {
+    "gameType": "round-based",
+    "mechanics": [["leaderstat", "Wins"], ["round", "round loop"], ["team", "teams"], ["remote", "AwardWin"], ["remote", "Damage"], ["remote", "RoundState"]],
+    "rules": ["integrity/unvalidated-remote-write", "integrity/reward-remote-no-cooldown"]
+  },
+  "broken": {
+    "gameType": "unknown",
+    "mechanics": [["currency", "Gems"], ["persistence", "DataStore"]],
+    "rules": ["reference/unresolved-require", "reference/remote-never-handled", "data/unprotected-datastore-call", "data/loaded-never-saved", "monetization/product-without-receipt"]
+  }
+}

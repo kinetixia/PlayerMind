@@ -1,1 +1,76 @@
-# PlayerMind
+# Roblox PlayerMind
+
+PlayerMind is a Claude Code plugin that helps Roblox creators check how different kinds of players are likely to get through their game. It maps the game's mechanics with file-and-line evidence, proposes player journeys, finds friction, and lets you compare a design change against the current version. It all runs locally.
+
+It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
+
+![Friction map](docs/friction-map.png)
+
+## What it does today
+
+| You ask | PlayerMind does | How sure it is |
+|---|---|---|
+| `/playermind:analyze` | Indexes Luau + Rojo files, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
+| `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
+| `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP |
+| `/playermind:friction` | Writes a friction map (Markdown + an offline HTML page) | Severity, affected profiles, evidence, confidence, fix and retest steps for each finding |
+| `/playermind:compare` | Compares a baseline with a variant: a git revision, your uncommitted edits, a worktree, or a "what if this price were 30" override | Reports `supports`, `rejects` or `cannot-determine`, plus every confounding change |
+| `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
+| `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
+
+## What it does not do
+
+- It doesn't simulate real people. Profiles like "first-time player" or "collector" are editable test configurations with stated assumptions. A profile passing a journey doesn't predict what real players will do.
+- It doesn't play your game by itself. Live (level C) runs need Roblox Studio with its MCP server, and Claude drives them with Roblox's own tools. Everything else is offline analysis, and reports say so on the first line.
+- No fun scores, retention predictions or invented percentages.
+- It doesn't upload, publish or phone home. See [PRIVACY.md](PRIVACY.md).
+
+## Install
+
+You need Node.js 20 or newer and Claude Code.
+
+```
+/plugin marketplace add kinetixia/playermind
+/plugin install playermind@playermind
+```
+
+The repository is private, so the account running Claude Code needs read access to it. Details, local installs and the optional Roblox Studio connection are covered in [INSTALLATION.md](INSTALLATION.md).
+
+## Quick start
+
+In a Roblox project folder (a Rojo project works best):
+
+```
+/playermind:init
+/playermind:analyze
+/playermind:journeys
+/playermind:experiment J-first-upgrade first-time
+/playermind:compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
+/playermind:friction
+```
+
+Then open `.playermind/reports/latest.html` in a browser. There's a full walkthrough in [USAGE.md](USAGE.md).
+
+## Documents
+
+- [PRODUCT_SCOPE.md](PRODUCT_SCOPE.md): who it's for, what's in the MVP and what isn't
+- [EXPERIMENTS.md](EXPERIMENTS.md): execution levels, profiles, journeys, metrics and formulas
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the engine, plugin and MCP server fit together
+- [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md): what else exists and where PlayerMind fits
+- [BENCHMARKS.md](BENCHMARKS.md): measured results and how to reproduce them
+- [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md)
+- [CHANGELOG.md](CHANGELOG.md)
+
+## Development
+
+```
+npm install      # dev dependencies only (TypeScript, Node types)
+npm test         # builds and runs the offline test suite
+npm run bench    # offline benchmark over the fixtures
+```
+
+`dist/` is committed so the plugin runs without a build step. PlayerMind has no runtime dependencies.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
