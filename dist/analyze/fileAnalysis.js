@@ -21,6 +21,33 @@ const KEYWORD_KINDS = [
     { re: /dropper|conveyor|collector|oreprocessor/i, kind: "tycoon-dropper", label: "droppers / collectors" },
     { re: /tycoon|plot|claim ?pad|ownership/i, kind: "tycoon-button", label: "tycoon plots / buttons" },
 ];
+const SECRET_NAME = /api[_-]?key|apikey|secret|token|password|passwd|webhook|cookie|bearer|authorization/i;
+/** What kind of credential a string literal looks like, or null. Never returns the value. */
+export function secretKind(value, toks, i) {
+    if (/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/.test(value))
+        return "Discord webhook URL";
+    if (value.includes("_|WARNING:-DO-NOT-SHARE-THIS"))
+        return ".ROBLOSECURITY cookie";
+    if (/^gh[pousr]_[A-Za-z0-9]{20,}$/.test(value))
+        return "GitHub token";
+    if (/^AKIA[0-9A-Z]{16}$/.test(value))
+        return "AWS access key";
+    if (/^sk-[A-Za-z0-9_-]{20,}$/.test(value))
+        return "API secret key";
+    if (/^xox[abposr]-[A-Za-z0-9-]{10,}$/.test(value))
+        return "Slack token";
+    // name = "..." or ["x-api-key"] = "..." with a long, placeholder-free value
+    if (value.length >= 20 && !/\s/.test(value) && !/^(your|my|insert|replace|todo|xxx|<|\$\{)/i.test(value) && !/^(.)\1+$/.test(value) && !/^https?:\/\//i.test(value)) {
+        for (let k = i - 1; k >= Math.max(0, i - 4); k--) {
+            const p = toks[k];
+            if (p.type === "op" && !["=", "[", "]", ":", "("].includes(p.value))
+                break;
+            if ((p.type === "name" || p.type === "string") && SECRET_NAME.test(p.value))
+                return "hard-coded credential";
+        }
+    }
+    return null;
+}
 function mech(kind, name, file, instancePath, lineStart, lineEnd, method, confidence, status, detail) {
     const src = { file, lineStart, lineEnd };
     if (instancePath)
@@ -105,6 +132,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
         feedbackSignals: [],
         tutorialSignals: [],
         leaderstatsLine: null,
+        hardcodedSecrets: [],
     };
     const add = (m) => {
         if (!mechanics.some((x) => x.id === m.id))
@@ -213,6 +241,11 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
             noteKeyword(t.value, t.line);
         if (t.type === "string" && t.value.length <= 40)
             noteKeyword(t.value, t.line);
+        if (t.type === "string" && t.value.length >= 12) {
+            const kind = secretKind(t.value, toks, i);
+            if (kind && !facts.hardcodedSecrets.some((x) => x.line === t.line))
+                facts.hardcodedSecrets.push({ kind, line: t.line });
+        }
         // local X = game:GetService("Y") / local X = <path>
         if (t.type === "keyword" && t.value === "local" && isName(toks[i + 1]) && isOp(toks[i + 2], "=")) {
             const name = toks[i + 1].value;

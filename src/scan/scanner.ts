@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { promises as fs, constants as fsc } from "node:fs";
 import * as path from "node:path";
 import { IgnoreMatcher } from "../util/ignore.js";
 import { SENSITIVE_PATTERNS, ALWAYS_SKIP_DIRS } from "../util/redact.js";
@@ -55,6 +55,35 @@ export function classify(rel: string): FileRecord["kind"] | null {
  * PlayerMind exclusions and the built-in sensitive-file deny list.
  * Never executes anything.
  */
+const MAX_IGNORE_FILE_BYTES = 1_000_000;
+const MAX_SOURCE_FILES = 25_000;
+const MAX_DEPTH = 64;
+
+/** Read a small text file (ignore files). Missing, oversized or odd files read as "". */
+async function readSmall(file: string): Promise<string> {
+  try {
+    const st = await fs.lstat(file);
+    if (!st.isFile() || st.size > MAX_IGNORE_FILE_BYTES) return "";
+    return await fs.readFile(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** Read a file without following a symlink swapped in after listing, and never more than max bytes. */
+async function readNoFollow(file: string, max: number): Promise<Buffer> {
+  const flags = fsc.O_RDONLY | (process.platform === "win32" ? 0 : fsc.O_NOFOLLOW ?? 0);
+  const h = await fs.open(file, flags);
+  try {
+    const st = await h.stat();
+    if (!st.isFile()) throw Object.assign(new Error("not a regular file"), { code: "ENOTFILE" });
+    if (st.size > max) throw Object.assign(new Error("grew past maxFileBytes"), { code: "EFBIG" });
+    return await h.readFile();
+  } finally {
+    await h.close();
+  }
+}
+
 export async function scanProject(root: string, opts: ScanOptions): Promise<ScanResult> {
   const absRoot = path.resolve(root);
   const matcher = new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS);
@@ -63,25 +92,20 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
   const excluded: { path: string; reason: string }[] = [];
   let bytesRead = 0;
 
-  for (const name of [".playermindignore"]) {
-    try {
-      userExcludes.add(await fs.readFile(path.join(absRoot, name), "utf8"));
-    } catch {
-      /* optional */
-    }
-  }
+  userExcludes.add(await readSmall(path.join(absRoot, ".playermindignore")));
+  let limitHit = false;
 
   const gitignores = new IgnoreMatcher();
 
-  async function walk(dirAbs: string): Promise<void> {
+  async function walk(dirAbs: string, depth: number): Promise<void> {
     const relDir = relPosix(absRoot, dirAbs);
-    // pick up nested .gitignore before listing children
-    try {
-      const gi = await fs.readFile(path.join(dirAbs, ".gitignore"), "utf8");
-      gitignores.add(gi, relDir === "" ? "" : relDir);
-    } catch {
-      /* none */
+    if (depth > MAX_DEPTH) {
+      excluded.push({ path: relDir, reason: `nested deeper than ${MAX_DEPTH} folders (not scanned)` });
+      return;
     }
+    // pick up nested .gitignore before listing children
+    const gi = await readSmall(path.join(dirAbs, ".gitignore"));
+    if (gi) gitignores.add(gi, relDir === "" ? "" : relDir);
     let entries;
     try {
       entries = await fs.readdir(dirAbs, { withFileTypes: true });
@@ -104,7 +128,7 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
           excluded.push({ path: rel + "/", reason: "excluded by PlayerMind config" });
           continue;
         }
-        await walk(abs);
+        await walk(abs, depth + 1);
         continue;
       }
       if (!ent.isFile()) continue;
@@ -127,7 +151,13 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
       }
       const kind = classify(rel);
       if (!kind) continue;
-      const st = await fs.stat(abs);
+      if (files.length >= MAX_SOURCE_FILES) {
+        if (!limitHit) excluded.push({ path: rel, reason: `more than ${MAX_SOURCE_FILES} source files; the rest were not scanned (narrow it with .playermindignore)` });
+        limitHit = true;
+        continue;
+      }
+      const st = await fs.lstat(abs);
+      if (!st.isFile()) continue;
       if (st.size > opts.maxFileBytes) {
         excluded.push({ path: rel, reason: `larger than maxFileBytes (${st.size})` });
         continue;
@@ -138,11 +168,17 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         files.push({ ...prev, mtimeMs: st.mtimeMs, reused: true });
         continue;
       }
-      const buf = await fs.readFile(abs);
+      let buf: Buffer;
+      try {
+        buf = await readNoFollow(abs, opts.maxFileBytes);
+      } catch (e) {
+        excluded.push({ path: rel, reason: `unreadable: ${(e as NodeJS.ErrnoException).code ?? "error"}` });
+        continue;
+      }
       bytesRead += buf.length;
       const rec: ScannedFile = {
         path: rel,
-        size: st.size,
+        size: buf.length,
         sha256: sha256(buf),
         kind,
         mtimeMs: st.mtimeMs,
@@ -153,6 +189,6 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
     }
   }
 
-  await walk(absRoot);
+  await walk(absRoot, 0);
   return { files, excluded, bytesRead };
 }

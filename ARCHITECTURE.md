@@ -3,7 +3,7 @@
 ```
 Claude Code
  ├─ skills/                     9 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 14 tools, no network listener
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 15 tools, no network listener
         │
         ▼
    ops.ts  ─────────────── same operations back the CLI (dist/cli.js)
@@ -16,7 +16,8 @@ Claude Code
    ├─ analyze/fileAnalysis  per-file mechanics, remotes, handlers, DataStore calls, economy candidates
    ├─ analyze/project.ts    merge, require resolution, economy model, game type; per-file cache
    ├─ checks/static.ts      level A rules → findings
-   ├─ checks/tests.ts       creator test commands (argv only, timeout, redacted output)
+   ├─ checks/tests.ts       creator test commands (argv only, timeout, minimal env, redacted output)
+   ├─ checks/trust.ts       approval of exact test commands, stored outside the project
    ├─ economy/simulate.ts   level B economy model and overrides
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing

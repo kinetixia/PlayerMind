@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 (17 December 2026)
+
+A security pass. It assumes the project being analysed may have been written by someone else.
+
+- Test commands from `.playermind/config.json` now run only after you approve the exact commands (`/playermind:verify` asks, or `playermind trust-tests`). Approval is stored outside the project and resets when the commands change. Test commands get a minimal environment with no API keys or tokens, and a timeout now also stops their child processes.
+- Git is used in a way a hostile `.git/config` can't hijack: no fsmonitor, hooks, filters, pagers or external diff tools, and the working-tree check no longer uses `git status`.
+- Gitignore matching was rewritten without regular expressions. A crafted `.gitignore` could previously freeze the scanner or crash it with an invalid pattern.
+- `.playermind/` or its sub-folders being a symlink is refused, PlayerMind's JSON files are never read through symlinks, and JSON errors don't echo file contents.
+- The MCP server answers malformed messages with an error instead of getting stuck, and schema checks no longer accept inherited names like `constructor`.
+- HTML reports allow only their own script, by hash. Inline scripts and event handlers are blocked.
+- Redaction is linear-time and works field by field, so it can't corrupt structured observations.
+- The scanner caps ignore-file size, source-file count (25,000) and folder depth (64), and opens files without following symlinks.
+- New rule `integrity/hardcoded-secret`: Discord webhooks, `.ROBLOSECURITY` cookies, API keys and similar in scripts. It's critical when the script replicates to players. The value itself is never copied.
+- 9 new tests (48 total).
+
 ## 0.1.0 (16 December 2026)
 
 The first release.

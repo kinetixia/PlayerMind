@@ -1,10 +1,26 @@
 // Runs the creator's own test commands (level B). Only commands declared in
 // .playermind/config.json are eligible, they run without a shell, inside
 // the project root, with a timeout, and only when the caller passes
-// allowExec (which the plugin asks the creator to approve first).
+// allowExec AND the exact commands were approved (see trust.ts). The child
+// gets a minimal environment, never the caller's secrets.
 import { spawn } from "node:child_process";
 import { resolveInside } from "../util/fsSafe.js";
 import { redact } from "../util/redact.js";
+// Only what common Roblox tooling (rojo, lune, run-in-roblox, npm) needs to
+// start. API keys, tokens and other secrets in the parent environment are not
+// passed on to commands that come from a project file.
+const ENV_ALLOW = [
+    "PATH", "Path", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)",
+    "SystemRoot", "SYSTEMROOT", "windir", "ComSpec", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "USER", "USERNAME", "LOGNAME", "SHELL",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+];
+export function childEnv(parent = process.env) {
+    const env = { PLAYERMIND: "1" };
+    for (const k of ENV_ALLOW)
+        if (parent[k] !== undefined)
+            env[k] = parent[k];
+    return env;
+}
 export async function runTestCommand(root, t) {
     const cwd = t.cwd ? resolveInside(root, t.cwd) : root;
     const timeoutMs = (t.timeoutSec ?? 300) * 1000;
@@ -13,7 +29,9 @@ export async function runTestCommand(root, t) {
         const [cmd, ...args] = t.command;
         let out = "";
         let timedOut = false;
-        const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, env: { ...process.env, PLAYERMIND: "1" } });
+        const posix = process.platform !== "win32";
+        // Own process group on POSIX so a timeout also stops grandchildren (npm -> node -> ...).
+        const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, detached: posix, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
         const keep = (c) => {
             out += c.toString("utf8");
             if (out.length > 64_000)
@@ -23,7 +41,15 @@ export async function runTestCommand(root, t) {
         child.stderr?.on("data", keep);
         const timer = setTimeout(() => {
             timedOut = true;
-            child.kill("SIGKILL");
+            try {
+                if (posix && child.pid)
+                    process.kill(-child.pid, "SIGKILL");
+                else
+                    child.kill("SIGKILL");
+            }
+            catch {
+                child.kill("SIGKILL");
+            }
         }, timeoutMs);
         const finish = (exitCode, extra = "") => {
             clearTimeout(timer);

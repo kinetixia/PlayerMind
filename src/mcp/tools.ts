@@ -2,7 +2,7 @@
 // validated before any handler runs.
 
 import {
-  opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opMemory, opStatus, opDoctor, OpResult, isMetric,
+  opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, OpResult, isMetric,
 } from "../ops.js";
 import { METRICS } from "../compare/index.js";
 import type { LevelRequest } from "../engine.js";
@@ -184,6 +184,14 @@ export const TOOLS: ToolDef[] = [
     run: (root, a) => opFriction(root, { html: a.html !== false }),
   },
   {
+    name: "playermind_trust_tests",
+    title: "Approve test commands",
+    description: "Without hash: list the test commands from .playermind/config.json, whether they are approved on this machine, and their approval hash. With hash: approve exactly those commands. Only pass hash after showing the creator the exact commands and getting an explicit yes; never approve on your own.",
+    inputSchema: obj({ hash: s("Approval hash returned by a previous call without hash", { maxLength: 64 }) }),
+    annotations: { ...local, idempotentHint: true },
+    run: (root, a) => opTrustTests(root, typeof a.hash === "string" ? a.hash : undefined),
+  },
+  {
     name: "playermind_verify",
     title: "Verify after a change",
     description: "Re-index, report resolved/new findings and rerun stale offline experiments. allow_exec reruns configured test commands (ask the creator first).",
@@ -223,9 +231,9 @@ export function validate(schema: JsonSchema, value: unknown, at = "arguments"): 
     case "object": {
       if (value === null || typeof value !== "object" || Array.isArray(value)) return [`${at} must be an object`];
       const v = value as Record<string, unknown>;
-      for (const r of schema.required ?? []) if (v[r] === undefined) errs.push(`${at}.${r} is required`);
+      for (const r of schema.required ?? []) if (!Object.prototype.hasOwnProperty.call(v, r) || v[r] === undefined) errs.push(`${at}.${r} is required`);
       for (const [k, val] of Object.entries(v)) {
-        const ps = schema.properties?.[k];
+        const ps = schema.properties && Object.prototype.hasOwnProperty.call(schema.properties, k) ? schema.properties[k] : undefined;
         if (ps) errs.push(...validate(ps, val, `${at}.${k}`));
         else if (schema.additionalProperties === false) errs.push(`${at}.${k} is not allowed`);
         else if (schema.additionalProperties && typeof schema.additionalProperties === "object") errs.push(...validate(schema.additionalProperties, val, `${at}.${k}`));

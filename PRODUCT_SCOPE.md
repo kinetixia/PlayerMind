@@ -18,7 +18,7 @@ Most AI tools help write game code. PlayerMind helps with a different question: 
 - Baseline/variant comparison with confounder reporting
 - A friction map in Markdown and as an offline HTML page
 - Experiment memory with automatic invalidation, so results are reused only while they're still valid
-- A Claude Code plugin with 9 commands, 1 background skill, and an MCP server with 14 tools
+- A Claude Code plugin with 9 commands, 1 background skill, and an MCP server with 15 tools
 - A CLI exposing the same operations
 
 ## Deliberately not in the first release

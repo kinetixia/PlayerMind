@@ -39,7 +39,9 @@ const SECRET_VALUE_PATTERNS = [
     /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b/g,
     /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
     /\bAKIA[0-9A-Z]{16}\b/g,
-    /\b[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])/g, // long base64 blobs (Open Cloud keys look like this)
+    // long base64 blobs (Open Cloud keys look like this). The lookbehind makes
+    // each run start once, so matching stays linear on hostile input.
+    /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])/g,
     /(?<=(?:api[_-]?key|token|secret|password|webhook)\s*[=:]\s*["'])[^"']{6,}(?=["'])/gi,
     /https:\/\/(?:discord(?:app)?\.com)\/api\/webhooks\/[^\s"']+/g,
 ];
@@ -49,6 +51,25 @@ export function redact(text) {
     for (const re of SECRET_VALUE_PATTERNS)
         out = out.replace(re, "[REDACTED]");
     return out;
+}
+/** Redact every string inside a JSON-like value (keys included) without re-parsing text. */
+export function redactDeep(value, depth = 0) {
+    if (depth > 20)
+        return "[TOO DEEP]";
+    if (typeof value === "string")
+        return redact(value);
+    if (Array.isArray(value))
+        return value.map((v) => redactDeep(v, depth + 1));
+    if (value && typeof value === "object") {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (k === "__proto__" || k === "constructor" || k === "prototype")
+                continue;
+            out[redact(k)] = redactDeep(v, depth + 1);
+        }
+        return out;
+    }
+    return value;
 }
 export function looksSecretBearing(text) {
     return SECRET_VALUE_PATTERNS.some((re) => {

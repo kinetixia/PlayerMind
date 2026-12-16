@@ -84,6 +84,31 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
     }
   }
 
+  // --- credentials in scripts ---
+  const clientSide = /^(ReplicatedStorage|ReplicatedFirst|StarterPlayer|StarterGui|StarterPack|Workspace|Lighting|SoundService)\b/;
+  for (const a of analyses) {
+    for (const s of a.facts.hardcodedSecrets ?? []) {
+      const ip = index.files.find((f) => f.path === a.path)?.instancePath;
+      const replicated = a.scriptType === "client" || (ip !== undefined && clientSide.test(ip));
+      out.push(finding({
+        rule: "integrity/hardcoded-secret",
+        title: replicated ? `A ${s.kind} is in a script that players can download` : `A ${s.kind} is written into a script`,
+        category: "integrity",
+        severity: replicated ? "critical" : "high",
+        profiles: ["adversarial"],
+        scenario: "adversarial",
+        evidence: replicated
+          ? `Line ${s.line} contains a string that looks like a ${s.kind}. This script replicates to clients${ip ? ` (${ip})` : ""}, so exploiters can read it. PlayerMind did not copy the value anywhere.`
+          : `Line ${s.line} contains a string that looks like a ${s.kind}. Anyone with edit access to the place or this repository can read it. PlayerMind did not copy the value anywhere.`,
+        sources: [ref(a.path, s.line, s.line, ip)],
+        confidence: s.kind === "hard-coded credential" ? "medium" : "high",
+        status: "confirmed",
+        fix: "Revoke and replace the credential now, then load it on the server only, e.g. with HttpService:GetSecret() (Secrets Store), and never send it to clients.",
+        retest: "Run /playermind:verify and confirm this finding is resolved. Also check git history: a removed secret is still in old commits until it is revoked.",
+      }));
+    }
+  }
+
   // --- data persistence ---
   const dsCalls = facts.flatMap(({ path, f }) => f.dataStoreCalls.map((c) => ({ ...c, path })));
   const usesSessionLib = facts.some(({ f }) => f.usesSessionLibrary);

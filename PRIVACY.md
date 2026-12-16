@@ -19,9 +19,11 @@ PlayerMind is local software. This policy explains what it touches and where dat
 
 ## What PlayerMind stores
 
-Only inside `.playermind/` in your project: the index, findings, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
+Inside `.playermind/` in your project: the index, findings, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
 
-To delete everything, delete the `.playermind/` folder.
+There's one exception, outside the project: when you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
+
+To delete everything, delete the `.playermind/` folder and, if you approved test commands, that file.
 
 ## What goes to Claude
 

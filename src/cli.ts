@@ -4,7 +4,7 @@
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
 import {
-  opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
+  opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
 } from "./ops.js";
 import type { LevelRequest } from "./engine.js";
 import type { Outcome } from "./types.js";
@@ -27,6 +27,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
           [--set key=value]... [--profiles a,b] [--hypothesis TEXT]
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
   verify [--allow-exec]         recheck findings and rerun stale experiments
+  trust-tests [HASH]            show the configured test commands; approve them with their HASH
   memory                        still-valid facts from earlier experiments
   status                        project, index and experiment status
   doctor                        diagnose setup
@@ -139,6 +140,7 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       case "friction": res = await opFriction(root, { html: !args.flags["no-html"] }); break;
+      case "trust-tests": res = await opTrustTests(root, rest[0]); break;
       case "verify": res = await opVerify(root, { allowExec: !!args.flags["allow-exec"] }); break;
       case "memory": res = await opMemory(root); break;
       case "status": res = await opStatus(root); break;

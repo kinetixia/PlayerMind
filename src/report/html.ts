@@ -7,7 +7,31 @@
 // (Transparency 0.6), the way Studio shows things that aren't really there.
 
 import type { Comparison, ExperimentRun, Finding, Journey, Profile, ProjectIndex, Severity } from "../types.js";
+import { createHash } from "node:crypto";
 import { simulateEconomy, THRESHOLDS } from "../economy/simulate.js";
+
+// The page's only script (filters). The CSP allows exactly this script by
+// hash, so even if some text slipped past escaping it could not run code.
+const FILTER_JS = `
+(function(){
+  var parts=[].slice.call(document.querySelectorAll('.part'));
+  var minis=[].slice.call(document.querySelectorAll('.plate-row li'));
+  var studs={'A-static':1,'B-deterministic':2,'C-live':3};
+  function apply(){
+    var p=document.getElementById('f-profile').value, l=+document.getElementById('f-level').value, g=document.getElementById('f-ghost').checked, shown=0;
+    parts.forEach(function(el,i){
+      var ok=(!p||(' '+el.dataset.profiles+' ').indexOf(' '+p+' ')>=0)&&(studs[el.dataset.level]>=l)&&!(g&&el.dataset.status==='hypothetical');
+      el.classList.toggle('hidden',!ok); if(minis[i]) minis[i].classList.toggle('hidden',!ok); if(ok) shown++;
+    });
+    document.querySelectorAll('.group').forEach(function(s){s.classList.toggle('hidden',!s.querySelector('.part:not(.hidden)'));});
+    document.getElementById('f-count').textContent=shown+' of '+parts.length+' shown';
+  }
+  ['f-profile','f-level','f-ghost'].forEach(function(id){document.getElementById(id).addEventListener('change',apply);});
+  var form=document.querySelector('.controls'); if(form) form.addEventListener('submit',function(e){e.preventDefault();});
+  apply();
+})();
+`;
+const FILTER_JS_HASH = `sha256-${createHash("sha256").update(FILTER_JS, "utf8").digest("base64")}`;
 
 export interface HtmlInput {
   projectName: string;
@@ -174,7 +198,7 @@ export function renderFrictionHtml(input: HtmlInput): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src '${FILTER_JS_HASH}'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>${esc(input.projectName)} friction map</title>
 <style>
@@ -320,7 +344,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
     </ul>
   </section>
 
-  <form class="controls" aria-label="Filter findings" onsubmit="return false">
+  <form class="controls" aria-label="Filter findings">
     <label>Profile <select id="f-profile"><option value="">Everyone</option>${profileIds.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}</select></label>
     <label>Tested at least <select id="f-level"><option value="0">Any level</option><option value="2">Numbers or tests</option><option value="3">Studio playtest</option></select></label>
     <label><input type="checkbox" id="f-ghost"> Hide hypotheses</label>
@@ -340,24 +364,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
 
   <footer>Made by PlayerMind ${esc(input.engineVersion)} on ${esc(input.generatedAt.slice(0, 16).replace("T", " "))} UTC from ${index.stats.filesScanned} files${index.revision ? ` at ${esc(index.revision)}` : ""}. Profiles are test configurations, not real players, and nothing here predicts how real people will behave. This file makes no network requests.</footer>
 </main>
-<script>
-(function(){
-  var parts=[].slice.call(document.querySelectorAll('.part'));
-  var minis=[].slice.call(document.querySelectorAll('.plate-row li'));
-  var studs={'A-static':1,'B-deterministic':2,'C-live':3};
-  function apply(){
-    var p=document.getElementById('f-profile').value, l=+document.getElementById('f-level').value, g=document.getElementById('f-ghost').checked, shown=0;
-    parts.forEach(function(el,i){
-      var ok=(!p||(' '+el.dataset.profiles+' ').indexOf(' '+p+' ')>=0)&&(studs[el.dataset.level]>=l)&&!(g&&el.dataset.status==='hypothetical');
-      el.classList.toggle('hidden',!ok); if(minis[i]) minis[i].classList.toggle('hidden',!ok); if(ok) shown++;
-    });
-    document.querySelectorAll('.group').forEach(function(s){s.classList.toggle('hidden',!s.querySelector('.part:not(.hidden)'));});
-    document.getElementById('f-count').textContent=shown+' of '+parts.length+' shown';
-  }
-  ['f-profile','f-level','f-ghost'].forEach(function(id){document.getElementById(id).addEventListener('change',apply);});
-  apply();
-})();
-</script>
+<script>${FILTER_JS}</script>
 </body>
 </html>
 `;

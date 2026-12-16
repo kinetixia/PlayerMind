@@ -2,7 +2,7 @@
 // PlayerMind command line. Every command works offline.
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
-import { opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
+import { opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
 import { ENGINE_VERSION } from "./version.js";
 const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
 
@@ -21,6 +21,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
           [--set key=value]... [--profiles a,b] [--hypothesis TEXT]
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
   verify [--allow-exec]         recheck findings and rerun stale experiments
+  trust-tests [HASH]            show the configured test commands; approve them with their HASH
   memory                        still-valid facts from earlier experiments
   status                        project, index and experiment status
   doctor                        diagnose setup
@@ -143,6 +144,9 @@ export async function main(argv) {
             }
             case "friction":
                 res = await opFriction(root, { html: !args.flags["no-html"] });
+                break;
+            case "trust-tests":
+                res = await opTrustTests(root, rest[0]);
                 break;
             case "verify":
                 res = await opVerify(root, { allowExec: !!args.flags["allow-exec"] });

@@ -6,6 +6,7 @@ import { scanProject } from "./scan/scanner.js";
 import { analyzeProject } from "./analyze/project.js";
 import { runStaticChecks } from "./checks/static.js";
 import { runTestCommand } from "./checks/tests.js";
+import { isTrusted, testsHash, describeCommands } from "./checks/trust.js";
 import { proposeJourneys } from "./journeys/index.js";
 import { loadProfiles, profileHash } from "./profiles/index.js";
 import { simulateEconomy, applyOverrides, FORMULAS, THRESHOLDS } from "./economy/simulate.js";
@@ -14,7 +15,7 @@ import { currentRevision } from "./compare/sources.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
 import { ENGINE_VERSION } from "./version.js";
-import { redact } from "./util/redact.js";
+import { redact, redactDeep } from "./util/redact.js";
 export class EngineError extends Error {
 }
 export class Engine {
@@ -23,6 +24,7 @@ export class Engine {
         this.ws = new Workspace(root);
     }
     async requireInit() {
+        await this.ws.assertSafe();
         if (!(await this.ws.isInitialized()))
             throw new EngineError("PlayerMind is not initialised in this project. Run /playermind:init (or `playermind init`).");
         return this.ws.config();
@@ -157,15 +159,25 @@ export class Engine {
         }
         const economyOk = !!index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond) && ["onboarding", "first-reward", "first-upgrade", "progression"].includes(journey.scenario);
         const covering = config.tests.filter((t) => t.covers?.includes(journey.scenario));
-        const canB = !!economyOk || (covering.length > 0 && !!opts.allowExec);
-        let level = requested === "A" ? "A-static" : canB ? "B-deterministic" : "A-static";
         const notes = [];
+        let execOk = false;
+        let needsApproval = false;
+        if (covering.length > 0 && opts.allowExec) {
+            execOk = await isTrusted(this.ws.root, config.tests);
+            if (!execOk) {
+                needsApproval = true;
+                notes.push(`Test commands were NOT run: they have not been approved on this machine. Show the creator these exact commands from .playermind/config.json:\n${describeCommands(config.tests)}\nIf they agree, approve them with playermind_trust_tests (or \`playermind trust-tests ${await testsHash(this.ws.root, config.tests)}\`) and run again.`);
+            }
+        }
+        const canB = !!economyOk || execOk;
+        let level = requested === "A" ? "A-static" : canB ? "B-deterministic" : "A-static";
         if (requested === "B" && !canB) {
-            notes.push(covering.length > 0 ? "Level B needs permission to run your test commands (allowExec); fell back to static inspection." : "No deterministic check is available for this journey (no economy constants and no configured tests); fell back to static inspection.");
+            if (!(covering.length > 0 && opts.allowExec))
+                notes.push(covering.length > 0 ? "Level B needs permission to run your test commands (allowExec); fell back to static inspection." : "No deterministic check is available for this journey (no economy constants and no configured tests); fell back to static inspection.");
             level = "A-static";
         }
         // reuse a still-valid identical run
-        if (!opts.fresh) {
+        if (!opts.fresh && !needsApproval) {
             const prior = await this.findReusable(journey.id, profile.id, level, overrides, index, profiles);
             if (prior)
                 return { run: prior, reused: true };
@@ -214,7 +226,7 @@ export class Engine {
                 // static observations above depend on all files too
                 run.validity = { ...v, files: { ...this.validityAll(index).files, ...v.files } };
             }
-            if (covering.length > 0 && opts.allowExec) {
+            if (covering.length > 0 && execOk) {
                 const results = [];
                 for (const t of covering)
                     results.push(await runTestCommand(this.ws.root, t));
@@ -271,6 +283,7 @@ export class Engine {
         await writeJsonAtomic(this.ws.p("runs", `${run.id}.json`), run);
     }
     async loadRun(id) {
+        await this.ws.assertSafe();
         assertSafeId(id, "run id");
         const run = await readJson(this.ws.p("runs", `${id}.json`));
         if (!run)
@@ -321,7 +334,7 @@ export class Engine {
             const json = JSON.stringify(obs.data);
             if (json.length > 20_000)
                 throw new EngineError("observation data too large (keep it under 20 KB; summarise long tool output)");
-            o.data = JSON.parse(redact(json));
+            o.data = redactDeep(obs.data);
         }
         run.observations.push(o);
         await this.saveRun(run);

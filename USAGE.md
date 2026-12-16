@@ -55,7 +55,15 @@ Declare them in `.playermind/config.json`. Each command is an argument list, nev
 }
 ```
 
-Claude asks you before running them, and they only run when you agree (`allow_exec`).
+They never run just because they're in the config, since a project you downloaded could ship its own. The first time, Claude shows you the exact commands and asks. When you agree, the approval is saved outside the project (in your user config folder) and covers exactly those commands. If anyone changes them, you're asked again. From a terminal:
+
+```
+playermind trust-tests          # list the commands and whether they're approved
+playermind trust-tests <hash>   # approve exactly these commands
+playermind experiment J-shop collector --allow-exec
+```
+
+They run without a shell, inside the project, with a timeout, and with a minimal environment: API keys, tokens and other secrets from your shell aren't passed to them.
 
 ### Live runs (level C)
 

@@ -9,6 +9,7 @@ import { indexSummary, frictionMarkdown, runMarkdown, comparisonMarkdown, findin
 import { renderFrictionHtml } from "./report/html.js";
 import { writeTextAtomic, readJson, exists } from "./util/fsSafe.js";
 import { isGitRepo } from "./compare/sources.js";
+import { isTrusted, testsHash, trustTests, describeCommands, trustFilePath } from "./checks/trust.js";
 import { ENGINE_VERSION } from "./version.js";
 export async function opInit(root) {
     const e = new Engine(root);
@@ -152,9 +153,31 @@ export async function opVerify(root, opts = {}) {
         const keys = Object.keys(r.after.metrics).filter((k) => typeof r.after.metrics[k] === "number" && r.before.metrics[k] !== r.after.metrics[k]);
         lines.push(`- ${r.after.journeyId}/${r.after.profileId} ${r.after.level}: ${r.before.outcome} -> ${r.after.outcome}${keys.length ? ` (${keys.map((k) => `${k} ${r.before.metrics[k]} -> ${r.after.metrics[k]}`).join(", ")})` : ""}`);
     }
+    if (opts.allowExec) {
+        const cfg = await e.ws.config();
+        if (cfg.tests.length && !(await isTrusted(e.ws.root, cfg.tests)))
+            lines.push(`Test commands were NOT run because they are not approved on this machine:\n${describeCommands(cfg.tests)}\nShow them to the creator; if they agree, approve with playermind_trust_tests hash=${await testsHash(e.ws.root, cfg.tests)}.`);
+    }
     for (const s of v.staleLive)
         lines.push(`- live run ${s.run.id} is stale (${s.reasons.slice(0, 3).join("; ")}); rerun it in Studio with /playermind:experiment ${s.run.journeyId} ${s.run.profileId} --level C`);
     return { text: lines.join("\n"), data: { resolved: v.resolved.length, introduced: v.introduced.length, persisting: v.persisting.length, rerun: v.rerun.map((r) => r.after.id), staleLive: v.staleLive.map((s) => s.run.id) } };
+}
+/** Show the test commands and their approval state, or approve them when the hash matches. */
+export async function opTrustTests(root, hash) {
+    const e = new Engine(root);
+    const cfg = await e.requireInit();
+    if (cfg.tests.length === 0)
+        return { text: "No test commands are configured in .playermind/config.json.", data: { tests: 0 } };
+    const current = await testsHash(e.ws.root, cfg.tests);
+    if (!hash) {
+        const trusted = await isTrusted(e.ws.root, cfg.tests);
+        return {
+            text: `Test commands in .playermind/config.json (approval ${trusted ? "GIVEN" : "NOT given"} on this machine):\n${describeCommands(cfg.tests)}\nThey run without a shell, inside the project, with a minimal environment (no API keys or tokens). To approve exactly these commands: hash=${current}`,
+            data: { trusted, hash: current },
+        };
+    }
+    await trustTests(e.ws.root, cfg.tests, hash);
+    return { text: `Approved ${cfg.tests.length} test command(s) for this project on this machine (stored outside the project in ${trustFilePath()}). Any change to them needs a new approval.`, data: { trusted: true, hash: current } };
 }
 export async function opMemory(root) {
     const e = new Engine(root);
@@ -202,6 +225,10 @@ export async function opDoctor(root) {
         try {
             const cfg = await e.ws.config();
             checks.push({ ok: true, name: "Config", detail: `valid; ${cfg.exclude.length} exclusion(s), ${cfg.tests.length} test command(s)` });
+            if (cfg.tests.length) {
+                const trusted = await isTrusted(e.ws.root, cfg.tests).catch(() => false);
+                checks.push({ ok: trusted ? true : null, name: "Test commands", detail: trusted ? "approved on this machine" : "not approved yet; they never run until the creator approves them (/playermind:verify asks)" });
+            }
         }
         catch (err) {
             checks.push({ ok: false, name: "Config", detail: err.message });

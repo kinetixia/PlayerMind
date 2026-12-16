@@ -72,13 +72,27 @@ export async function writeTextAtomic(file: string, text: string): Promise<void>
   await fs.rename(tmp, file);
 }
 
-export async function readJson<T>(file: string): Promise<T | null> {
+/**
+ * Read a JSON file PlayerMind owns. Symlinks are refused (a hostile project
+ * could point .playermind/index.json at a private file), and parse errors
+ * never echo file content back to the caller.
+ */
+export async function readJson<T>(file: string, maxBytes = 50_000_000): Promise<T | null> {
+  let text: string;
   try {
-    const text = await fs.readFile(file, "utf8");
-    return JSON.parse(text) as T;
+    const st = await fs.lstat(file);
+    if (st.isSymbolicLink()) throw new PathSafetyError(`refusing to follow a symlink: ${path.basename(file)}`);
+    if (!st.isFile()) throw new PathSafetyError(`not a file: ${path.basename(file)}`);
+    if (st.size > maxBytes) throw new PathSafetyError(`file too large: ${path.basename(file)}`);
+    text = await fs.readFile(file, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new SyntaxError(`${path.basename(file)} is not valid JSON`);
   }
 }
 

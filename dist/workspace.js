@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import { readJson, writeJsonAtomic, writeTextAtomic, exists } from "./util/fsSafe.js";
+import { readJson, writeJsonAtomic, writeTextAtomic, exists, isInside, PathSafetyError } from "./util/fsSafe.js";
 export const WORKSPACE_DIR = ".playermind";
 export const DEFAULT_CONFIG = {
     version: 1,
@@ -71,8 +71,27 @@ export class Workspace {
     async isInitialized() {
         return exists(this.p("config.json"));
     }
+    /**
+     * Refuse a .playermind/ (or any folder in it) that is a symlink or resolves
+     * outside the project, so a hostile checkout can't make PlayerMind write
+     * into, or read from, somewhere else on the machine.
+     */
+    async assertSafe() {
+        const realRoot = await fs.realpath(this.root);
+        for (const d of ["", "profiles", "runs", "comparisons", "reports", "cache"]) {
+            const full = this.p(d);
+            const st = await fs.lstat(full).catch(() => null);
+            if (!st)
+                continue;
+            if (st.isSymbolicLink() || !st.isDirectory())
+                throw new PathSafetyError(`${path.relative(this.root, full) || WORKSPACE_DIR} must be a real folder inside the project, not a link or file`);
+            if (!isInside(realRoot, await fs.realpath(full)))
+                throw new PathSafetyError(`${WORKSPACE_DIR} resolves outside the project`);
+        }
+    }
     /** Creates .playermind/ without touching any existing user file. */
     async init() {
+        await this.assertSafe();
         const created = [];
         for (const d of ["", "profiles", "runs", "comparisons", "reports"]) {
             const full = this.p(d);

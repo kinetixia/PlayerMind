@@ -1,61 +1,167 @@
 // A small, dependency-free gitignore matcher. It covers the syntax real
 // Roblox repos use: globs (*, **, ?, [..]), leading "/" anchors,
 // trailing "/" for directories, "!" negation and "#" comments.
-function globToRegex(glob, anchored) {
-    let re = "";
+//
+// Patterns come from files in the scanned project, which may be hostile, so
+// matching never uses backtracking regular expressions: a pattern is compiled
+// to tokens and matched with a linear-time state-set simulation
+// (O(pattern length x path length)). Malformed patterns can't throw.
+const MAX_PATTERN_LENGTH = 1024;
+const MAX_RULES_PER_FILE = 5000;
+function compile(glob) {
+    const out = [];
     for (let i = 0; i < glob.length; i++) {
         const c = glob[i];
         if (c === "*") {
             if (glob[i + 1] === "*") {
-                // "**/" matches zero or more directories, "/**" matches everything below
-                if (glob[i + 2] === "/") {
-                    re += "(?:.*/)?";
-                    i += 2;
+                let j = i;
+                while (glob[j] === "*")
+                    j++;
+                if (glob[j] === "/") {
+                    out.push({ t: "dirs" });
+                    i = j;
                 }
                 else {
-                    re += ".*";
-                    i += 1;
+                    out.push({ t: "globstar" });
+                    i = j - 1;
                 }
             }
-            else {
-                re += "[^/]*";
+            else if (out[out.length - 1]?.t !== "star") {
+                out.push({ t: "star" });
             }
         }
         else if (c === "?") {
-            re += "[^/]";
+            out.push({ t: "any1" });
         }
         else if (c === "[") {
-            const end = glob.indexOf("]", i + 1);
+            const end = glob.indexOf("]", i + 2);
             if (end === -1) {
-                re += "\\[";
+                out.push({ t: "lit", c: "[" });
+                continue;
             }
-            else {
-                let cls = glob.slice(i + 1, end).replace(/\\/g, "\\\\");
-                if (cls.startsWith("!"))
-                    cls = "^" + cls.slice(1);
-                re += `[${cls}]`;
-                i = end;
+            let body = glob.slice(i + 1, end);
+            let negate = false;
+            if (body.startsWith("!") || body.startsWith("^")) {
+                negate = true;
+                body = body.slice(1);
             }
+            const ranges = [];
+            for (let k = 0; k < body.length; k++) {
+                let a = body[k];
+                if (a === "\\" && k + 1 < body.length)
+                    a = body[++k];
+                if (body[k + 1] === "-" && k + 2 < body.length) {
+                    let b = body[k + 2];
+                    k += 2;
+                    if (b === "\\" && k + 1 < body.length)
+                        b = body[++k];
+                    ranges.push(a <= b ? [a, b] : [b, a]);
+                }
+                else {
+                    ranges.push([a, a]);
+                }
+            }
+            out.push({ t: "class", negate, ranges });
+            i = end;
         }
         else if (c === "\\" && i + 1 < glob.length) {
-            re += escapeRegex(glob[i + 1]);
+            out.push({ t: "lit", c: glob[i + 1] });
             i += 1;
         }
         else {
-            re += escapeRegex(c);
+            out.push({ t: "lit", c });
         }
     }
-    const prefix = anchored ? "^" : "^(?:.*/)?";
-    return new RegExp(`${prefix}${re}(?:/.*)?$`);
+    return out;
 }
-function escapeRegex(s) {
-    return s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+function classHas(tok, ch) {
+    let hit = false;
+    for (const [a, b] of tok.ranges) {
+        if (ch >= a && ch <= b) {
+            hit = true;
+            break;
+        }
+    }
+    return tok.negate ? !hit : hit;
+}
+/**
+ * Does the pattern match `s`, or a leading directory of it? Unanchored
+ * patterns may also start at any directory boundary (like "(?:.*\/)?").
+ */
+function matches(tokens, anchored, s) {
+    const n = s.length;
+    let cur = new Uint8Array(n + 1);
+    cur[0] = 1;
+    if (!anchored)
+        for (let i = 1; i <= n; i++)
+            if (s[i - 1] === "/")
+                cur[i] = 1;
+    for (const tok of tokens) {
+        const next = new Uint8Array(n + 1);
+        let any = false;
+        switch (tok.t) {
+            case "lit":
+            case "any1":
+            case "class":
+                for (let i = 0; i < n; i++) {
+                    if (!cur[i])
+                        continue;
+                    const ch = s[i];
+                    const ok = tok.t === "lit" ? ch === tok.c : ch !== "/" && (tok.t === "any1" || classHas(tok, ch));
+                    if (ok) {
+                        next[i + 1] = 1;
+                        any = true;
+                    }
+                }
+                break;
+            case "star":
+                for (let i = 0; i <= n; i++) {
+                    if (cur[i] || (i > 0 && next[i - 1] && s[i - 1] !== "/")) {
+                        next[i] = 1;
+                        any = true;
+                    }
+                }
+                break;
+            case "globstar":
+                for (let i = 0; i <= n; i++) {
+                    if (cur[i] || (i > 0 && next[i - 1])) {
+                        next[i] = 1;
+                        any = true;
+                    }
+                }
+                break;
+            case "dirs": {
+                let seen = false;
+                for (let i = 0; i <= n; i++) {
+                    if (cur[i] || (seen && i > 0 && s[i - 1] === "/")) {
+                        next[i] = 1;
+                        any = true;
+                    }
+                    if (cur[i])
+                        seen = true;
+                }
+                break;
+            }
+        }
+        if (!any)
+            return false;
+        cur = next;
+    }
+    if (cur[n])
+        return true;
+    // trailing "(?:/.*)?": the pattern matched a leading directory
+    for (let i = 1; i < n; i++)
+        if (cur[i] && s[i] === "/")
+            return true;
+    return false;
 }
 export function parseIgnore(text, base = "") {
     const rules = [];
     for (const rawLine of text.split(/\r?\n/)) {
+        if (rules.length >= MAX_RULES_PER_FILE)
+            break;
         let line = rawLine.replace(/(?<!\\)\s+$/, "");
-        if (!line || line.startsWith("#"))
+        if (!line || line.startsWith("#") || line.length > MAX_PATTERN_LENGTH)
             continue;
         let negate = false;
         if (line.startsWith("!")) {
@@ -76,7 +182,7 @@ export function parseIgnore(text, base = "") {
         const anchored = line.includes("/");
         if (line.startsWith("/"))
             line = line.slice(1);
-        rules.push({ negate, dirOnly, regex: globToRegex(line, anchored), base });
+        rules.push({ negate, dirOnly, anchored, tokens: compile(line), base });
     }
     return rules;
 }
@@ -93,6 +199,9 @@ export class IgnoreMatcher {
     ignores(rel, isDir) {
         let ignored = false;
         for (const rule of this.rules) {
+            // A later rule can only flip the state if it has the opposite sign.
+            if (ignored !== rule.negate)
+                continue;
             let subject = rel;
             if (rule.base) {
                 if (!rel.startsWith(rule.base + "/"))
@@ -104,17 +213,16 @@ export class IgnoreMatcher {
                 const parts = subject.split("/");
                 let hit = false;
                 for (let i = 1; i < parts.length; i++) {
-                    if (rule.regex.test(parts.slice(0, i).join("/"))) {
+                    if (matches(rule.tokens, rule.anchored, parts.slice(0, i).join("/"))) {
                         hit = true;
                         break;
                     }
                 }
-                if (!hit)
-                    continue;
-                ignored = !rule.negate;
+                if (hit)
+                    ignored = !rule.negate;
                 continue;
             }
-            if (rule.regex.test(subject))
+            if (matches(rule.tokens, rule.anchored, subject))
                 ignored = !rule.negate;
         }
         return ignored;

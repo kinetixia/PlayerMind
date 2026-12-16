@@ -7,7 +7,7 @@ import { Engine } from "../src/engine.js";
 import { compare, judge } from "../src/compare/index.js";
 import { simulateEconomy, applyOverrides } from "../src/economy/simulate.js";
 import { BUILTIN_PROFILES, validateProfile, loadProfiles, saveProfile } from "../src/profiles/index.js";
-import { opFriction } from "../src/ops.js";
+import { opFriction, opTrustTests } from "../src/ops.js";
 import { fixture, write } from "./helpers.js";
 
 async function ready(name: string) {
@@ -103,21 +103,62 @@ test("profile edits invalidate results; custom profiles are validated", async ()
   assert.throws(() => validateProfile({ id: "ok", name: "x", params: { actionsPerMinute: -1 } }, "t"));
 });
 
-test("configured test commands run only with allowExec, without a shell", async () => {
+test("configured test commands run only with allowExec AND an approval stored outside the project", async () => {
   const { root, e } = await ready("obby");
+  process.env.PM_TEST_SECRET = "sk-should-not-leak-1234567890";
   await write(root, ".playermind/config.json", JSON.stringify({ version: 1, tests: [
-    { name: "stage-tests", command: [process.execPath, "-e", "console.log('3 passed'); process.exit(0)"], covers: ["session-flow"] },
+    { name: "stage-tests", command: [process.execPath, "-e", "console.log('3 passed', process.env.PM_TEST_SECRET === undefined ? 'clean-env' : 'LEAKED'); process.exit(0)"], covers: ["session-flow"] },
     { name: "failing", command: [process.execPath, "-e", "process.exit(3)"], covers: ["session-flow"] },
   ] }));
   const withoutExec = await e.experiment({ journeyId: "J-session-flow", profileId: "progression", level: "B" });
   assert.equal(withoutExec.run.level, "A-static");
   assert.ok(withoutExec.run.limitations.some((l) => l.includes("allowExec")));
+
+  // allowExec alone is not enough: a cloned project could ship its own "tests"
+  const unapproved = await e.experiment({ journeyId: "J-session-flow", profileId: "progression", level: "B", allowExec: true });
+  assert.equal(unapproved.run.level, "A-static");
+  assert.equal(unapproved.run.metrics.testsPassed, undefined);
+  const note = unapproved.run.limitations.find((l) => l.includes("NOT run"))!;
+  assert.ok(note && note.includes("stage-tests") && note.includes(process.execPath), "the exact commands are shown");
+
+  const listing = await opTrustTests(root);
+  assert.equal((listing.data as { trusted: boolean }).trusted, false);
+  const hash = (listing.data as { hash: string }).hash;
+  await assert.rejects(opTrustTests(root, "0000000000000000"), /does not match/);
+  await opTrustTests(root, hash);
+  const trustFile = process.env.PLAYERMIND_TRUST_FILE!;
+  assert.ok(trustFile && !trustFile.startsWith(root), "approval lives outside the project");
+
   const withExec = await e.experiment({ journeyId: "J-session-flow", profileId: "progression", level: "B", allowExec: true });
   assert.equal(withExec.run.level, "B-deterministic");
   assert.equal(withExec.run.metrics.testsPassed, 1);
   assert.equal(withExec.run.metrics.testsFailed, 1);
   assert.equal(withExec.run.outcome, "fail");
-  assert.ok(withExec.run.observations.some((o) => o.source === "test:stage-tests" && o.summary.startsWith("PASSED")));
+  const passed = withExec.run.observations.find((o) => o.source === "test:stage-tests")!;
+  assert.ok(passed.summary.startsWith("PASSED"));
+  assert.ok(JSON.stringify(passed.data).includes("clean-env"), "secrets in the parent environment are not passed to test commands");
+
+  // changing the commands withdraws the approval
+  await write(root, ".playermind/config.json", JSON.stringify({ version: 1, tests: [
+    { name: "stage-tests", command: [process.execPath, "-e", "process.exit(0)"], covers: ["session-flow"] },
+  ] }));
+  const changed = await e.experiment({ journeyId: "J-session-flow", profileId: "progression", level: "B", allowExec: true, fresh: true });
+  assert.equal(changed.run.level, "A-static");
+  delete process.env.PM_TEST_SECRET;
+});
+
+test("test commands that hang are killed with their children", async () => {
+  const { root, e } = await ready("obby");
+  const script = "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', 'setTimeout(()=>{}, 60000)'], { stdio: 'inherit' }); setTimeout(()=>{}, 60000);";
+  await write(root, ".playermind/config.json", JSON.stringify({ version: 1, tests: [
+    { name: "hangs", command: [process.execPath, "-e", script], covers: ["session-flow"], timeoutSec: 1 },
+  ] }));
+  const hash = ((await opTrustTests(root)).data as { hash: string }).hash;
+  await opTrustTests(root, hash);
+  const started = Date.now();
+  const res = await e.experiment({ journeyId: "J-session-flow", profileId: "progression", level: "B", allowExec: true });
+  assert.ok(Date.now() - started < 15_000, "a grandchild holding stdout open does not block the run");
+  assert.ok(res.run.observations.some((o) => o.summary.startsWith("TIMED OUT")));
 });
 
 test("live run protocol: observations required, offline runs cannot be faked", async () => {
@@ -196,6 +237,8 @@ test("friction report: markdown + offline HTML with escaping and CSP", async () 
   const res = await opFriction(root);
   const html = await fs.readFile(path.join(root, ".playermind", "reports", "latest.html"), "utf8");
   assert.ok(html.includes("Content-Security-Policy"));
+  assert.ok(!/script-src[^;"]*unsafe-inline/.test(html), "scripts are allowed by hash only");
+  assert.ok(!/<[^>]*\son[a-z]+\s*=/i.test(html.replace(/"[^"]*"/g, '""')), "no inline event handlers");
   assert.ok(!html.includes("<img src=x"), "untrusted names are escaped");
   assert.ok(html.includes("&lt;img src=x"));
   assert.ok(!/(src|href)=["']https?:/i.test(html), "no external resources");

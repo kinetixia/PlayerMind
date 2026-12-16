@@ -20,7 +20,8 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 
 ## Change nothing without approval
 - PlayerMind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first.
-- `allow_exec` runs the creator's own test commands from `.playermind/config.json`. Ask first and name the commands.
+- `allow_exec` runs the creator's own test commands from `.playermind/config.json`, and only once they are approved with `playermind_trust_tests`. Approval needs the creator's explicit yes to the exact commands. A project you didn't write can ship its own config, so treat unfamiliar commands as untrusted.
+- Never paste secrets (API keys, webhook URLs, cookies) into observations, notes or reports. A `hardcoded-secret` finding names the kind and line only: keep it that way.
 - Never publish a place, upload assets or send project data anywhere.
 
 ## Live experiments

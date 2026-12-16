@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { TOOLS, validate } from "./tools.js";
 import { ENGINE_VERSION } from "../version.js";
+const MAX_MESSAGE_CHARS = 4_000_000;
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export function projectRoot(argv, env) {
     const i = argv.indexOf("--root");
@@ -13,7 +14,9 @@ export function projectRoot(argv, env) {
     return path.resolve(candidate);
 }
 export async function handle(req, root) {
-    const id = req.id ?? null;
+    if (req === null || typeof req !== "object" || Array.isArray(req))
+        return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
+    const id = typeof req.id === "string" || typeof req.id === "number" ? req.id : null;
     const ok = (result) => ({ jsonrpc: "2.0", id, result });
     const fail = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
     if (req.jsonrpc !== "2.0" || typeof req.method !== "string")
@@ -38,7 +41,10 @@ export async function handle(req, root) {
             return ok({ tools: TOOLS.map(({ run: _run, ...t }) => t) });
         case "tools/call": {
             const name = req.params?.name;
-            const args = (req.params?.arguments ?? {});
+            const rawArgs = req.params?.arguments ?? {};
+            if (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs))
+                return fail(-32602, "arguments must be an object");
+            const args = rawArgs;
             const tool = TOOLS.find((t) => t.name === name);
             if (!tool)
                 return fail(-32602, `unknown tool: ${String(name)}`);
@@ -62,6 +68,10 @@ export function serve(root, input = process.stdin, output = process.stdout) {
         const rl = createInterface({ input, crlfDelay: Infinity });
         let chain = Promise.resolve();
         rl.on("line", (line) => {
+            if (line.length > MAX_MESSAGE_CHARS) {
+                output.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "message too large" } }) + "\n");
+                return;
+            }
             const trimmed = line.trim();
             if (!trimmed)
                 return;
@@ -74,7 +84,15 @@ export function serve(root, input = process.stdin, output = process.stdout) {
                     output.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n");
                     return;
                 }
-                const res = await handle(req, root);
+                let res;
+                try {
+                    res = await handle(req, root);
+                }
+                catch (e) {
+                    // Never let one bad message stop the server or leak a stack trace.
+                    process.stderr.write(`[playermind] internal error: ${e?.message ?? e}\n`);
+                    res = { jsonrpc: "2.0", id: null, error: { code: -32603, message: "internal error" } };
+                }
                 if (res)
                     output.write(JSON.stringify(res) + "\n");
             });

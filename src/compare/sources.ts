@@ -25,9 +25,24 @@ export function validateRef(ref: string): string {
   return ref;
 }
 
+// A project's own .git/config can name programs for git to run (fsmonitor,
+// hooks, filters, pagers). PlayerMind only uses plumbing commands that read
+// objects, turns those hooks off explicitly, and never asks git to refresh
+// the index or apply filters.
+const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"), "-c", "core.pager=cat", "--no-pager"];
+
+export function gitEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...parent, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_EXTERNAL_DIFF: "" };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_INDEX_FILE;
+  delete env.GIT_CONFIG_PARAMETERS;
+  return env;
+}
+
 async function git(root: string, args: string[], maxBuffer = 64 * 1024 * 1024): Promise<string> {
   try {
-    const { stdout } = await execFileP("git", ["-C", root, ...args], { maxBuffer, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    const { stdout } = await execFileP("git", [...GIT_SAFE, "-C", root, ...args], { maxBuffer, windowsHide: true, timeout: 60_000, env: gitEnv() });
     return stdout;
   } catch (e) {
     const err = e as { stderr?: string; message: string };
@@ -46,8 +61,16 @@ export async function isGitRepo(root: string): Promise<boolean> {
 export async function currentRevision(root: string): Promise<string | undefined> {
   try {
     const rev = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"])).trim();
-    const dirty = (await git(root, ["status", "--porcelain", "--untracked-files=no"])).trim().length > 0;
-    return rev ? `${rev.slice(0, 12)}${dirty ? "+dirty" : ""}` : undefined;
+    if (!rev) return undefined;
+    // diff-index compares the index to HEAD without refreshing it, so it never
+    // runs fsmonitor or clean filters. It can over-report after a plain touch.
+    let dirty = false;
+    try {
+      await git(root, ["diff-index", "--quiet", "--no-ext-diff", "--no-textconv", "HEAD", "--"]);
+    } catch {
+      dirty = true;
+    }
+    return `${rev.slice(0, 12)}${dirty ? "+dirty" : ""}`;
   } catch {
     return undefined;
   }
@@ -88,7 +111,7 @@ export async function sourcesFromGit(root: string, ref: string, exclude: string[
 function catFileBatch(root: string, oids: string[]): Promise<Map<string, Buffer>> {
   return new Promise((resolve, reject) => {
     if (oids.length === 0) return resolve(new Map());
-    const child = spawn("git", ["-C", root, "cat-file", "--batch"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("git", [...GIT_SAFE, "-C", root, "cat-file", "--batch"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: gitEnv() });
     const chunks: Buffer[] = [];
     child.stdout.on("data", (c: Buffer) => chunks.push(c));
     child.on("error", reject);
