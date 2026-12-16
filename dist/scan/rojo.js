@@ -1,0 +1,88 @@
+import { toPosix } from "../util/fsSafe.js";
+/** Parse a *.project.json. Only reads JSON; never runs Rojo. */
+export function parseRojoProject(file, text) {
+    const errors = [];
+    let json;
+    try {
+        json = JSON.parse(text);
+    }
+    catch (e) {
+        return { file, name: "?", mappings: [], errors: [`invalid JSON: ${e.message}`] };
+    }
+    const baseDir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+    const mappings = [];
+    const walk = (node, instancePath) => {
+        if (!node || typeof node !== "object")
+            return;
+        const n = node;
+        const rawPath = typeof n.$path === "string" ? n.$path : n.$path && typeof n.$path === "object" ? n.$path.optional : undefined;
+        if (typeof rawPath === "string") {
+            const joined = normalizeJoin(baseDir, toPosix(rawPath));
+            if (joined === null)
+                errors.push(`$path escapes project: ${rawPath}`);
+            else
+                mappings.push({ fsPath: joined, instancePath: instancePath.join(".") });
+        }
+        for (const [key, child] of Object.entries(n)) {
+            if (key.startsWith("$"))
+                continue;
+            walk(child, [...instancePath, key]);
+        }
+    };
+    const tree = json.tree;
+    if (!tree)
+        errors.push("missing tree");
+    else {
+        // The root node is the DataModel (or a model); its children are services.
+        const isGame = tree.$className === "DataModel";
+        walk(tree, isGame ? [] : [typeof json.name === "string" ? json.name : "Root"]);
+    }
+    mappings.sort((a, b) => b.fsPath.length - a.fsPath.length);
+    return { file, name: typeof json.name === "string" ? json.name : "?", mappings, errors };
+}
+function normalizeJoin(base, rel) {
+    const parts = (base ? base.split("/") : []).concat(rel.split("/"));
+    const out = [];
+    for (const p of parts) {
+        if (p === "" || p === ".")
+            continue;
+        if (p === "..") {
+            if (out.length === 0)
+                return null;
+            out.pop();
+        }
+        else
+            out.push(p);
+    }
+    return out.join("/");
+}
+const SCRIPT_EXT = /\.(server|client)?\.?(luau|lua)$/;
+export function scriptTypeOf(file) {
+    if (/\.server\.(luau|lua)$/.test(file))
+        return "server";
+    if (/\.client\.(luau|lua)$/.test(file))
+        return "client";
+    return "module";
+}
+/** Map a project file to its Roblox instance path using the longest matching Rojo mapping. */
+export function instancePathFor(file, mappings) {
+    for (const m of mappings) {
+        if (file === m.fsPath)
+            return m.instancePath;
+        if (file.startsWith(m.fsPath + "/")) {
+            const rest = file.slice(m.fsPath.length + 1).split("/");
+            const last = rest.pop();
+            const stem = last.replace(SCRIPT_EXT, "").replace(/\.(luau|lua)$/, "");
+            if (stem !== "init")
+                rest.push(stem);
+            return [m.instancePath, ...rest].filter(Boolean).join(".");
+        }
+    }
+    return undefined;
+}
+/** The layout `rojo init` generates; used only when no project file exists, and flagged as a guess. */
+export const DEFAULT_TEMPLATE_MAPPINGS = [
+    { fsPath: "src/server", instancePath: "ServerScriptService.Server" },
+    { fsPath: "src/client", instancePath: "StarterPlayer.StarterPlayerScripts.Client" },
+    { fsPath: "src/shared", instancePath: "ReplicatedStorage.Shared" },
+];

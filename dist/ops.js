@@ -1,0 +1,249 @@
+// High-level operations shared by the CLI and the MCP server. Each returns
+// compact text for Claude plus structured data for programs.
+import * as path from "node:path";
+import { promises as fs } from "node:fs";
+import { Engine, EngineError } from "./engine.js";
+import { compare, METRICS } from "./compare/index.js";
+import { loadProfiles, saveProfile } from "./profiles/index.js";
+import { indexSummary, frictionMarkdown, runMarkdown, comparisonMarkdown, findingLine, where, LEVEL_LEGEND } from "./report/markdown.js";
+import { renderFrictionHtml } from "./report/html.js";
+import { writeTextAtomic, readJson, exists } from "./util/fsSafe.js";
+import { isGitRepo } from "./compare/sources.js";
+import { ENGINE_VERSION } from "./version.js";
+export async function opInit(root) {
+    const e = new Engine(root);
+    const { created } = await e.ws.init();
+    const r = await e.analyze();
+    return {
+        text: [
+            created.length ? `Created: ${created.join(", ")}` : "PlayerMind was already initialised; refreshed the index.",
+            "All PlayerMind data stays in .playermind/ (git-ignored by its own .gitignore). No network access, no telemetry.",
+            `Indexed ${r.index.stats.filesScanned} files (${r.index.stats.luauFiles} Luau), excluded ${r.index.excluded.length}.`,
+            `Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}). Mechanics: ${r.index.mechanics.length}. Findings: ${r.findings.length}. Journeys: ${r.journeys.length}.`,
+            "Next: /playermind:analyze for the full picture, or /playermind:journeys to pick what to test.",
+        ].join("\n"),
+        data: { created, stats: r.index.stats },
+    };
+}
+export async function opAnalyze(root, opts = {}) {
+    const e = new Engine(root);
+    const r = await e.analyze(opts);
+    const top = r.findings.slice(0, 8).map((f) => `- ${findingLine(f)}`);
+    return {
+        text: `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}`,
+        data: { gameType: r.index.gameType, mechanics: r.index.mechanics.length, findings: r.findings.length, journeys: r.journeys.map((j) => j.id) },
+    };
+}
+export async function opQuery(root, q) {
+    const e = new Engine(root);
+    await e.requireInit();
+    const index = (await e.loadIndex()) ?? (await e.analyze()).index;
+    const text = q.text?.toLowerCase();
+    const hits = index.mechanics.filter((m) => (!q.kind || m.kind === q.kind) &&
+        (!text || m.name.toLowerCase().includes(text) || (m.detail ?? "").toLowerCase().includes(text)) &&
+        (!q.file || m.provenance.sources.some((s) => s.file === q.file)));
+    return {
+        text: hits.length
+            ? hits.slice(0, 40).map((m) => `${m.id} | ${m.kind} | ${m.name} | ${m.provenance.status}/${m.provenance.confidence} via ${m.provenance.method} | ${m.provenance.sources.slice(0, 4).map(where).join(", ")}`).join("\n")
+            : "No mechanics match. Try a broader query or rerun /playermind:analyze.",
+        data: hits.slice(0, 100),
+    };
+}
+export async function opJourneys(root) {
+    const e = new Engine(root);
+    const r = await e.current();
+    const { profiles } = await loadProfiles(e.ws);
+    const lines = [`${r.journeys.length} journeys grounded in this project's code. ${LEVEL_LEGEND}`, ""];
+    for (const j of r.journeys) {
+        lines.push(`## ${j.id}: ${j.title}`);
+        lines.push(`Why: ${j.rationale}`);
+        lines.push(`Profiles: ${j.profiles.join(", ")} | Runnable at: ${j.levels.join(", ")}`);
+        for (const s of j.steps)
+            lines.push(`  ${s.n}. ${s.intent} -> expect: ${s.expect}${s.evidence.length ? ` (evidence: ${s.evidence.slice(0, 3).join(", ")})` : " (no code evidence)"}`);
+        for (const u of j.unknowns)
+            lines.push(`  unknown: ${u}`);
+        lines.push("");
+    }
+    lines.push(`Profiles available: ${profiles.map((p) => `${p.id}${p.builtin ? "" : " (custom)"}`).join(", ")}`);
+    return { text: lines.join("\n"), data: r.journeys };
+}
+export async function opProfiles(root, add) {
+    const e = new Engine(root);
+    await e.requireInit();
+    if (add !== undefined) {
+        const p = await saveProfile(e.ws, add);
+        return { text: `Saved profile ${p.id} to .playermind/profiles/${p.id}.json`, data: p };
+    }
+    const { profiles, errors } = await loadProfiles(e.ws);
+    const lines = profiles.map((p) => `- ${p.id}${p.builtin ? "" : " (custom)"}: ${p.name}. ${p.summary} [pace ${p.params.actionsPerMinute}/min, patience ${p.params.patienceSeconds}s, session ${p.params.sessionMinutes}min]`);
+    if (errors.length)
+        lines.push("", "Profile errors:", ...errors.map((x) => `- ${x}`));
+    lines.push("", "Profiles are editable test configurations, not models of real people.");
+    return { text: lines.join("\n"), data: profiles };
+}
+export async function opExperiment(root, o) {
+    const e = new Engine(root);
+    const res = await e.experiment(o);
+    let text = runMarkdown(res.run, res.reused);
+    if (res.plan) {
+        const p = res.plan;
+        text += `\n\n## Live protocol (follow with the Roblox Studio MCP tools, then record)\nPrerequisites:\n${p.prerequisites.map((x) => `- ${x}`).join("\n")}\nRules:\n${p.rules.map((x) => `- ${x}`).join("\n")}\nSteps:\n${p.steps
+            .map((s) => `${s.n}. ${s.intent} | needs: ${s.capability} | tools: ${s.suggestedTools.join(", ")} | observe: ${s.observe}${s.probe ? `\n   probe (Server datamodel, read-only):\n${s.probe.split("\n").map((l) => `     ${l}`).join("\n")}` : ""}`)
+            .join("\n")}\nWhen done: playermind_finish_run with run_id=${res.run.id}.`;
+    }
+    return { text, data: { run: res.run, reused: res.reused } };
+}
+export async function opObserve(root, runId, obs) {
+    const e = new Engine(root);
+    const run = await e.recordObservation(runId, obs);
+    return { text: `Recorded observation #${run.observations.length} on ${runId}.`, data: { count: run.observations.length } };
+}
+export async function opFinish(root, runId, outcome, notes, metrics) {
+    const e = new Engine(root);
+    const run = await e.finishRun(runId, outcome, notes, metrics);
+    return { text: runMarkdown(run), data: run };
+}
+export async function opCompare(root, o) {
+    const e = new Engine(root);
+    const c = await compare(e, o);
+    return { text: comparisonMarkdown(c), data: c };
+}
+export async function opFriction(root, opts = {}) {
+    const e = new Engine(root);
+    await e.requireInit();
+    const { findings, index, runs, journeys, profiles } = await e.frictionFindings();
+    const name = path.basename(e.ws.root);
+    const md = frictionMarkdown(findings, index, runs, name);
+    const stamp = new Date().toISOString().replace(/[:]/g, "-").replace(/\.\d+Z$/, "Z");
+    const mdPath = e.ws.p("reports", `friction-${stamp}.md`);
+    await writeTextAtomic(mdPath, md);
+    const written = [path.relative(e.ws.root, mdPath)];
+    if (opts.html !== false) {
+        const comparisons = [];
+        for (const n of (await e.ws.listJson("comparisons")).slice(-5)) {
+            const c = await readJson(e.ws.p("comparisons", n));
+            if (c)
+                comparisons.push(c);
+        }
+        const html = renderFrictionHtml({ projectName: name, index, findings, runs, journeys, profiles, comparisons, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
+        const htmlPath = e.ws.p("reports", `friction-${stamp}.html`);
+        await writeTextAtomic(htmlPath, html);
+        await writeTextAtomic(e.ws.p("reports", "latest.html"), html);
+        written.push(path.relative(e.ws.root, htmlPath));
+    }
+    const counts = ["critical", "high", "medium", "low"].map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(", ");
+    const top = findings.slice(0, 10).map((f) => `- ${findingLine(f)}\n  fix: ${f.suggestedFix}`);
+    return {
+        text: `Friction map: ${counts}.\nWritten: ${written.join(", ")} (open the .html in a browser; it makes no network requests).\n\n${top.join("\n")}${findings.length > 10 ? `\n... ${findings.length - 10} more in the report` : ""}`,
+        data: { written, findings: findings.length },
+    };
+}
+export async function opVerify(root, opts = {}) {
+    const e = new Engine(root);
+    const v = await e.verify(opts);
+    const lines = ["# Verify"];
+    lines.push(`Findings: ${v.resolved.length} resolved, ${v.introduced.length} new, ${v.persisting.length} still present.`);
+    for (const f of v.resolved.slice(0, 10))
+        lines.push(`- resolved: ${f.title} (${where(f.provenance.sources[0])})`);
+    for (const f of v.introduced.slice(0, 10))
+        lines.push(`- NEW: ${findingLine(f)}`);
+    lines.push(`Re-ran ${v.rerun.length} stale experiment(s):`);
+    for (const r of v.rerun) {
+        const keys = Object.keys(r.after.metrics).filter((k) => typeof r.after.metrics[k] === "number" && r.before.metrics[k] !== r.after.metrics[k]);
+        lines.push(`- ${r.after.journeyId}/${r.after.profileId} ${r.after.level}: ${r.before.outcome} -> ${r.after.outcome}${keys.length ? ` (${keys.map((k) => `${k} ${r.before.metrics[k]} -> ${r.after.metrics[k]}`).join(", ")})` : ""}`);
+    }
+    for (const s of v.staleLive)
+        lines.push(`- live run ${s.run.id} is stale (${s.reasons.slice(0, 3).join("; ")}); rerun it in Studio with /playermind:experiment ${s.run.journeyId} ${s.run.profileId} --level C`);
+    return { text: lines.join("\n"), data: { resolved: v.resolved.length, introduced: v.introduced.length, persisting: v.persisting.length, rerun: v.rerun.map((r) => r.after.id), staleLive: v.staleLive.map((s) => s.run.id) } };
+}
+export async function opMemory(root) {
+    const e = new Engine(root);
+    const m = await e.memory();
+    const lines = [`${m.valid.length} still-valid fact(s), ${m.stale.length} stale.`];
+    for (const f of m.valid.slice(-25))
+        lines.push(`- [${f.level}/${f.status}] ${f.statement} (${f.evidence.join(", ")})`);
+    for (const s of m.stale.slice(-10))
+        lines.push(`- STALE: ${s.fact.statement} because ${s.reasons.slice(0, 2).join("; ")}`);
+    return { text: lines.join("\n"), data: m };
+}
+export async function opStatus(root) {
+    const e = new Engine(root);
+    if (!(await e.ws.isInitialized()))
+        return { text: "PlayerMind is not initialised here. Run /playermind:init.", data: { initialized: false } };
+    const prevIndex = await e.loadIndex();
+    const { index, findings, journeys } = await e.current();
+    const { profiles } = await loadProfiles(e.ws);
+    const changed = prevIndex ? index.files.filter((f) => prevIndex.files.find((p) => p.path === f.path)?.sha256 !== f.sha256).length : index.files.length;
+    const runs = await e.listRuns();
+    let stale = 0;
+    for (const r of runs)
+        if (!e.checkValidity(r.validity, index, profiles, r.profileId).valid)
+            stale++;
+    const byLevel = (l) => runs.filter((r) => r.level === l).length;
+    const awaiting = runs.filter((r) => r.status === "awaiting-observations");
+    const comparisons = (await e.ws.listJson("comparisons")).length;
+    const lines = [
+        `PlayerMind ${ENGINE_VERSION} | project ${path.basename(e.ws.root)}${index.revision ? ` @ ${index.revision}` : ""}`,
+        `Index: ${index.stats.filesScanned} files, ${changed} changed since the previous index, game type ${index.gameType.type} (${index.gameType.confidence}).`,
+        `Findings: ${findings.length} (${findings.filter((f) => f.severity === "high" || f.severity === "critical").length} high+). Journeys: ${journeys.length}.`,
+        `Runs: ${runs.length} (A ${byLevel("A-static")}, B ${byLevel("B-deterministic")}, C ${byLevel("C-live")}); ${stale} stale; ${awaiting.length} live run(s) awaiting observations${awaiting.length ? `: ${awaiting.map((r) => r.id).join(", ")}` : ""}.`,
+        `Comparisons: ${comparisons}. Integrations: offline analysis always on; live runs need the Roblox Studio MCP in this Claude session.`,
+    ];
+    return { text: lines.join("\n"), data: { stale, runs: runs.length, findings: findings.length } };
+}
+export async function opDoctor(root) {
+    const checks = [];
+    const major = Number(process.versions.node.split(".")[0]);
+    checks.push({ ok: major >= 20, name: "Node.js", detail: `${process.version} (needs >= 20)` });
+    const e = new Engine(root);
+    const init = await e.ws.isInitialized();
+    checks.push({ ok: init, name: "Workspace", detail: init ? ".playermind/ present" : "not initialised; run /playermind:init" });
+    if (init) {
+        try {
+            const cfg = await e.ws.config();
+            checks.push({ ok: true, name: "Config", detail: `valid; ${cfg.exclude.length} exclusion(s), ${cfg.tests.length} test command(s)` });
+        }
+        catch (err) {
+            checks.push({ ok: false, name: "Config", detail: err.message });
+        }
+        const { errors } = await loadProfiles(e.ws);
+        checks.push({ ok: errors.length === 0, name: "Profiles", detail: errors.length ? errors.join("; ") : "all valid" });
+        checks.push({ ok: await exists(e.ws.p(".gitignore")), name: "Privacy", detail: ".playermind/.gitignore keeps local data out of git" });
+    }
+    checks.push({ ok: await isGitRepo(e.ws.root), name: "Git", detail: "needed only for comparing against revisions (/playermind:compare)" });
+    let rojo = false;
+    try {
+        rojo = (await fs.readdir(e.ws.root)).some((n) => n.endsWith(".project.json"));
+    }
+    catch {
+        /* ignore */
+    }
+    checks.push({ ok: rojo ? true : null, name: "Rojo project", detail: rojo ? "found" : "not found: instance paths will be guessed or unknown (fine for Studio-first projects with exported scripts)" });
+    if (init) {
+        const index = await e.loadIndex();
+        if (index) {
+            checks.push({ ok: index.stats.luauFiles > 0 ? true : null, name: "Luau sources", detail: `${index.stats.luauFiles} file(s) indexed` });
+            const sensitive = index.excluded.filter((x) => x.reason.startsWith("sensitive")).length;
+            checks.push({ ok: true, name: "Secret exclusion", detail: `${sensitive} sensitive file(s) skipped and never read` });
+        }
+    }
+    checks.push({ ok: null, name: "Roblox Studio MCP", detail: "PlayerMind cannot see other MCP servers. Claude checks its own tool list for list_roblox_studios; install Roblox's official Studio plugin for live (level C) runs." });
+    const icon = (ok) => (ok === true ? "ok  " : ok === false ? "FAIL" : "note");
+    return { text: checks.map((c) => `${icon(c.ok)} ${c.name}: ${c.detail}`).join("\n"), data: checks };
+}
+export function parseOverrides(pairs) {
+    const out = {};
+    for (const p of pairs) {
+        const i = p.lastIndexOf("=");
+        if (i <= 0)
+            throw new EngineError(`--set expects key=value, got ${p}`);
+        const v = Number(p.slice(i + 1));
+        if (!Number.isFinite(v))
+            throw new EngineError(`--set value must be a number: ${p}`);
+        out[p.slice(0, i)] = v;
+    }
+    return out;
+}
+export function isMetric(m) {
+    return METRICS.includes(m);
+}

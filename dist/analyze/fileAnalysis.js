@@ -1,0 +1,572 @@
+// Per-file deterministic analysis of a Luau script. Pure function of the
+// file text + its instance path, so results can be cached by content hash.
+// Nothing here executes project code.
+import { tokenize, parseLuauNumber } from "../luau/lexer.js";
+import { extractModuleConstants, flatten } from "../luau/table.js";
+const CURRENCY_NAME = /^(coins?|cash|money|gems?|gold|diamonds?|bucks|points|tokens?|credits?|crystals?|shards?|souls|energy|strength|power)$/i;
+const PROGRESS_STAT = /^(stage|level|lvl|wins?|kills?|rebirths?|xp|exp|eggs? ?hatched|steps|deaths)$/i;
+const KEYWORD_KINDS = [
+    { re: /checkpoint|respawnlocation|spawnlocation/i, kind: "checkpoint", label: "checkpoints" },
+    { re: /\b(kill ?brick|lava|killpart|deadly)\b|killbrick|killpart/i, kind: "hazard", label: "hazards" },
+    { re: /intermission|round(s|state|status|time|length)?\b|^round/i, kind: "round", label: "round loop" },
+    { re: /\bteams?\b|^teams$/i, kind: "team", label: "teams" },
+    { re: /^(buy|purchase)|shop|merchant|^store$|storefront|^vendor/i, kind: "shop", label: "shop" },
+    { re: /upgrade|rebirth|multiplier/i, kind: "upgrade", label: "upgrades" },
+    { re: /inventory|backpack|equip|unequip|hotbar/i, kind: "inventory", label: "inventory" },
+    { re: /\bpets?\b|^pets?|pets?$/i, kind: "pet", label: "pets" },
+    { re: /\beggs?\b|^eggs?|hatch/i, kind: "egg", label: "eggs / hatching" },
+    { re: /island|zone|world\d|area\d|portal/i, kind: "zone", label: "zones / islands" },
+    { re: /[Qq]uest|(^|_)[Mm]issions?|Mission|[Oo]bjective|[Aa]chievement/, kind: "quest", label: "quests" },
+    { re: /tutorial|onboard|hint|guide ?arrow|walkthrough|firsttime|first_time|newplayer/i, kind: "tutorial", label: "tutorial / hints" },
+    { re: /dropper|conveyor|collector|oreprocessor/i, kind: "tycoon-dropper", label: "droppers / collectors" },
+    { re: /tycoon|plot|claim ?pad|ownership/i, kind: "tycoon-button", label: "tycoon plots / buttons" },
+];
+function mech(kind, name, file, instancePath, lineStart, lineEnd, method, confidence, status, detail) {
+    const src = { file, lineStart, lineEnd };
+    if (instancePath)
+        src.instancePath = instancePath;
+    const m = {
+        id: `${kind}:${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}:${file}`,
+        kind,
+        name,
+        provenance: { sources: [src], method, confidence, status },
+    };
+    if (detail)
+        m.detail = detail;
+    return m;
+}
+function isOp(t, v) {
+    return !!t && t.type === "op" && t.value === v;
+}
+function isName(t, v) {
+    return !!t && t.type === "name" && (v === undefined || t.value === v);
+}
+/** Find index of the token that closes the block opened at `start` (a `function` keyword). */
+function blockEnd(toks, start) {
+    let depth = 0;
+    for (let i = start; i < toks.length; i++) {
+        const t = toks[i];
+        if (t.type !== "keyword")
+            continue;
+        if (t.value === "function" || t.value === "do" || t.value === "then" || t.value === "repeat")
+            depth++;
+        else if (t.value === "elseif")
+            depth--;
+        else if (t.value === "end" || t.value === "until") {
+            depth--;
+            if (depth === 0)
+                return i;
+        }
+    }
+    return toks.length - 1;
+}
+function lineHasPcall(toks, idx) {
+    // Walk back to the start of the statement on the same line or a wrapping pcall(function() ... end)
+    const line = toks[idx].line;
+    for (let j = idx - 1; j >= 0 && toks[j].line >= line - 0; j--) {
+        if (isName(toks[j], "pcall") || isName(toks[j], "xpcall"))
+            return true;
+    }
+    // pcall(function() <call> end) spanning lines: look back up to 40 tokens for `pcall ( function` without a closing `end` in between
+    let depth = 0;
+    for (let j = idx - 1; j >= Math.max(0, idx - 60); j--) {
+        const t = toks[j];
+        if (t.type === "keyword" && t.value === "end")
+            depth++;
+        if (t.type === "keyword" && t.value === "function") {
+            if (depth === 0)
+                return isOp(toks[j - 1], "(") && (isName(toks[j - 2], "pcall") || isName(toks[j - 2], "xpcall"));
+            depth--;
+        }
+    }
+    return false;
+}
+export function analyzeLuauFile(file, text, scriptType, instancePath) {
+    const toks = tokenize(text);
+    const mechanics = [];
+    const requires = [];
+    const economy = [];
+    const facts = {
+        dataStoreCalls: [],
+        usesDataStoreService: false,
+        usesSessionLibrary: false,
+        bindToClose: false,
+        playerRemoving: false,
+        playerAdded: false,
+        remotesCreated: [],
+        remotesFiredFromClient: [],
+        remotesHandledOnServer: [],
+        remotesFiredToClient: [],
+        remotesListenedOnClient: [],
+        remoteHandlers: [],
+        waitForChild: [],
+        promptsProductPurchase: [],
+        processReceipt: false,
+        feedbackSignals: [],
+        tutorialSignals: [],
+        leaderstatsLine: null,
+    };
+    const add = (m) => {
+        if (!mechanics.some((x) => x.id === m.id))
+            mechanics.push(m);
+    };
+    // local name -> absolute instance segments (services and aliases)
+    const aliases = new Map();
+    // local var -> Instance.new class
+    const instanceVars = new Map();
+    // local var -> leaderstat name (after .Name = "X")
+    const statVars = new Map();
+    // local var -> remote instance name (Instance.new + .Name, or :WaitForChild("X"))
+    const remoteVars = new Map();
+    const remoteName = (n) => (n ? remoteVars.get(n) ?? n : n);
+    const keywordHits = new Map();
+    const noteKeyword = (word, line) => {
+        for (const k of KEYWORD_KINDS) {
+            if (k.re.test(word)) {
+                const hit = keywordHits.get(k.kind) ?? { label: k.label, first: line, last: line, terms: new Set() };
+                hit.last = Math.max(hit.last, line);
+                hit.first = Math.min(hit.first, line);
+                if (hit.terms.size < 6)
+                    hit.terms.add(word);
+                keywordHits.set(k.kind, hit);
+            }
+        }
+    };
+    /** Parse an instance path expression starting at i; returns segments + next index. */
+    const parsePathExpr = (i) => {
+        const start = i;
+        let segments = [];
+        let relative = false;
+        const t = toks[i];
+        if (isName(t, "script")) {
+            relative = true;
+            segments = ["<script>"];
+            i++;
+        }
+        else if (isName(t, "game")) {
+            i++;
+        }
+        else if (isName(t) && aliases.has(t.value)) {
+            const a = aliases.get(t.value);
+            if (a === "script") {
+                relative = true;
+                segments = ["<script>"];
+            }
+            else
+                segments = [...a];
+            i++;
+        }
+        else {
+            // unknown base: walk past it
+            i++;
+            segments = null;
+        }
+        for (;;) {
+            if (isOp(toks[i], ".") && isName(toks[i + 1])) {
+                const f = toks[i + 1].value;
+                if (segments) {
+                    if (f === "Parent")
+                        segments.push("<parent>");
+                    else
+                        segments.push(f);
+                }
+                i += 2;
+            }
+            else if (isOp(toks[i], ":") && isName(toks[i + 1]) && isOp(toks[i + 2], "(")) {
+                const method = toks[i + 1].value;
+                const arg = toks[i + 3];
+                if ((method === "WaitForChild" || method === "FindFirstChild" || method === "GetService" || method === "FindService") && arg?.type === "string") {
+                    if (segments)
+                        segments.push(arg.value);
+                    if (method === "WaitForChild" && scriptType !== "unknown")
+                        facts.waitForChild.push({ name: arg.value, line: arg.line });
+                    // skip to closing paren
+                    let d = 0;
+                    let j = i + 2;
+                    do {
+                        if (isOp(toks[j], "("))
+                            d++;
+                        else if (isOp(toks[j], ")"))
+                            d--;
+                        j++;
+                    } while (d > 0 && j < toks.length);
+                    i = j;
+                }
+                else
+                    break;
+            }
+            else if (isOp(toks[i], "[") && toks[i + 1]?.type === "string" && isOp(toks[i + 2], "]")) {
+                if (segments)
+                    segments.push(toks[i + 1].value);
+                i += 3;
+            }
+            else
+                break;
+        }
+        const text = toks.slice(start, i).map((x) => (x.type === "string" ? JSON.stringify(x.value) : x.value)).join("");
+        return { segments, relative, next: i, text };
+    };
+    for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
+        // keyword notes from identifiers and short strings
+        if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], ".")))
+            noteKeyword(t.value, t.line);
+        if (t.type === "string" && t.value.length <= 40)
+            noteKeyword(t.value, t.line);
+        // local X = game:GetService("Y") / local X = <path>
+        if (t.type === "keyword" && t.value === "local" && isName(toks[i + 1]) && isOp(toks[i + 2], "=")) {
+            const name = toks[i + 1].value;
+            const rhs = toks[i + 3];
+            if (isName(rhs, "game") || isName(rhs, "script") || (isName(rhs) && aliases.has(rhs.value))) {
+                const p = parsePathExpr(i + 3);
+                const lastTok = toks[p.next - 2];
+                if (isOp(toks[p.next - 1], ")") && lastTok?.type === "string")
+                    remoteVars.set(name, lastTok.value);
+                if (p.segments) {
+                    if (p.relative)
+                        aliases.set(name, p.segments.length === 1 ? "script" : "script");
+                    if (!p.relative)
+                        aliases.set(name, p.segments);
+                }
+            }
+            if (isName(rhs, "Instance") && isOp(toks[i + 4], ".") && isName(toks[i + 5], "new") && toks[i + 7]?.type === "string") {
+                instanceVars.set(name, toks[i + 7].value);
+                const cls = toks[i + 7].value;
+                if (cls === "RemoteEvent" || cls === "RemoteFunction" || cls === "UnreliableRemoteEvent") {
+                    // name assigned later via .Name
+                }
+                if (cls === "Folder" && isOp(toks[i + 8], ",") === false) {
+                    /* leaderstats folder detected through its name string */
+                }
+            }
+        }
+        // require(...)
+        if (isName(t, "require") && isOp(toks[i + 1], "(")) {
+            const argTok = toks[i + 2];
+            if (argTok?.type === "number") {
+                requires.push({ line: t.line, expression: `require(${argTok.value})`, segments: null, relative: false });
+            }
+            else {
+                const p = parsePathExpr(i + 2);
+                const closed = isOp(toks[p.next], ")");
+                requires.push({ line: t.line, expression: `require(${p.text}${closed ? ")" : "...)"}`, segments: closed ? p.segments : null, relative: p.relative });
+                const last = p.segments?.[p.segments.length - 1];
+                if (last && /profileservice|profilestore|datastore2|suphisdatastore|lapis|documentservice/i.test(last))
+                    facts.usesSessionLibrary = true;
+            }
+        }
+        // X.Name = "..."
+        if (isName(t) && isOp(toks[i + 1], ".") && isName(toks[i + 2], "Name") && isOp(toks[i + 3], "=") && toks[i + 4]?.type === "string") {
+            const v = t.value;
+            const nm = toks[i + 4].value;
+            const cls = instanceVars.get(v);
+            if (cls === "RemoteEvent" || cls === "RemoteFunction" || cls === "UnreliableRemoteEvent") {
+                facts.remotesCreated.push(nm);
+                remoteVars.set(v, nm);
+                add(mech("remote", nm, file, instancePath, t.line, t.line, "luau:Instance.new-remote", "high", "confirmed", cls));
+            }
+            if (cls && /^(IntValue|NumberValue|StringValue)$/.test(cls)) {
+                statVars.set(v, nm);
+            }
+            if (nm === "leaderstats")
+                facts.leaderstatsLine = t.line;
+        }
+        if (t.type === "string" && t.value === "leaderstats" && facts.leaderstatsLine === null)
+            facts.leaderstatsLine = t.line;
+        // stat.Value = N  (starting amount)
+        if (isName(t) && statVars.has(t.value) && isOp(toks[i + 1], ".") && isName(toks[i + 2], "Value") && isOp(toks[i + 3], "=") && toks[i + 4]?.type === "number" && !isOp(toks[i + 5], "+")) {
+            const v = parseLuauNumber(toks[i + 4].value);
+            const statName = statVars.get(t.value);
+            if (v !== null && CURRENCY_NAME.test(statName))
+                economy.push({ role: "start", path: `leaderstats.${statName}`, name: statName, value: v, line: t.line, confidence: "high", method: "luau:leaderstat-initial-value" });
+        }
+        // X.Value = X.Value + N  |  X.Value += N   (reward per action, inferred)
+        if (isName(t) && isOp(toks[i + 1], ".") && isName(toks[i + 2], "Value")) {
+            let numTok;
+            if (isOp(toks[i + 3], "+=") && toks[i + 4]?.type === "number")
+                numTok = toks[i + 4];
+            if (isOp(toks[i + 3], "=") && isName(toks[i + 4], t.value) && isOp(toks[i + 5], ".") && isName(toks[i + 6], "Value") && isOp(toks[i + 7], "+") && toks[i + 8]?.type === "number")
+                numTok = toks[i + 8];
+            if (numTok) {
+                const v = parseLuauNumber(numTok.value);
+                const stat = statVars.get(t.value) ?? t.value;
+                if (v !== null && v > 0)
+                    economy.push({ role: "reward", path: `code:${stat}.Value += ${v}`, name: stat, value: v, line: t.line, confidence: "medium", method: "luau:value-increment" });
+            }
+        }
+        // DataStore
+        if (t.type === "string" && t.value === "DataStoreService")
+            facts.usesDataStoreService = true;
+        if (isOp(t, ":") && isName(toks[i + 1]) && isOp(toks[i + 2], "(")) {
+            const m = toks[i + 1].value;
+            if (/^(GetAsync|SetAsync|UpdateAsync|RemoveAsync|IncrementAsync)$/.test(m)) {
+                facts.dataStoreCalls.push({ method: m, line: t.line, protected: lineHasPcall(toks, i) });
+            }
+            if (m === "PromptProductPurchase")
+                facts.promptsProductPurchase.push(t.line);
+            if (m === "BindToClose")
+                facts.bindToClose = true;
+            if (m === "Play" || m === "Create" /* TweenService:Create */)
+                facts.feedbackSignals.push({ kind: m === "Play" ? "sound/animation" : "tween", line: t.line });
+            if (m === "SetCore" && toks[i + 3]?.type === "string" && toks[i + 3].value === "SendNotification")
+                facts.feedbackSignals.push({ kind: "notification", line: t.line });
+            if (m === "FireServer") {
+                const p = remoteName(remoteNameBefore(toks, i));
+                if (p)
+                    facts.remotesFiredFromClient.push({ name: p, line: t.line });
+            }
+            if (m === "FireClient" || m === "FireAllClients") {
+                const p = remoteName(remoteNameBefore(toks, i));
+                if (p)
+                    facts.remotesFiredToClient.push(p);
+            }
+        }
+        if (isName(t, "BindToClose"))
+            facts.bindToClose = true;
+        if (isName(t, "ProcessReceipt") && isOp(toks[i + 1], "=")) {
+            facts.processReceipt = true;
+            add(mech("monetization", "Developer product receipts", file, instancePath, t.line, t.line, "luau:ProcessReceipt", "high", "confirmed"));
+        }
+        if (isName(t, "PromptGamePassPurchase") || isName(t, "UserOwnsGamePassAsync"))
+            add(mech("monetization", "Game passes", file, instancePath, t.line, t.line, "luau:gamepass-api", "high", "confirmed"));
+        if (isName(t, "ParticleEmitter") || (t.type === "string" && /^(ParticleEmitter|Sound|Highlight|BillboardGui)$/.test(t.value)))
+            facts.feedbackSignals.push({ kind: "vfx/sfx", line: t.line });
+        if (t.type === "string" && /^(Beam|Highlight)$/.test(t.value))
+            facts.tutorialSignals.push({ kind: "visual pointer", line: t.line });
+        // Players.PlayerAdded / PlayerRemoving / CharacterAdded / Died
+        if (isOp(t, ".") && isName(toks[i + 1])) {
+            const ev = toks[i + 1].value;
+            if (ev === "PlayerAdded") {
+                facts.playerAdded = true;
+                add(mech("lifecycle", "Player joins", file, instancePath, t.line, t.line, "luau:PlayerAdded", "high", "confirmed"));
+            }
+            else if (ev === "PlayerRemoving") {
+                facts.playerRemoving = true;
+                add(mech("lifecycle", "Player leaves", file, instancePath, t.line, t.line, "luau:PlayerRemoving", "high", "confirmed"));
+            }
+            else if (ev === "CharacterAdded")
+                add(mech("lifecycle", "Character spawns", file, instancePath, t.line, t.line, "luau:CharacterAdded", "high", "confirmed"));
+            else if (ev === "Died")
+                add(mech("lifecycle", "Character dies", file, instancePath, t.line, t.line, "luau:Humanoid.Died", "high", "confirmed"));
+            else if (ev === "MouseButton1Click" || ev === "Activated") {
+                const owner = toks[i - 1]?.type === "name" ? toks[i - 1].value : "button";
+                add(mech("ui-entry", owner, file, instancePath, t.line, t.line, `luau:${ev}`, "high", "confirmed", "GUI button handler"));
+            }
+            else if (ev === "Triggered" && /prompt/i.test(toks[i - 1]?.value ?? "")) {
+                add(mech("ui-entry", toks[i - 1].value, file, instancePath, t.line, t.line, "luau:ProximityPrompt.Triggered", "high", "confirmed", "ProximityPrompt"));
+            }
+            else if (ev === "MouseClick") {
+                add(mech("ui-entry", toks[i - 1]?.value ?? "ClickDetector", file, instancePath, t.line, t.line, "luau:ClickDetector.MouseClick", "high", "confirmed", "ClickDetector"));
+            }
+            else if (ev === "OnClientEvent") {
+                const p = remoteName(remoteNameBefore(toks, i));
+                if (p)
+                    facts.remotesListenedOnClient.push(p);
+            }
+            else if (ev === "OnServerEvent" || ev === "OnServerInvoke") {
+                const remote = remoteName(remoteNameBefore(toks, i)) ?? "remote";
+                facts.remotesHandledOnServer.push(remote);
+                const h = analyzeHandler(toks, i, remote, statVars);
+                if (h)
+                    facts.remoteHandlers.push(h);
+                add(mech("remote", remote, file, instancePath, t.line, h?.endLine ?? t.line, `luau:${ev}`, "high", "confirmed", "server handler"));
+            }
+            else if (ev === "Touched") {
+                const owner = toks[i - 1]?.type === "name" ? toks[i - 1].value : "part";
+                noteKeyword(owner, t.line);
+            }
+        }
+    }
+    // leaderstats
+    if (facts.leaderstatsLine !== null) {
+        for (const [, statName] of statVars) {
+            const line = findLine(toks, statName) ?? facts.leaderstatsLine;
+            if (CURRENCY_NAME.test(statName))
+                add(mech("currency", statName, file, instancePath, line, line, "luau:leaderstats-value", "high", "confirmed", "leaderstat currency"));
+            else if (PROGRESS_STAT.test(statName))
+                add(mech("leaderstat", statName, file, instancePath, line, line, "luau:leaderstats-value", "high", "confirmed", "progress stat"));
+            else
+                add(mech("leaderstat", statName, file, instancePath, line, line, "luau:leaderstats-value", "medium", "confirmed"));
+        }
+    }
+    // persistence
+    if (facts.usesDataStoreService || facts.dataStoreCalls.length > 0 || facts.usesSessionLibrary) {
+        const first = facts.dataStoreCalls[0]?.line ?? findLine(toks, "DataStoreService") ?? 1;
+        add(mech("persistence", facts.usesSessionLibrary ? "Session-locked data library" : "DataStore", file, instancePath, first, facts.dataStoreCalls.at(-1)?.line ?? first, "luau:datastore-api", "high", "confirmed"));
+    }
+    // keyword-derived mechanics are inferred, not confirmed
+    for (const [kind, hit] of keywordHits) {
+        const terms = [...hit.terms];
+        const conf = terms.length >= 2 ? "medium" : "low";
+        add(mech(kind, hit.label, file, instancePath, hit.first, hit.last, "luau:identifier-keywords", conf, "inferred", `terms: ${terms.join(", ")}`));
+    }
+    for (const h of facts.tutorialSignals)
+        noteKeyword("hint", h.line);
+    // module constants -> economy candidates
+    if (scriptType === "module") {
+        try {
+            const mc = extractModuleConstants(text);
+            const value = mc.returned && mc.returned.kind === "table" ? mc.returned : undefined;
+            if (value) {
+                economy.push(...economyFromTable(value));
+                if (economy.some((e) => e.method.startsWith("config"))) {
+                    add(mech("config", "Game config", file, instancePath, value.line, value.kind === "table" ? value.endLine : value.line, "luau:constant-table", "high", "confirmed", "constant data module"));
+                }
+            }
+        }
+        catch {
+            /* malformed module: skip constants, keep other facts */
+        }
+    }
+    return { path: file, scriptType, mechanics, requires, economy, facts };
+}
+function findLine(toks, value) {
+    return toks.find((t) => (t.type === "string" || t.type === "name") && t.value === value)?.line;
+}
+/** Name of the remote an event/method is called on: `Remotes.BuyItem.OnServerEvent`, `remote:FireServer`, `X:WaitForChild("Buy").OnServerEvent`. */
+function remoteNameBefore(toks, i) {
+    const prev = toks[i - 1];
+    if (!prev)
+        return null;
+    if (prev.type === "name")
+        return prev.value;
+    if (isOp(prev, ")") && toks[i - 2]?.type === "string")
+        return toks[i - 2].value;
+    if (isOp(prev, "]") && toks[i - 2]?.type === "string")
+        return toks[i - 2].value;
+    return null;
+}
+const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "clamp", "IsA", "table"]);
+function analyzeHandler(toks, evIdx, remote, statVars) {
+    // .OnServerEvent:Connect(function(player, a, b) ... end)
+    let j = evIdx + 2;
+    if (isOp(toks[j], ":") && isName(toks[j + 1], "Connect") && isOp(toks[j + 2], "("))
+        j += 3;
+    else if (isOp(toks[j], "="))
+        j += 1; // OnServerInvoke = function
+    else
+        return null;
+    let fnIdx = j;
+    if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")) {
+        // handler passed by name: can't follow without a call graph
+        return { remote, line: toks[evIdx].line, endLine: toks[evIdx].line, params: [], unvalidatedWrites: [], grantsReward: false, hasCooldown: false, validatesTypes: false };
+    }
+    const params = [];
+    let k = fnIdx + 1;
+    if (isOp(toks[k], "(")) {
+        k++;
+        while (k < toks.length && !isOp(toks[k], ")")) {
+            if (isName(toks[k]))
+                params.push(toks[k].value);
+            if (isOp(toks[k], ":"))
+                k += 2; // skip type annotation name
+            else
+                k++;
+        }
+    }
+    const end = blockEnd(toks, fnIdx);
+    const body = toks.slice(k, end);
+    const clientParams = new Set(params.slice(1));
+    const validated = new Set();
+    let hasCooldown = false;
+    let grantsReward = false;
+    const unvalidatedWrites = [];
+    for (let b = 0; b < body.length; b++) {
+        const t = body[b];
+        if (isName(t) && VALIDATORS.has(t.value)) {
+            // mark params appearing in the next few tokens as validated
+            for (let c = b + 1; c < Math.min(body.length, b + 8); c++)
+                if (isName(body[c]) && clientParams.has(body[c].value))
+                    validated.add(body[c].value);
+        }
+        if (isName(t) && /^(tick|os|time|DateTime|workspace)$/.test(t.value)) {
+            const nxt = body.slice(b, b + 4).map((x) => x.value).join("");
+            if (/^(tick\(|os\.clock|os\.time|time\(|workspace:GetServerTimeNow|DateTime)/.test(nxt))
+                hasCooldown = true;
+        }
+        if (isName(t) && /cooldown|debounce|lastfire|lastused|ratelimit|throttle/i.test(t.value))
+            hasCooldown = true;
+        // comparisons with a client param count as validation (e.g. if amount > 0 and amount <= price)
+        if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "<") || isOp(body[b + 1], ">") || isOp(body[b + 1], "<=") || isOp(body[b + 1], ">=") || isOp(body[b - 1], "<") || isOp(body[b - 1], ">") || isOp(body[b - 1], "<=") || isOp(body[b - 1], ">="))) {
+            validated.add(t.value);
+        }
+        // client value passed straight into damage
+        if (isOp(t, ":") && isName(body[b + 1], "TakeDamage") && isOp(body[b + 2], "(")) {
+            for (let c = b + 3; c < body.length && !isOp(body[c], ")"); c++) {
+                const x = body[c];
+                if (isName(x) && clientParams.has(x.value) && !validated.has(x.value))
+                    unvalidatedWrites.push({ param: x.value, line: x.line });
+            }
+        }
+        // writes: X.Value = ... / X.Value += ... / Humanoid.Health -= ...
+        if (isOp(t, ".") && isName(body[b + 1]) && /^(Value|Health|WalkSpeed|JumpPower|JumpHeight|MaxHealth)$/.test(body[b + 1].value) && (isOp(body[b + 2], "=") || isOp(body[b + 2], "+=") || isOp(body[b + 2], "-="))) {
+            const target = body[b - 1]?.type === "name" ? body[b - 1].value : "";
+            const stmtLine = body[b + 2].line;
+            const rhs = [];
+            for (let c = b + 3; c < body.length && body[c].line === stmtLine; c++)
+                rhs.push(body[c]);
+            const isIncrease = isOp(body[b + 2], "+=") || rhs.some((x) => isOp(x, "+"));
+            if (isIncrease && body[b + 1].value === "Value" && (statVars.has(target) || CURRENCY_NAME.test(target) || PROGRESS_STAT.test(target) || /coins|cash|money|gems|points|stat/i.test(target)))
+                grantsReward = true;
+            for (const x of rhs) {
+                if (isName(x) && clientParams.has(x.value) && !validated.has(x.value))
+                    unvalidatedWrites.push({ param: x.value, line: x.line });
+            }
+        }
+    }
+    return {
+        remote,
+        line: toks[evIdx].line,
+        endLine: toks[end]?.line ?? toks[evIdx].line,
+        params,
+        unvalidatedWrites,
+        grantsReward,
+        hasCooldown,
+        validatesTypes: validated.size > 0,
+    };
+}
+const COST_KEY = /price|cost/i;
+const REWARD_KEY = /^(reward|coinsperclick|perclick|clickreward|clickvalue|coinreward|pickupvalue|coinvalue|earn(ings)?|gain|amountperclick|value)$/i;
+const PASSIVE_KEY = /persecond|per_second|ratepersecond|income|droppervalue|dropvalue|generationrate/i;
+const START_KEY = /^start(ing)?_?(coins|cash|money|gems|balance|currency|amount)$/i;
+const NAME_KEYS = ["Name", "name", "DisplayName", "Id", "id"];
+export function economyFromTable(t, basePath = "") {
+    const out = [];
+    for (const leaf of flatten(t, basePath)) {
+        if (leaf.value.kind !== "number")
+            continue;
+        const segs = leaf.path.split(/\.|(?=\[)/);
+        const key = (segs[segs.length - 1] ?? "").replace(/^\[|\]$/g, "").replace(/"/g, "");
+        const num = leaf.value.value;
+        const parentPath = leaf.path.slice(0, leaf.path.length - (segs[segs.length - 1] ?? "").length).replace(/\.$/, "");
+        const parentSegs = parentPath.split(/\.|\[/).map((x) => x.replace(/\]$/, "").replace(/"/g, "")).filter(Boolean);
+        const own = parentSegs[parentSegs.length - 1];
+        const group = parentSegs[parentSegs.length - 2];
+        const itemName = siblingName(t, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
+        if (START_KEY.test(key))
+            out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
+        else if (COST_KEY.test(key))
+            out.push({ role: "cost", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key" });
+        else if (PASSIVE_KEY.test(key))
+            out.push({ role: "passive", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:passive-key" });
+        else if (REWARD_KEY.test(key))
+            out.push({ role: "reward", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: key.toLowerCase() === "value" ? "low" : "high", method: "config:reward-key" });
+        else if (/Prices?$|Costs?$/i.test(parentPath.split(".").pop() ?? ""))
+            out.push({ role: "cost", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "medium", method: "config:price-table" });
+    }
+    return out;
+}
+function singular(word) {
+    return word.endsWith("s") && word.length > 3 ? word.slice(0, -1) : word;
+}
+function siblingName(root, parentPath) {
+    if (!parentPath)
+        return undefined;
+    for (const leaf of flatten(root)) {
+        for (const k of NAME_KEYS) {
+            if (leaf.path === `${parentPath}.${k}` && leaf.value.kind === "string")
+                return leaf.value.value;
+        }
+    }
+    return undefined;
+}

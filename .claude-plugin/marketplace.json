@@ -1,0 +1,17 @@
+{
+  "name": "playermind",
+  "description": "Roblox PlayerMind: a local experiment lab for Roblox creators using Claude Code.",
+  "owner": {
+    "name": "Kinetixia",
+    "email": "kinetixia@proton.me"
+  },
+  "plugins": [
+    {
+      "name": "playermind",
+      "source": "./",
+      "description": "Local experiment lab for Roblox games: map mechanics with evidence, test player journeys, find friction, compare design changes.",
+      "version": "0.1.0",
+      "category": "development"
+    }
+  ]
+}

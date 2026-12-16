@@ -1,0 +1,30 @@
+{
+  "name": "playermind",
+  "displayName": "Roblox PlayerMind",
+  "version": "0.1.0",
+  "description": "Local experiment lab for Roblox games: map mechanics with evidence, test player journeys with editable profiles, find friction, and compare design changes.",
+  "author": {
+    "name": "Kinetixia",
+    "email": "kinetixia@proton.me"
+  },
+  "repository": "https://github.com/kinetixia/playermind",
+  "license": "MIT",
+  "icon": "./assets/icon.png",
+  "keywords": [
+    "roblox",
+    "luau",
+    "rojo",
+    "playtesting",
+    "game-design",
+    "ux",
+    "experiments"
+  ],
+  "mcpServers": {
+    "playermind": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/dist/mcp/server.js"
+      ]
+    }
+  }
+}

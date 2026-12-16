@@ -1,0 +1,579 @@
+// The PlayerMind engine: one façade used by the CLI and the MCP server.
+import * as os from "node:os";
+import { promises as fs } from "node:fs";
+import { Workspace, assertSafeId } from "./workspace.js";
+import { scanProject } from "./scan/scanner.js";
+import { analyzeProject } from "./analyze/project.js";
+import { runStaticChecks } from "./checks/static.js";
+import { runTestCommand } from "./checks/tests.js";
+import { proposeJourneys } from "./journeys/index.js";
+import { loadProfiles, profileHash } from "./profiles/index.js";
+import { simulateEconomy, applyOverrides, FORMULAS, THRESHOLDS } from "./economy/simulate.js";
+import { buildLivePlan } from "./experiments/live.js";
+import { currentRevision } from "./compare/sources.js";
+import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
+import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
+import { ENGINE_VERSION } from "./version.js";
+import { redact } from "./util/redact.js";
+export class EngineError extends Error {
+}
+export class Engine {
+    ws;
+    constructor(root) {
+        this.ws = new Workspace(root);
+    }
+    async requireInit() {
+        if (!(await this.ws.isInitialized()))
+            throw new EngineError("PlayerMind is not initialised in this project. Run /playermind:init (or `playermind init`).");
+        return this.ws.config();
+    }
+    // ---------- analysis ----------
+    async analyze(opts = {}) {
+        const config = await this.requireInit();
+        const cachePath = this.ws.p("cache", "files.json");
+        const cached = opts.force ? null : await readJson(cachePath);
+        const usable = cached && cached.engineVersion === ENGINE_VERSION ? cached : null;
+        const previous = usable ? new Map(usable.scan.map((f) => [f.path, f])) : undefined;
+        const scan = await scanProject(this.ws.root, { exclude: config.exclude, maxFileBytes: config.maxFileBytes, ...(previous ? { previous } : {}) });
+        const cache = new Map(Object.entries(usable?.analyses ?? {}));
+        const sources = scan.files.map((f) => {
+            const s = { path: f.path, kind: f.kind, sha256: f.sha256, size: f.size };
+            if (f.text !== undefined)
+                s.text = f.text;
+            return s;
+        });
+        const revision = await currentRevision(this.ws.root);
+        const analysis = await analyzeProject(this.ws.root, sources, {
+            cache,
+            excluded: scan.excluded,
+            reused: scan.files.filter((f) => f.reused).length,
+            bytesRead: scan.bytesRead,
+            loadText: (p) => readTextInside(this.ws.root, p, config.maxFileBytes),
+            ...(revision ? { revision } : {}),
+        });
+        // keep only cache entries still in use
+        const live = new Set();
+        for (const [k, v] of cache)
+            if (analysis.analyses.includes(v))
+                live.add(k);
+        const nextCache = {
+            engineVersion: ENGINE_VERSION,
+            scan: scan.files.map(({ text: _t, reused: _r, ...rest }) => ({ ...rest, reused: false })),
+            analyses: Object.fromEntries([...cache].filter(([k]) => live.has(k))),
+        };
+        await writeJsonAtomic(cachePath, nextCache);
+        const findings = runStaticChecks(analysis);
+        await writeJsonAtomic(this.ws.p("index.json"), analysis.index);
+        await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings });
+        const journeys = proposeJourneys(analysis.index, config);
+        await writeJsonAtomic(this.ws.p("journeys.json"), journeys);
+        return { index: analysis.index, findings, journeys, analysis };
+    }
+    async loadIndex() {
+        return readJson(this.ws.p("index.json"));
+    }
+    /** Fresh incremental analysis; cheap when nothing changed. */
+    async current() {
+        return this.analyze();
+    }
+    // ---------- validity ----------
+    validityAll(index, extra = {}) {
+        const files = {};
+        for (const f of index.files)
+            if (f.kind === "luau" || f.kind === "rojo-project" || f.kind === "test")
+                files[f.path] = f.sha256;
+        return { engineVersion: ENGINE_VERSION, files, profileHash: "", environment: "offline", ...extra };
+    }
+    validityEconomy(index, economy, profile, overrides) {
+        const srcFiles = new Set();
+        for (const s of [economy.rewardSource, economy.passiveSource, economy.startingAmountSource])
+            if (s)
+                srcFiles.add(s.file);
+        for (const i of economy.items)
+            srcFiles.add(i.source.file);
+        const files = {};
+        for (const f of index.files)
+            if (srcFiles.has(f.path))
+                files[f.path] = f.sha256;
+        const v = { engineVersion: ENGINE_VERSION, files, profileHash: profileHash(profile), environment: "offline", fingerprints: { economy: economyFingerprint(economy) } };
+        if (overrides && Object.keys(overrides).length)
+            v.overrides = overrides;
+        return v;
+    }
+    checkValidity(v, index, profiles, profileId) {
+        const reasons = [];
+        if (v.engineVersion !== ENGINE_VERSION)
+            reasons.push(`engine changed (${v.engineVersion} -> ${ENGINE_VERSION})`);
+        const current = new Map(index.files.map((f) => [f.path, f.sha256]));
+        for (const [p, h] of Object.entries(v.files)) {
+            const now = current.get(p);
+            if (now === undefined)
+                reasons.push(`${p} was removed`);
+            else if (now !== h)
+                reasons.push(`${p} changed`);
+        }
+        if (v.profileHash && profileId) {
+            const p = profiles.find((x) => x.id === profileId);
+            if (!p)
+                reasons.push(`profile ${profileId} no longer exists`);
+            else if (profileHash(p) !== v.profileHash)
+                reasons.push(`profile ${profileId} was edited`);
+        }
+        if (v.fingerprints?.economy) {
+            const now = index.economy ? economyFingerprint(index.economy) : "none";
+            if (now !== v.fingerprints.economy)
+                reasons.push("economy model changed");
+        }
+        return { valid: reasons.length === 0, reasons };
+    }
+    // ---------- experiments ----------
+    async experiment(opts) {
+        const config = await this.requireInit();
+        assertSafeId(opts.journeyId, "journey id");
+        assertSafeId(opts.profileId, "profile id");
+        const { index, findings, journeys } = await this.current();
+        const journey = journeys.find((j) => j.id === opts.journeyId);
+        if (!journey)
+            throw new EngineError(`unknown journey ${opts.journeyId}. Available: ${journeys.map((j) => j.id).join(", ") || "none"}`);
+        const { profiles } = await loadProfiles(this.ws);
+        const profile = profiles.find((p) => p.id === opts.profileId);
+        if (!profile)
+            throw new EngineError(`unknown profile ${opts.profileId}. Available: ${profiles.map((p) => p.id).join(", ")}`);
+        const overrides = opts.overrides ?? {};
+        const requested = opts.level ?? "auto";
+        if (requested === "C") {
+            const plan = buildLivePlan(journey, profile, index);
+            const run = this.newRun(index, journey, profile, "C-live", overrides);
+            run.status = "awaiting-observations";
+            run.outcome = "not-run";
+            run.environment.integration = "roblox-studio-mcp (driven by Claude)";
+            run.validity = this.validityAll(index, { profileHash: profileHash(profile), environment: "studio-mcp" });
+            run.actions = plan.steps.map((s) => `${s.n}. ${s.intent}`);
+            run.expected = journey.steps.map((s) => s.expect).join("; ");
+            run.limitations.push("Live results depend on what the Studio MCP tools could observe; screenshots and console output are partial views.", "One playtest by one automated agent is an anecdote, not a measurement of real players.");
+            run.livePlan = plan;
+            await this.saveRun(run);
+            return { run, reused: false, plan };
+        }
+        const economyOk = !!index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond) && ["onboarding", "first-reward", "first-upgrade", "progression"].includes(journey.scenario);
+        const covering = config.tests.filter((t) => t.covers?.includes(journey.scenario));
+        const canB = !!economyOk || (covering.length > 0 && !!opts.allowExec);
+        let level = requested === "A" ? "A-static" : canB ? "B-deterministic" : "A-static";
+        const notes = [];
+        if (requested === "B" && !canB) {
+            notes.push(covering.length > 0 ? "Level B needs permission to run your test commands (allowExec); fell back to static inspection." : "No deterministic check is available for this journey (no economy constants and no configured tests); fell back to static inspection.");
+            level = "A-static";
+        }
+        // reuse a still-valid identical run
+        if (!opts.fresh) {
+            const prior = await this.findReusable(journey.id, profile.id, level, overrides, index, profiles);
+            if (prior)
+                return { run: prior, reused: true };
+        }
+        const run = this.newRun(index, journey, profile, level, overrides);
+        run.limitations.push(...notes);
+        run.expected = journey.steps.map((s) => s.expect).join("; ");
+        const relevant = findings.filter((f) => f.scenario === journey.scenario || (journey.scenario === "adversarial" && f.category === "integrity"));
+        for (const f of relevant) {
+            run.observations.push({ at: new Date().toISOString(), level: "A-static", source: f.rule, summary: `${f.severity.toUpperCase()}: ${f.title}`, data: { findingId: f.id, sources: f.provenance.sources }, status: f.provenance.status });
+        }
+        const missingEvidence = journey.steps.filter((s) => s.evidence.length === 0).map((s) => `Step ${s.n} (${s.intent}) has no supporting code evidence`);
+        for (const m of missingEvidence)
+            run.observations.push({ at: new Date().toISOString(), level: "A-static", source: "journey-evidence", summary: m, status: "confirmed" });
+        const blocking = relevant.filter((f) => (f.severity === "high" || f.severity === "critical") && f.provenance.status !== "hypothetical");
+        run.metrics.findingsHigh = relevant.filter((f) => f.severity === "high" || f.severity === "critical").length;
+        run.metrics.findingsMedium = relevant.filter((f) => f.severity === "medium").length;
+        run.metrics.findingsLow = relevant.filter((f) => f.severity === "low" || f.severity === "info").length;
+        run.metrics.stepsWithoutEvidence = missingEvidence.length;
+        run.actions = journey.steps.map((s) => `${s.n}. ${s.intent}`);
+        let outcome = blocking.length ? "fail" : "inconclusive";
+        let confidence = blocking.length ? "medium" : "low";
+        run.validity = this.validityAll(index, { profileHash: profileHash(profile) });
+        if (level === "B-deterministic") {
+            if (economyOk && index.economy) {
+                const model = applyOverrides(index.economy, overrides);
+                const r = simulateEconomy(model, profile);
+                run.startingConditions = { balance: model.startingAmount, currency: model.currency ?? null, rewardPerAction: model.rewardPerAction ?? null, passivePerSecond: model.passiveIncomePerSecond ?? null, actionsPerMinute: profile.params.actionsPerMinute, overrides };
+                Object.assign(run.metrics, {
+                    incomePerSecond: r.incomePerSecond,
+                    secondsToFirstReward: r.secondsToFirstReward,
+                    firstItem: r.firstItem,
+                    firstItemCost: r.firstItemCost,
+                    actionsToFirstItem: r.actionsToFirstItem,
+                    secondsToFirstItem: r.secondsToFirstItem,
+                    itemsAffordableInSession: r.itemsAffordableInSession,
+                    maxGapRatio: r.maxGapRatio,
+                    wallAt: r.wallAt,
+                });
+                run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: "economy-model", summary: describeEconomy(journey.scenario, r, profile), data: { schedule: r.schedule.slice(0, 12) }, status: "confirmed" });
+                const ecoOutcome = economyOutcome(journey.scenario, r, profile);
+                outcome = combine(outcome, ecoOutcome);
+                confidence = index.economy.confidence === "high" ? "medium" : "low";
+                run.limitations.push("Computed from constants in source plus this profile's assumed pace; not observed in a running game.", ...FORMULAS, ...index.economy.notes);
+                const v = this.validityEconomy(index, index.economy, profile, overrides);
+                // static observations above depend on all files too
+                run.validity = { ...v, files: { ...this.validityAll(index).files, ...v.files } };
+            }
+            if (covering.length > 0 && opts.allowExec) {
+                const results = [];
+                for (const t of covering)
+                    results.push(await runTestCommand(this.ws.root, t));
+                for (const r of results) {
+                    run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: `test:${r.name}`, summary: `${r.passed ? "PASSED" : r.timedOut ? "TIMED OUT" : "FAILED"} (exit ${r.exitCode}, ${r.durationMs} ms)`, data: { outputTail: r.outputTail }, status: "confirmed" });
+                }
+                run.metrics.testsPassed = results.filter((r) => r.passed).length;
+                run.metrics.testsFailed = results.filter((r) => !r.passed).length;
+                const testOutcome = results.every((r) => r.passed) ? "pass" : "fail";
+                outcome = combine(outcome, testOutcome);
+                confidence = "high";
+                run.environment.integration = "project test commands";
+            }
+        }
+        else {
+            run.limitations.push("Static inspection cannot show that a journey works, only point at evidence and risks. Run at level B or C for a pass/fail.");
+        }
+        if (journey.unknowns.length)
+            run.limitations.push(...journey.unknowns.map((u) => `Unknown: ${u}`));
+        run.outcome = outcome;
+        run.status = outcome === "inconclusive" ? "inconclusive" : "completed";
+        run.confidence = confidence;
+        run.finishedAt = new Date().toISOString();
+        await this.saveRun(run);
+        await this.rememberRun(run);
+        return { run, reused: false };
+    }
+    newRun(index, journey, profile, level, overrides) {
+        const run = {
+            id: timestampId("run"),
+            createdAt: new Date().toISOString(),
+            project: { name: projectName(this.ws.root) },
+            journeyId: journey.id,
+            scenario: journey.scenario,
+            profileId: profile.id,
+            level,
+            startingConditions: Object.keys(overrides).length ? { overrides } : {},
+            actions: [],
+            observations: [],
+            metrics: {},
+            outcome: "not-run",
+            status: "completed",
+            confidence: "low",
+            limitations: [...profile.limitations.slice(0, 1)],
+            environment: { platform: `${os.platform()}-${os.arch()}`, node: process.version, integration: "offline" },
+            validity: this.validityAll(index),
+        };
+        if (index.revision)
+            run.project.revision = index.revision;
+        return run;
+    }
+    async saveRun(run) {
+        assertSafeId(run.id, "run id");
+        await writeJsonAtomic(this.ws.p("runs", `${run.id}.json`), run);
+    }
+    async loadRun(id) {
+        assertSafeId(id, "run id");
+        const run = await readJson(this.ws.p("runs", `${id}.json`));
+        if (!run)
+            throw new EngineError(`run not found: ${id}`);
+        return run;
+    }
+    async listRuns() {
+        const out = [];
+        for (const name of await this.ws.listJson("runs")) {
+            const r = await readJson(this.ws.p("runs", name));
+            if (r)
+                out.push(r);
+        }
+        return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+    async findReusable(journeyId, profileId, level, overrides, index, profiles) {
+        const runs = (await this.listRuns()).reverse();
+        for (const r of runs) {
+            if (r.journeyId !== journeyId || r.profileId !== profileId || r.level !== level)
+                continue;
+            if (r.status === "awaiting-observations" || r.status === "failed")
+                continue;
+            if (stableStringify(r.validity.overrides ?? {}) !== stableStringify(Object.keys(overrides).length ? overrides : {}))
+                continue;
+            if (r.level === "B-deterministic" && r.metrics.testsPassed !== undefined)
+                continue; // never reuse executed tests silently
+            if (this.checkValidity(r.validity, index, profiles, profileId).valid)
+                return r;
+        }
+        return null;
+    }
+    async recordObservation(runId, obs) {
+        const run = await this.loadRun(runId);
+        if (run.level !== "C-live")
+            throw new EngineError("observations can only be added to live (level C) runs; offline runs record their own evidence");
+        if (run.status !== "awaiting-observations")
+            throw new EngineError(`run ${runId} is already finished`);
+        if (!obs.source || !obs.summary)
+            throw new EngineError("source and summary are required");
+        const o = {
+            at: new Date().toISOString(),
+            level: "C-live",
+            source: redact(obs.source.slice(0, 120)),
+            summary: redact(obs.summary.slice(0, 2000)),
+            status: obs.status === "inferred" ? "inferred" : "observed",
+        };
+        if (obs.data) {
+            const json = JSON.stringify(obs.data);
+            if (json.length > 20_000)
+                throw new EngineError("observation data too large (keep it under 20 KB; summarise long tool output)");
+            o.data = JSON.parse(redact(json));
+        }
+        run.observations.push(o);
+        await this.saveRun(run);
+        return run;
+    }
+    async finishRun(runId, outcome, notes, metrics) {
+        const run = await this.loadRun(runId);
+        if (run.status !== "awaiting-observations")
+            throw new EngineError(`run ${runId} is not awaiting observations`);
+        if (!["pass", "fail", "inconclusive", "not-run"].includes(outcome))
+            throw new EngineError("outcome must be pass|fail|inconclusive|not-run");
+        const observed = run.observations.filter((o) => o.status === "observed");
+        if (observed.length === 0 && outcome !== "not-run") {
+            run.limitations.push("No live observations were recorded, so the outcome was set to inconclusive.");
+            outcome = "inconclusive";
+        }
+        if (metrics)
+            for (const [k, v] of Object.entries(metrics))
+                if (typeof v === "number" || typeof v === "string")
+                    run.metrics[k.slice(0, 64)] = v;
+        if (notes)
+            run.limitations.push(`Notes: ${notes.slice(0, 1000)}`);
+        run.outcome = outcome;
+        run.status = outcome === "not-run" ? "failed" : outcome === "inconclusive" ? "inconclusive" : "completed";
+        run.confidence = observed.length >= 3 && outcome !== "inconclusive" ? "medium" : "low";
+        run.finishedAt = new Date().toISOString();
+        await this.saveRun(run);
+        await this.rememberRun(run);
+        return run;
+    }
+    // ---------- memory ----------
+    async rememberRun(run) {
+        if (run.outcome === "not-run")
+            return;
+        const facts = (await readJson(this.ws.p("memory.json"))) ?? [];
+        const m = run.metrics;
+        const parts = [`${run.journeyId} as ${run.profileId} at ${run.level}: ${run.outcome.toUpperCase()}`];
+        if (m.secondsToFirstItem !== undefined && m.secondsToFirstItem !== null)
+            parts.push(`first item "${m.firstItem}" affordable after ~${m.secondsToFirstItem}s`);
+        if (m.actionsToFirstItem !== undefined && m.actionsToFirstItem !== null)
+            parts.push(`${m.actionsToFirstItem} actions`);
+        if (m.wallAt)
+            parts.push(`progression wall at "${m.wallAt}"`);
+        if (m.findingsHigh)
+            parts.push(`${m.findingsHigh} high-severity finding(s)`);
+        if (m.testsFailed)
+            parts.push(`${m.testsFailed} test command(s) failed`);
+        const fact = {
+            id: `M-${shortId(run.journeyId, run.profileId, run.level, stableStringify(run.validity.overrides ?? {}))}`,
+            statement: parts.join("; "),
+            level: run.level,
+            status: run.level === "C-live" ? "observed" : run.level === "B-deterministic" ? "confirmed" : "inferred",
+            evidence: [run.id],
+            createdAt: new Date().toISOString(),
+            validity: run.validity,
+        };
+        const next = facts.filter((f) => f.id !== fact.id);
+        next.push(fact);
+        await writeJsonAtomic(this.ws.p("memory.json"), next.slice(-500));
+    }
+    async memory() {
+        await this.requireInit();
+        const { index } = await this.current();
+        const { profiles } = await loadProfiles(this.ws);
+        const facts = (await readJson(this.ws.p("memory.json"))) ?? [];
+        const valid = [];
+        const stale = [];
+        for (const f of facts) {
+            const runId = f.evidence[0];
+            const run = runId ? await readJson(this.ws.p("runs", `${runId}.json`)) : null;
+            const check = this.checkValidity(f.validity, index, profiles, run?.profileId);
+            if (check.valid)
+                valid.push(f);
+            else
+                stale.push({ fact: f, reasons: check.reasons });
+        }
+        return { valid, stale };
+    }
+    // ---------- verify ----------
+    async verify(opts = {}) {
+        await this.requireInit();
+        const before = await readJson(this.ws.p("findings.json"));
+        const runs = await this.listRuns();
+        const { findings } = await this.analyze();
+        const prevIds = new Set((before?.findings ?? []).map((f) => f.id));
+        const nowIds = new Set(findings.map((f) => f.id));
+        const resolved = (before?.findings ?? []).filter((f) => !nowIds.has(f.id));
+        const persisting = findings.filter((f) => prevIds.has(f.id));
+        const introduced = findings.filter((f) => !prevIds.has(f.id));
+        const index = (await this.loadIndex());
+        const { profiles } = await loadProfiles(this.ws);
+        // latest run per (journey, profile, level, overrides)
+        const latest = new Map();
+        for (const r of runs)
+            latest.set(`${r.journeyId}|${r.profileId}|${r.level}|${stableStringify(r.validity.overrides ?? {})}`, r);
+        const rerun = [];
+        const staleLive = [];
+        for (const r of latest.values()) {
+            if (r.status === "awaiting-observations")
+                continue;
+            const check = this.checkValidity(r.validity, index, profiles, r.profileId);
+            if (check.valid)
+                continue;
+            if (r.level === "C-live") {
+                staleLive.push({ run: r, reasons: check.reasons });
+                continue;
+            }
+            try {
+                const lvl = r.level === "B-deterministic" ? "B" : "A";
+                const res = await this.experiment({ journeyId: r.journeyId, profileId: r.profileId, level: lvl, overrides: r.validity.overrides ?? {}, allowExec: !!opts.allowExec, fresh: true });
+                rerun.push({ before: r, after: res.run });
+            }
+            catch {
+                // journey may no longer exist; that is reported through findings/journeys
+            }
+        }
+        return { resolved, persisting, introduced, rerun, staleLive };
+    }
+    // ---------- friction ----------
+    async frictionFindings() {
+        const { index, findings, journeys } = await this.current();
+        const { profiles } = await loadProfiles(this.ws);
+        const out = [...findings];
+        if (index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond))
+            out.push(...economyFindings(index, profiles));
+        // failed live runs become findings with observed status
+        const runs = await this.listRuns();
+        for (const r of runs) {
+            if (r.level !== "C-live" || r.outcome !== "fail")
+                continue;
+            const check = this.checkValidity(r.validity, index, profiles, r.profileId);
+            if (!check.valid)
+                continue;
+            out.push({
+                id: `F-${shortId("live", r.id)}`,
+                rule: "live/journey-failed",
+                title: `Live playtest failed: ${r.journeyId} as ${r.profileId}`,
+                category: "dead-end",
+                severity: "high",
+                profiles: [r.profileId],
+                scenario: r.scenario,
+                evidence: r.observations.filter((o) => o.status === "observed").slice(-3).map((o) => `${o.source}: ${o.summary}`).join(" | "),
+                provenance: { sources: [], method: "live-run", confidence: r.confidence, status: "observed" },
+                level: "C-live",
+                suggestedFix: "See the run's observations for the failing step.",
+                retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
+            });
+        }
+        const sevRank = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+        out.sort((a, b) => sevRank[b.severity] - sevRank[a.severity] || a.title.localeCompare(b.title));
+        return { findings: out, index, journeys, runs, profiles };
+    }
+}
+export function economyFingerprint(e) {
+    return sha256(stableStringify({ s: e.startingAmount, r: e.rewardPerAction ?? null, p: e.passiveIncomePerSecond ?? null, i: e.items.map((i) => [i.path, i.cost]) })).slice(0, 16);
+}
+function projectName(root) {
+    const parts = root.split(/[\\/]/).filter(Boolean);
+    return parts[parts.length - 1] ?? "project";
+}
+function combine(a, b) {
+    if (a === "fail" || b === "fail")
+        return "fail";
+    if (a === "pass" && b === "pass")
+        return "pass";
+    if (b === "pass" && a === "inconclusive")
+        return "pass";
+    return "inconclusive";
+}
+function economyOutcome(scenario, r, p) {
+    switch (scenario) {
+        case "first-reward":
+            return r.secondsToFirstReward === null ? "inconclusive" : r.secondsToFirstReward <= p.params.patienceSeconds ? "pass" : "fail";
+        case "first-upgrade":
+            return r.secondsToFirstItem === null ? "inconclusive" : r.secondsToFirstItem <= p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor ? "pass" : "fail";
+        case "progression":
+            return r.maxGapRatio === null ? "inconclusive" : r.wallAt ? "fail" : "pass";
+        case "onboarding":
+            // economy can only show the first reward is reachable in time; guidance needs a live test
+            return r.secondsToFirstReward !== null && r.secondsToFirstReward > p.params.patienceSeconds ? "fail" : "inconclusive";
+        default:
+            return "inconclusive";
+    }
+}
+function describeEconomy(scenario, r, p) {
+    const pace = `${p.params.actionsPerMinute} actions/min assumed`;
+    if (scenario === "first-upgrade")
+        return `At ${r.incomePerSecond ?? 0}/s (${pace}), "${r.firstItem}" (${r.firstItemCost}) is affordable after ${r.secondsToFirstItem}s${r.actionsToFirstItem !== null ? ` / ${r.actionsToFirstItem} actions` : ""}; patience limit x${THRESHOLDS.firstUpgradePatienceFactor} = ${p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor}s.`;
+    if (scenario === "progression")
+        return `Max gap ratio between consecutive purchases: ${r.maxGapRatio}${r.wallAt ? `; wall at "${r.wallAt}"` : ""}; ${r.itemsAffordableInSession} item(s) affordable in a ${p.params.sessionMinutes}-minute session.`;
+    return `First reward after ~${r.secondsToFirstReward}s (${pace}); patience limit ${p.params.patienceSeconds}s.`;
+}
+function economyFindings(index, profiles) {
+    const e = index.economy;
+    const out = [];
+    const sources = [e.items[0]?.source, e.rewardSource].filter((x) => !!x);
+    const slow = [];
+    const details = [];
+    let wall = null;
+    for (const id of ["first-time", "casual", "progression"]) {
+        const p = profiles.find((x) => x.id === id);
+        if (!p)
+            continue;
+        const r = simulateEconomy(e, p);
+        if (r.secondsToFirstItem !== null && r.secondsToFirstItem > p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor) {
+            slow.push(id);
+            details.push(`${id}: ${r.secondsToFirstItem}s vs limit ${p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor}s`);
+        }
+        if (id === "progression" && r.wallAt)
+            wall = { at: r.wallAt, ratio: r.maxGapRatio };
+    }
+    const conf = e.confidence === "high" ? "medium" : "low";
+    if (slow.length) {
+        out.push({
+            id: `F-${shortId("economy/slow-first-upgrade", slow.join(","), String(e.items[0]?.cost))}`,
+            rule: "economy/slow-first-upgrade",
+            title: `First upgrade "${e.items[0]?.name}" takes too long for ${slow.join(", ")}`,
+            category: "slow-first-reward",
+            severity: slow.includes("first-time") ? "high" : "medium",
+            profiles: slow,
+            scenario: "first-upgrade",
+            evidence: `Economy model (cost ${e.items[0]?.cost}, start ${e.startingAmount}, reward ${e.rewardPerAction ?? 0}/action, passive ${e.passiveIncomePerSecond ?? 0}/s): ${details.join("; ")}.`,
+            provenance: { sources, method: "economy-model", confidence: conf, status: "inferred" },
+            level: "B-deterministic",
+            suggestedFix: `Lower the first price, raise the early reward, or give a starting balance. Try it safely: /playermind:compare --set "${e.items[0]?.path}=<new price>".`,
+            retest: "/playermind:experiment J-first-upgrade first-time",
+        });
+    }
+    if (wall) {
+        out.push({
+            id: `F-${shortId("economy/progression-wall", wall.at)}`,
+            rule: "economy/progression-wall",
+            title: `Progression wall before "${wall.at}"`,
+            category: "inconsistent-progression",
+            severity: "medium",
+            profiles: ["progression", "casual"],
+            scenario: "progression",
+            evidence: `With constant income, the wait before "${wall.at}" is ${wall.ratio}x the previous wait (threshold ${THRESHOLDS.wallGapRatio}x).`,
+            provenance: { sources: e.items.filter((i) => i.name === wall.at).map((i) => i.source).slice(0, 1), method: "economy-model", confidence: "low", status: "inferred" },
+            level: "B-deterministic",
+            suggestedFix: "Smooth the price curve, add an intermediate item, or make sure the previous upgrade increases income enough to bridge the gap (the model assumes constant income).",
+            retest: "/playermind:experiment J-progression progression",
+        });
+    }
+    return out;
+}
+export async function fileExists(p) {
+    try {
+        await fs.access(p);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}

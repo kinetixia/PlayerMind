@@ -1,0 +1,282 @@
+// Shared data model. Every claim PlayerMind makes carries provenance,
+// a confidence, and an epistemic status so reports never blur
+// "we saw it" with "we guessed it".
+
+export type Confidence = "high" | "medium" | "low";
+
+/** How a piece of knowledge was obtained. */
+export type EpistemicStatus =
+  | "observed" // seen in a running game (live level only)
+  | "confirmed" // deterministic: parsed from source or produced by a test/check
+  | "inferred" // heuristic reading of source, could be wrong
+  | "hypothetical"; // a prediction about players; never proof
+
+/**
+ * A: static inspection of files.
+ * B: deterministic validation (tests, checks, computed models).
+ * C: live gameplay through a Roblox Studio integration.
+ */
+export type ExecutionLevel = "A-static" | "B-deterministic" | "C-live";
+
+export interface SourceRef {
+  /** Project-relative path, always forward slashes. */
+  file: string;
+  /** Roblox instance path when Rojo mapping is known, e.g. ServerScriptService.Shop */
+  instancePath?: string;
+  lineStart: number;
+  lineEnd: number;
+}
+
+export interface Provenance {
+  sources: SourceRef[];
+  method: string; // e.g. "luau-lexer:leaderstats-pattern"
+  confidence: Confidence;
+  status: EpistemicStatus;
+}
+
+export type MechanicKind =
+  | "currency"
+  | "leaderstat"
+  | "reward"
+  | "shop"
+  | "upgrade"
+  | "inventory"
+  | "pet"
+  | "egg"
+  | "zone"
+  | "checkpoint"
+  | "hazard"
+  | "round"
+  | "team"
+  | "quest"
+  | "tutorial"
+  | "ui-entry"
+  | "remote"
+  | "persistence"
+  | "lifecycle"
+  | "monetization"
+  | "tycoon-dropper"
+  | "tycoon-button"
+  | "config";
+
+export interface Mechanic {
+  id: string; // stable: kind:name:file
+  kind: MechanicKind;
+  name: string;
+  detail?: string;
+  provenance: Provenance;
+}
+
+export type GameType = "simulator" | "tycoon" | "obby" | "round-based" | "unknown";
+
+export interface GameTypeGuess {
+  type: GameType;
+  score: number;
+  confidence: Confidence;
+  evidence: string[]; // mechanic ids
+}
+
+export interface FileRecord {
+  path: string;
+  size: number;
+  sha256: string;
+  kind: "luau" | "rojo-project" | "doc" | "test" | "config" | "other";
+  instancePath?: string;
+  scriptType?: "server" | "client" | "module" | "unknown";
+}
+
+export interface RequireEdge {
+  from: string;
+  expression: string;
+  resolvedTo?: string;
+  line: number;
+  status: "resolved" | "unresolved" | "dynamic";
+}
+
+export type Severity = "critical" | "high" | "medium" | "low" | "info";
+
+export type FrictionCategory =
+  | "unclear-next-action"
+  | "missing-feedback"
+  | "confusing-economy"
+  | "slow-first-reward"
+  | "undiscoverable-ui"
+  | "dead-end"
+  | "inconsistent-progression"
+  | "unclear-recovery"
+  | "integrity"
+  | "broken-reference"
+  | "data-loss-risk";
+
+export interface Finding {
+  id: string; // stable hash of rule + location
+  rule: string;
+  title: string;
+  category: FrictionCategory;
+  severity: Severity;
+  profiles: string[];
+  scenario: string;
+  evidence: string;
+  provenance: Provenance;
+  level: ExecutionLevel;
+  suggestedFix: string;
+  retest: string;
+}
+
+export interface EconomyItem {
+  path: string; // config path, e.g. Upgrades[1].Price
+  name: string;
+  cost: number;
+  currency?: string;
+  source: SourceRef;
+}
+
+export interface EconomyModel {
+  currency?: string;
+  startingAmount: number;
+  startingAmountSource?: SourceRef;
+  rewardPerAction?: number;
+  rewardSource?: SourceRef;
+  passiveIncomePerSecond?: number;
+  passiveSource?: SourceRef;
+  items: EconomyItem[];
+  confidence: Confidence;
+  notes: string[];
+}
+
+export interface ProjectIndex {
+  engineVersion: string;
+  root: string;
+  indexedAt: string;
+  revision?: string;
+  files: FileRecord[];
+  mechanics: Mechanic[];
+  requires: RequireEdge[];
+  gameType: GameTypeGuess;
+  gameTypeCandidates: GameTypeGuess[];
+  economy: EconomyModel | null;
+  excluded: { path: string; reason: string }[];
+  unknowns: string[];
+  stats: { filesScanned: number; filesReused: number; luauFiles: number; bytesRead: number };
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  summary: string;
+  goals: string[];
+  experience: "none" | "some" | "experienced";
+  priorities: string[];
+  allowedActions: string[];
+  stoppingConditions: string[];
+  signals: string[];
+  assumptions: string[];
+  limitations: string[];
+  /** Simulation parameters for the deterministic economy model. All are assumptions. */
+  params: {
+    actionsPerMinute: number;
+    patienceSeconds: number; // how long before this profile would likely give up without a reward
+    sessionMinutes: number;
+  };
+  builtin: boolean;
+}
+
+export type ScenarioType =
+  | "onboarding"
+  | "first-reward"
+  | "first-upgrade"
+  | "progression"
+  | "inventory"
+  | "shop"
+  | "session-flow"
+  | "multiplayer"
+  | "adversarial";
+
+export interface JourneyStep {
+  n: number;
+  intent: string;
+  expect: string;
+  evidence: string[]; // mechanic ids
+}
+
+export interface Journey {
+  id: string;
+  scenario: ScenarioType;
+  title: string;
+  profiles: string[];
+  rationale: string;
+  steps: JourneyStep[];
+  evidence: string[];
+  levels: ExecutionLevel[]; // levels this journey can be run at in this project
+  unknowns: string[];
+}
+
+export interface Observation {
+  at: string;
+  level: ExecutionLevel;
+  source: string; // tool, check id, or test name
+  summary: string;
+  data?: Record<string, unknown>;
+  status: EpistemicStatus;
+}
+
+export type RunStatus = "completed" | "awaiting-observations" | "failed" | "inconclusive";
+export type Outcome = "pass" | "fail" | "inconclusive" | "not-run";
+
+export interface Validity {
+  engineVersion: string;
+  files: Record<string, string>; // path -> sha256 of files this result depends on
+  profileHash: string;
+  environment: string; // e.g. "offline" / "studio-mcp"
+  overrides?: Record<string, number>;
+  /** hashes of derived facts (e.g. the economy model) re-derived at check time */
+  fingerprints?: Record<string, string>;
+}
+
+export interface ExperimentRun {
+  id: string;
+  createdAt: string;
+  finishedAt?: string;
+  project: { name: string; revision?: string };
+  journeyId: string;
+  scenario: ScenarioType;
+  profileId: string;
+  level: ExecutionLevel;
+  startingConditions: Record<string, unknown>;
+  actions: string[];
+  expected?: string;
+  observations: Observation[];
+  metrics: Record<string, number | string | null>;
+  outcome: Outcome;
+  status: RunStatus;
+  confidence: Confidence;
+  limitations: string[];
+  environment: { platform: string; node: string; integration: string };
+  validity: Validity;
+  /** present for live runs: the protocol Claude follows through Studio MCP */
+  livePlan?: unknown;
+}
+
+export interface MemoryFact {
+  id: string;
+  statement: string;
+  level: ExecutionLevel;
+  status: EpistemicStatus;
+  evidence: string[]; // run ids, finding ids, file:line refs
+  createdAt: string;
+  validity: Validity;
+}
+
+export interface Comparison {
+  id: string;
+  createdAt: string;
+  hypothesis: { metric: string; expect: "increase" | "decrease" | "change" | "no-change"; text?: string };
+  baseline: { label: string };
+  variant: { label: string; overrides?: Record<string, number> };
+  rows: { journeyId: string; profileId: string; metric: string; baseline: number | string | null; variant: number | string | null }[];
+  confounders: string[];
+  verdict: "supports" | "rejects" | "cannot-determine";
+  reasoning: string;
+  level: ExecutionLevel;
+  limitations: string[];
+}

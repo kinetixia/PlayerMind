@@ -1,0 +1,256 @@
+// MCP tool definitions. Schemas are strict (additionalProperties: false) and
+// validated before any handler runs.
+
+import {
+  opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opMemory, opStatus, opDoctor, OpResult, isMetric,
+} from "../ops.js";
+import { METRICS } from "../compare/index.js";
+import type { LevelRequest } from "../engine.js";
+import type { Outcome } from "../types.js";
+
+export interface JsonSchema {
+  type: "object" | "string" | "number" | "boolean" | "array" | "integer";
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  additionalProperties?: boolean | JsonSchema;
+  enum?: (string | number)[];
+  items?: JsonSchema;
+  description?: string;
+  maxLength?: number;
+  minimum?: number;
+}
+
+export interface ToolDef {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: JsonSchema;
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+  run: (root: string, args: Record<string, unknown>) => Promise<OpResult>;
+}
+
+const obj = (properties: Record<string, JsonSchema> = {}, required: string[] = []): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
+const s = (description: string, extra: Partial<JsonSchema> = {}): JsonSchema => ({ type: "string", description, maxLength: 2000, ...extra });
+const b = (description: string): JsonSchema => ({ type: "boolean", description });
+const numMap = (description: string): JsonSchema => ({ type: "object", description, additionalProperties: { type: "number", minimum: 0 } });
+
+// Writes stay inside .playermind/; none of these tools edits the user's game files.
+const local = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: "playermind_init",
+    title: "Initialise PlayerMind",
+    description: "Create .playermind/ in the project (git-ignored, local only) and build the first index. Does not modify any existing file.",
+    inputSchema: obj(),
+    annotations: local,
+    run: (root) => opInit(root),
+  },
+  {
+    name: "playermind_analyze",
+    title: "Analyse project",
+    description: "Incrementally index the Roblox project (Luau, Rojo) and return a compact summary: game type, mechanics with file:line provenance, economy model, broken requires, journeys, top findings. Reads files only; never runs project code.",
+    inputSchema: obj({ force: b("Ignore the cache and re-read every file") }),
+    annotations: local,
+    run: (root, a) => opAnalyze(root, { force: a.force === true }),
+  },
+  {
+    name: "playermind_query",
+    title: "Look up mechanics",
+    description: "Return only the mechanics matching a kind, text or file, with provenance. Use instead of re-reading source files.",
+    inputSchema: obj({ kind: s("Mechanic kind, e.g. currency, shop, remote, persistence, checkpoint"), text: s("Substring of the mechanic name"), file: s("Project-relative file path") }),
+    annotations: readOnly,
+    run: (root, a) => opQuery(root, { ...(a.kind ? { kind: String(a.kind) } : {}), ...(a.text ? { text: String(a.text) } : {}), ...(a.file ? { file: String(a.file) } : {}) }),
+  },
+  {
+    name: "playermind_journeys",
+    title: "List journeys",
+    description: "List player journeys grounded in the project's code, with the execution levels available for each.",
+    inputSchema: obj(),
+    annotations: local,
+    run: (root) => opJourneys(root),
+  },
+  {
+    name: "playermind_profiles",
+    title: "List or save profiles",
+    description: "List test profiles, or save a custom profile (JSON object with id, name and optional goals, params, etc.). Profiles are test configurations, not real people.",
+    inputSchema: obj({ add: { type: "object", description: "Profile to create or override (same id overrides a built-in)" } }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => opProfiles(root, a.add),
+  },
+  {
+    name: "playermind_experiment",
+    title: "Run experiment",
+    description: "Run a journey for a profile at the highest available offline level (A static, B deterministic), or start a live level C run that you then execute through the Roblox Studio MCP tools and record with playermind_record_observation. Reuses a previous result when its inputs are unchanged unless fresh=true. allow_exec runs the creator's configured test commands: ask the creator first.",
+    inputSchema: obj(
+      {
+        journey_id: s("Journey id from playermind_journeys, e.g. J-first-upgrade", { maxLength: 128 }),
+        profile_id: s("Profile id, e.g. first-time", { maxLength: 128 }),
+        level: { type: "string", enum: ["auto", "A", "B", "C"], description: "auto = best offline level; C = live Studio protocol" },
+        overrides: numMap("Economy parameter overrides for a what-if run: reward, start, passive, or an item path like Upgrades[1].Price"),
+        allow_exec: b("Allow running the test commands from .playermind/config.json (creator approval required)"),
+        fresh: b("Do not reuse an earlier identical result"),
+      },
+      ["journey_id", "profile_id"],
+    ),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) =>
+      opExperiment(root, {
+        journeyId: String(a.journey_id),
+        profileId: String(a.profile_id),
+        level: (a.level as LevelRequest) ?? "auto",
+        overrides: (a.overrides as Record<string, number>) ?? {},
+        allowExec: a.allow_exec === true,
+        fresh: a.fresh === true,
+      }),
+  },
+  {
+    name: "playermind_record_observation",
+    title: "Record live observation",
+    description: "Attach one observation to a live (level C) run: what a Studio MCP tool actually returned. Quote briefly; never record expectations or guesses as observed.",
+    inputSchema: obj(
+      {
+        run_id: s("Run id", { maxLength: 128 }),
+        source: s("Tool or step that produced it, e.g. execute_luau probe, screen_capture, get_console_output", { maxLength: 120 }),
+        summary: s("What was seen"),
+        data: { type: "object", description: "Small structured payload (under 20 KB), e.g. parsed leaderstats" },
+        status: { type: "string", enum: ["observed", "inferred"], description: "inferred = your interpretation, not directly shown by the tool" },
+      },
+      ["run_id", "source", "summary"],
+    ),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) =>
+      opObserve(root, String(a.run_id), {
+        source: String(a.source),
+        summary: String(a.summary),
+        ...(a.data ? { data: a.data as Record<string, unknown> } : {}),
+        ...(a.status ? { status: a.status as "observed" | "inferred" } : {}),
+      }),
+  },
+  {
+    name: "playermind_finish_run",
+    title: "Finish live run",
+    description: "Close a live run with its outcome. Without recorded observations the outcome becomes inconclusive.",
+    inputSchema: obj(
+      {
+        run_id: s("Run id", { maxLength: 128 }),
+        outcome: { type: "string", enum: ["pass", "fail", "inconclusive", "not-run"] },
+        notes: s("Short notes: what blocked or surprised you"),
+        metrics: numMap("Measured numbers, e.g. secondsToFirstReward"),
+      },
+      ["run_id", "outcome"],
+    ),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => opFinish(root, String(a.run_id), a.outcome as Outcome, a.notes ? String(a.notes) : undefined, a.metrics as Record<string, number> | undefined),
+  },
+  {
+    name: "playermind_compare",
+    title: "Compare baseline and variant",
+    description: "Compare a baseline and a variant (git revisions, WORKTREE, dir:<path>, and/or economy overrides) on the same offline journeys and judge a hypothesis. Never checks out or edits files.",
+    inputSchema: obj(
+      {
+        metric: { type: "string", enum: [...METRICS] },
+        expect: { type: "string", enum: ["increase", "decrease", "change", "no-change"] },
+        baseline: s("Git revision, WORKTREE or dir:<path>. Default HEAD (or WORKTREE when only overrides are given)", { maxLength: 200 }),
+        variant: s("Git revision, WORKTREE or dir:<path>. Default WORKTREE", { maxLength: 200 }),
+        set: numMap("Economy overrides applied to the variant"),
+        profiles: { type: "array", items: { type: "string", maxLength: 128 }, description: "Profile ids (default first-time, casual, progression)" },
+        hypothesis: s("The hypothesis in words"),
+      },
+      ["metric", "expect"],
+    ),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => {
+      const metric = String(a.metric);
+      if (!isMetric(metric)) throw new Error(`unknown metric ${metric}`);
+      return opCompare(root, {
+        metric,
+        expect: a.expect as "increase",
+        ...(a.baseline ? { baseline: String(a.baseline) } : {}),
+        ...(a.variant ? { variant: String(a.variant) } : {}),
+        ...(a.set ? { set: a.set as Record<string, number> } : {}),
+        ...(Array.isArray(a.profiles) ? { profiles: a.profiles as string[] } : {}),
+        ...(a.hypothesis ? { hypothesisText: String(a.hypothesis) } : {}),
+      });
+    },
+  },
+  {
+    name: "playermind_friction",
+    title: "Write friction map",
+    description: "Write the player friction map (Markdown + self-contained HTML) to .playermind/reports and return the top findings.",
+    inputSchema: obj({ html: b("Also write the HTML report (default true)") }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => opFriction(root, { html: a.html !== false }),
+  },
+  {
+    name: "playermind_verify",
+    title: "Verify after a change",
+    description: "Re-index, report resolved/new findings and rerun stale offline experiments. allow_exec reruns configured test commands (ask the creator first).",
+    inputSchema: obj({ allow_exec: b("Allow running configured test commands") }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => opVerify(root, { allowExec: a.allow_exec === true }),
+  },
+  {
+    name: "playermind_memory",
+    title: "Experiment memory",
+    description: "Facts from earlier experiments that are still valid for the current code, plus which ones went stale and why. Check this before re-running work.",
+    inputSchema: obj(),
+    annotations: readOnly,
+    run: (root) => opMemory(root),
+  },
+  {
+    name: "playermind_status",
+    title: "Status",
+    description: "Project, index, findings and experiment status, including stale results and live runs awaiting observations.",
+    inputSchema: obj(),
+    annotations: readOnly,
+    run: (root) => opStatus(root),
+  },
+  {
+    name: "playermind_doctor",
+    title: "Doctor",
+    description: "Diagnose PlayerMind setup (Node, workspace, config, profiles, git, Rojo, secret exclusion).",
+    inputSchema: obj(),
+    annotations: readOnly,
+    run: (root) => opDoctor(root),
+  },
+];
+
+export function validate(schema: JsonSchema, value: unknown, at = "arguments"): string[] {
+  const errs: string[] = [];
+  switch (schema.type) {
+    case "object": {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) return [`${at} must be an object`];
+      const v = value as Record<string, unknown>;
+      for (const r of schema.required ?? []) if (v[r] === undefined) errs.push(`${at}.${r} is required`);
+      for (const [k, val] of Object.entries(v)) {
+        const ps = schema.properties?.[k];
+        if (ps) errs.push(...validate(ps, val, `${at}.${k}`));
+        else if (schema.additionalProperties === false) errs.push(`${at}.${k} is not allowed`);
+        else if (schema.additionalProperties && typeof schema.additionalProperties === "object") errs.push(...validate(schema.additionalProperties, val, `${at}.${k}`));
+      }
+      break;
+    }
+    case "string":
+      if (typeof value !== "string") errs.push(`${at} must be a string`);
+      else {
+        if (schema.maxLength && value.length > schema.maxLength) errs.push(`${at} is too long`);
+        if (schema.enum && !schema.enum.includes(value)) errs.push(`${at} must be one of ${schema.enum.join(", ")}`);
+      }
+      break;
+    case "number":
+    case "integer":
+      if (typeof value !== "number" || !Number.isFinite(value)) errs.push(`${at} must be a number`);
+      else if (schema.minimum !== undefined && value < schema.minimum) errs.push(`${at} must be >= ${schema.minimum}`);
+      break;
+    case "boolean":
+      if (typeof value !== "boolean") errs.push(`${at} must be a boolean`);
+      break;
+    case "array":
+      if (!Array.isArray(value)) errs.push(`${at} must be an array`);
+      else if (schema.items) value.forEach((x, i) => errs.push(...validate(schema.items!, x, `${at}[${i}]`)));
+      break;
+  }
+  return errs;
+}

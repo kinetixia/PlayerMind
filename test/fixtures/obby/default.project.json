@@ -1,0 +1,7 @@
+{
+  "name": "NeonObby",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": { "Obby": { "$path": "src/server" } }
+  }
+}

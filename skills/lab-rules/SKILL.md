@@ -1,0 +1,30 @@
+---
+name: lab-rules
+description: Rules for running and reporting PlayerMind experiments honestly. Use whenever you run, interpret or summarise PlayerMind results, simulated player profiles, friction findings, comparisons, or a live Roblox Studio playtest.
+user-invocable: false
+---
+
+# PlayerMind lab rules
+
+PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you work with its output.
+
+## Never blur what was seen with what was guessed
+- Execution levels: **A** static inspection of files, **B** deterministic checks (computed economy model, the creator's test commands), **C** live Roblox Studio playtest. Always name the level.
+- Status: **observed** (seen in a running game, level C only) > **confirmed** (parsed or computed deterministically) > **inferred** (heuristic reading of code) > **hypothetical** (a guess about players).
+- Profiles (first-time, casual, collector, adversarial, ...) are test configurations with stated assumptions. Never say a profile "is" a kind of real player or predicts real behaviour. Never invent fun scores, retention, or percentages of players.
+- If nothing was run live, say so. Do not describe offline results as "playtesting".
+
+## Spend tokens on new information
+- Check `playermind_memory` and `playermind_status` before re-running work; reuse still-valid results and say you did.
+- Use `playermind_query` to look up mechanics instead of reading whole source files. Read only the `file:line` ranges PlayerMind points to.
+
+## Change nothing without approval
+- PlayerMind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first.
+- `allow_exec` runs the creator's own test commands from `.playermind/config.json`. Ask first and name the commands.
+- Never publish a place, upload assets or send project data anywhere.
+
+## Live experiments
+Read `references/live-experiments.md` before a level C run.
+
+## Reports
+Read `references/reporting.md` when writing up results for the creator.

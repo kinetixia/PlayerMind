@@ -1,0 +1,103 @@
+// Live (level C) experiments are executed by Claude through an existing
+// Roblox Studio MCP connection (Roblox's official server). PlayerMind does
+// not drive Studio itself; it supplies the protocol, read-only probes and a
+// place to record what was actually observed.
+/** Read-only probe: returns leaderstat values for each player in the session (no names or ids). */
+export const PROBE_LEADERSTATS = `-- PlayerMind read-only probe: leaderstats snapshot (no player names or ids)
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local out = {}
+for i, p in ipairs(Players:GetPlayers()) do
+  local stats = {}
+  local ls = p:FindFirstChild("leaderstats")
+  if ls then
+    for _, v in ipairs(ls:GetChildren()) do
+      if v:IsA("ValueBase") then stats[v.Name] = v.Value end
+    end
+  end
+  out[i] = stats
+end
+return HttpService:JSONEncode(out)`;
+/** Read-only probe: lists RemoteEvents/RemoteFunctions by path. */
+export const PROBE_REMOTES = `-- PlayerMind read-only probe: list remotes
+local found = {}
+for _, inst in ipairs(game:GetDescendants()) do
+  if inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction") or inst:IsA("UnreliableRemoteEvent") then
+    table.insert(found, inst:GetFullName())
+  end
+  if #found >= 200 then break end
+end
+return game:GetService("HttpService"):JSONEncode(found)`;
+export const LIVE_RULES = [
+    "Ask the creator which Studio instance to use before calling any tool (list_roblox_studios).",
+    "Discover the available Studio MCP tools first; tool names below are from Roblox's docs and may change. If a capability is missing, record the step as not-run instead of improvising.",
+    "Only run the read-only probes listed here with execute_luau. Do not edit scripts, insert assets or publish during an experiment.",
+    "Record every observation with playermind_record_observation, quoting what the tool returned (short). Never record expectations as observations.",
+    "A step you could not perform is 'not run', not 'pass'.",
+    "Stop the playtest when finished (start_stop_play).",
+];
+export function buildLivePlan(journey, profile, index) {
+    const steps = [];
+    let n = 1;
+    const push = (s) => steps.push({ n: n++, ...s });
+    push({
+        intent: "Start a playtest",
+        capability: "start/stop play mode",
+        suggestedTools: ["get_studio_state", "start_stop_play"],
+        observe: "Play state is running and Server/Client datamodels are available",
+    });
+    if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
+        push({
+            intent: "Record starting state",
+            capability: "run read-only Luau in the Server datamodel",
+            suggestedTools: ["execute_luau"],
+            observe: "Starting leaderstat values",
+            probe: PROBE_LEADERSTATS,
+        });
+    }
+    for (const s of journey.steps) {
+        const movement = /reach|find|open|join|spawn|buy|perform|acquire|equip|die|leave|rejoin/i.test(s.intent);
+        push({
+            intent: `${s.intent} (as ${profile.name}: ${profile.allowedActions.slice(0, 3).join(", ")})`,
+            capability: movement ? "move the character and send player input" : "inspect the running game",
+            suggestedTools: movement ? ["character_navigation", "user_keyboard_input", "user_mouse_input", "screen_capture"] : ["screen_capture", "get_console_output", "search_game_tree"],
+            observe: s.expect,
+        });
+    }
+    if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
+        push({
+            intent: "Record end state",
+            capability: "run read-only Luau in the Server datamodel",
+            suggestedTools: ["execute_luau"],
+            observe: "Leaderstat values after the journey",
+            probe: PROBE_LEADERSTATS,
+        });
+    }
+    if (journey.scenario === "adversarial") {
+        push({
+            intent: "List remotes that accept client input",
+            capability: "run read-only Luau",
+            suggestedTools: ["execute_luau"],
+            observe: "Remote paths present at runtime",
+            probe: PROBE_REMOTES,
+        });
+    }
+    push({
+        intent: "Collect errors and warnings",
+        capability: "read the output log",
+        suggestedTools: ["get_console_output"],
+        observe: "Errors or warnings raised during the journey",
+    });
+    push({ intent: "Stop the playtest", capability: "start/stop play mode", suggestedTools: ["start_stop_play"], observe: "Studio back in Edit mode" });
+    return {
+        journeyId: journey.id,
+        profileId: profile.id,
+        prerequisites: [
+            "Roblox Studio (Windows or macOS) with the place open and 'Enable Studio as MCP server' turned on",
+            "The Roblox Studio MCP server connected to Claude Code (for example through Roblox's official Claude Code plugin)",
+            journey.scenario === "multiplayer" ? "A multi-client test session (Test > Clients and Servers) for multiplayer evidence" : "A solo playtest is enough",
+        ],
+        steps,
+        rules: LIVE_RULES,
+    };
+}

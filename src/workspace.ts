@@ -1,0 +1,132 @@
+import { promises as fs } from "node:fs";
+import * as path from "node:path";
+import { readJson, writeJsonAtomic, writeTextAtomic, exists } from "./util/fsSafe.js";
+
+export const WORKSPACE_DIR = ".playermind";
+
+export interface TestCommand {
+  name: string;
+  /** argv, never a shell string. First element is the executable. */
+  command: string[];
+  cwd?: string;
+  timeoutSec?: number;
+  /** what the command exercises, for matching journeys */
+  covers?: string[];
+}
+
+export interface PlayerMindConfig {
+  version: 1;
+  exclude: string[];
+  maxFileBytes: number;
+  tests: TestCommand[];
+}
+
+export const DEFAULT_CONFIG: PlayerMindConfig = {
+  version: 1,
+  exclude: [],
+  maxFileBytes: 1_000_000,
+  tests: [],
+};
+
+export class ConfigError extends Error {}
+
+export function validateConfig(raw: unknown): PlayerMindConfig {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new ConfigError("config must be a JSON object");
+  const r = raw as Record<string, unknown>;
+  const cfg: PlayerMindConfig = { ...DEFAULT_CONFIG, exclude: [], tests: [] };
+  if (r.exclude !== undefined) {
+    if (!Array.isArray(r.exclude) || !r.exclude.every((x) => typeof x === "string")) throw new ConfigError("exclude must be an array of strings");
+    cfg.exclude = r.exclude as string[];
+  }
+  if (r.maxFileBytes !== undefined) {
+    if (typeof r.maxFileBytes !== "number" || !(r.maxFileBytes > 0) || r.maxFileBytes > 20_000_000) throw new ConfigError("maxFileBytes must be a number between 1 and 20000000");
+    cfg.maxFileBytes = r.maxFileBytes;
+  }
+  if (r.tests !== undefined) {
+    if (!Array.isArray(r.tests)) throw new ConfigError("tests must be an array");
+    cfg.tests = r.tests.map((t, i) => {
+      if (!t || typeof t !== "object") throw new ConfigError(`tests[${i}] must be an object`);
+      const o = t as Record<string, unknown>;
+      if (typeof o.name !== "string" || !o.name) throw new ConfigError(`tests[${i}].name is required`);
+      if (!Array.isArray(o.command) || o.command.length === 0 || !o.command.every((x) => typeof x === "string" && x.length > 0)) {
+        throw new ConfigError(`tests[${i}].command must be a non-empty argv array of strings (no shell strings)`);
+      }
+      const out: TestCommand = { name: o.name, command: o.command as string[] };
+      if (o.cwd !== undefined) {
+        if (typeof o.cwd !== "string") throw new ConfigError(`tests[${i}].cwd must be a string`);
+        out.cwd = o.cwd;
+      }
+      if (o.timeoutSec !== undefined) {
+        if (typeof o.timeoutSec !== "number" || o.timeoutSec <= 0 || o.timeoutSec > 3600) throw new ConfigError(`tests[${i}].timeoutSec must be 1..3600`);
+        out.timeoutSec = o.timeoutSec;
+      }
+      if (o.covers !== undefined) {
+        if (!Array.isArray(o.covers) || !o.covers.every((x) => typeof x === "string")) throw new ConfigError(`tests[${i}].covers must be strings`);
+        out.covers = o.covers as string[];
+      }
+      return out;
+    });
+  }
+  return cfg;
+}
+
+export class Workspace {
+  readonly root: string;
+  readonly dir: string;
+
+  constructor(root: string) {
+    this.root = path.resolve(root);
+    this.dir = path.join(this.root, WORKSPACE_DIR);
+  }
+
+  p(...parts: string[]): string {
+    return path.join(this.dir, ...parts);
+  }
+
+  async isInitialized(): Promise<boolean> {
+    return exists(this.p("config.json"));
+  }
+
+  /** Creates .playermind/ without touching any existing user file. */
+  async init(): Promise<{ created: string[] }> {
+    const created: string[] = [];
+    for (const d of ["", "profiles", "runs", "comparisons", "reports"]) {
+      const full = this.p(d);
+      if (!(await exists(full))) {
+        await fs.mkdir(full, { recursive: true });
+        created.push(path.relative(this.root, full) || WORKSPACE_DIR);
+      }
+    }
+    // Keep everything PlayerMind writes out of the user's git history by default.
+    if (!(await exists(this.p(".gitignore")))) {
+      await writeTextAtomic(this.p(".gitignore"), "# PlayerMind local data. Remove this file if you want to commit experiments.\n*\n");
+      created.push(`${WORKSPACE_DIR}/.gitignore`);
+    }
+    if (!(await exists(this.p("config.json")))) {
+      await writeJsonAtomic(this.p("config.json"), DEFAULT_CONFIG);
+      created.push(`${WORKSPACE_DIR}/config.json`);
+    }
+    return { created };
+  }
+
+  async config(): Promise<PlayerMindConfig> {
+    const raw = await readJson<unknown>(this.p("config.json"));
+    return raw === null ? { ...DEFAULT_CONFIG } : validateConfig(raw);
+  }
+
+  async listJson(sub: string): Promise<string[]> {
+    try {
+      const names = await fs.readdir(this.p(sub));
+      return names.filter((n) => n.endsWith(".json")).sort();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw e;
+    }
+  }
+}
+
+/** Ids we generate or accept from tools must be plain file-name-safe tokens. */
+export function assertSafeId(id: string, what = "id"): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) || id.includes("..")) throw new ConfigError(`invalid ${what}: ${JSON.stringify(id)}`);
+  return id;
+}

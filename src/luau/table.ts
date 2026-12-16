@@ -1,0 +1,329 @@
+// Parse constant data out of Luau modules WITHOUT executing them.
+// Supports literal tables, numbers, strings, booleans, simple arithmetic
+// and references to earlier module-level constants. Anything else is kept
+// as an opaque expression so we never pretend to know a value we don't.
+
+import { Token, tokenize, parseLuauNumber } from "./lexer.js";
+
+export type LuauValue =
+  | { kind: "number"; value: number; line: number }
+  | { kind: "string"; value: string; line: number }
+  | { kind: "boolean"; value: boolean; line: number }
+  | { kind: "nil"; line: number }
+  | { kind: "table"; entries: TableEntry[]; line: number; endLine: number }
+  | { kind: "expr"; text: string; line: number };
+
+export interface TableEntry {
+  key: string | number;
+  value: LuauValue;
+  line: number;
+}
+
+class Parser {
+  private i = 0;
+  constructor(private toks: Token[], private scope: Map<string, LuauValue>) {}
+
+  peek(o = 0): Token {
+    return this.toks[Math.min(this.i + o, this.toks.length - 1)]!;
+  }
+  next(): Token {
+    const t = this.peek();
+    this.i++;
+    return t;
+  }
+  isOp(v: string, o = 0): boolean {
+    const t = this.peek(o);
+    return t.type === "op" && t.value === v;
+  }
+
+  parseExpr(minPrec = 0): LuauValue {
+    let left = this.parseUnary();
+    for (;;) {
+      const t = this.peek();
+      const prec = binaryPrec(t);
+      if (prec < 0 || prec < minPrec) break;
+      this.next();
+      const rightAssoc = t.value === "^" || t.value === "..";
+      const right = this.parseExpr(rightAssoc ? prec : prec + 1);
+      left = fold(t.value, left, right);
+    }
+    return left;
+  }
+
+  parseUnary(): LuauValue {
+    const t = this.peek();
+    if (t.type === "op" && t.value === "-") {
+      this.next();
+      const v = this.parseExpr(7);
+      return v.kind === "number" ? { kind: "number", value: -v.value, line: t.line } : { kind: "expr", text: "-expr", line: t.line };
+    }
+    if (t.type === "keyword" && t.value === "not") {
+      this.next();
+      const v = this.parseExpr(7);
+      return { kind: "expr", text: `not ${describe(v)}`, line: t.line };
+    }
+    if (t.type === "op" && t.value === "#") {
+      this.next();
+      this.parseExpr(7);
+      return { kind: "expr", text: "#expr", line: t.line };
+    }
+    return this.parsePrimary();
+  }
+
+  parsePrimary(): LuauValue {
+    const t = this.next();
+    if (t.type === "number") {
+      const v = parseLuauNumber(t.value);
+      return v === null ? { kind: "expr", text: t.value, line: t.line } : { kind: "number", value: v, line: t.line };
+    }
+    if (t.type === "string") return this.suffixes({ kind: "string", value: t.value, line: t.line });
+    if (t.type === "keyword" && (t.value === "true" || t.value === "false")) return { kind: "boolean", value: t.value === "true", line: t.line };
+    if (t.type === "keyword" && t.value === "nil") return { kind: "nil", line: t.line };
+    if (t.type === "op" && t.value === "{") return this.parseTable(t.line);
+    if (t.type === "op" && t.value === "(") {
+      const v = this.parseExpr();
+      if (this.isOp(")")) this.next();
+      return this.suffixes(v);
+    }
+    if (t.type === "keyword" && t.value === "function") {
+      this.skipFunctionBody();
+      return { kind: "expr", text: "function", line: t.line };
+    }
+    if (t.type === "name") {
+      let path = t.value;
+      let value: LuauValue | undefined = this.scope.get(t.value);
+      while (this.isOp(".") && this.peek(1).type === "name") {
+        this.next();
+        const field = this.next().value;
+        path += "." + field;
+        value = value && value.kind === "table" ? lookup(value, field) : undefined;
+      }
+      const suffixed = this.suffixes(value ? ({ ...value, line: t.line } as LuauValue) : { kind: "expr", text: path, line: t.line });
+      return suffixed;
+    }
+    return { kind: "expr", text: t.value, line: t.line };
+  }
+
+  /** Calls, method calls and indexing make the value opaque. */
+  suffixes(v: LuauValue): LuauValue {
+    let out = v;
+    for (;;) {
+      if (this.isOp("(")) {
+        this.skipBalanced("(", ")");
+        out = { kind: "expr", text: `${describe(out)}(...)`, line: v.line };
+      } else if (this.isOp(":") && this.peek(1).type === "name") {
+        this.next();
+        const m = this.next().value;
+        if (this.isOp("(")) this.skipBalanced("(", ")");
+        else if (this.peek().type === "string") this.next();
+        else if (this.isOp("{")) this.skipBalanced("{", "}");
+        out = { kind: "expr", text: `${describe(out)}:${m}(...)`, line: v.line };
+      } else if (this.isOp("[")) {
+        this.skipBalanced("[", "]");
+        out = { kind: "expr", text: `${describe(out)}[...]`, line: v.line };
+      } else if (this.peek().type === "string" && out.kind === "expr") {
+        this.next();
+        out = { kind: "expr", text: `${describe(out)}"..."`, line: v.line };
+      } else break;
+    }
+    return out;
+  }
+
+  skipBalanced(open: string, close: string): void {
+    let depth = 0;
+    do {
+      const t = this.next();
+      if (t.type === "eof") return;
+      if (t.type === "op" && t.value === open) depth++;
+      else if (t.type === "op" && t.value === close) depth--;
+    } while (depth > 0);
+  }
+
+  skipFunctionBody(): void {
+    let depth = 1;
+    while (depth > 0) {
+      const t = this.next();
+      if (t.type === "eof") return;
+      if (t.type !== "keyword") continue;
+      if (t.value === "function" || t.value === "do" || t.value === "then" || t.value === "repeat") depth++;
+      else if (t.value === "elseif") depth--;
+      else if (t.value === "end" || t.value === "until") depth--;
+    }
+  }
+
+  parseTable(line: number): LuauValue {
+    const entries: TableEntry[] = [];
+    let index = 1;
+    while (!this.isOp("}") && this.peek().type !== "eof") {
+      const t = this.peek();
+      if (t.type === "name" && this.isOp("=", 1)) {
+        this.next();
+        this.next();
+        entries.push({ key: t.value, value: this.parseExpr(), line: t.line });
+      } else if (this.isOp("[")) {
+        this.next();
+        const k = this.parseExpr();
+        if (this.isOp("]")) this.next();
+        if (this.isOp("=")) this.next();
+        const v = this.parseExpr();
+        const key = k.kind === "string" ? k.value : k.kind === "number" ? k.value : describe(k);
+        entries.push({ key, value: v, line: t.line });
+      } else {
+        entries.push({ key: index++, value: this.parseExpr(), line: t.line });
+      }
+      if (this.isOp(",") || this.isOp(";")) this.next();
+      else if (!this.isOp("}")) {
+        // unexpected token: skip it to stay robust
+        this.next();
+      }
+    }
+    const end = this.next();
+    return { kind: "table", entries, line, endLine: end.line };
+  }
+}
+
+function binaryPrec(t: Token): number {
+  if (t.type === "keyword" && t.value === "or") return 1;
+  if (t.type === "keyword" && t.value === "and") return 2;
+  if (t.type !== "op") return -1;
+  switch (t.value) {
+    case "<": case ">": case "<=": case ">=": case "~=": case "==": return 3;
+    case "..": return 4;
+    case "+": case "-": return 5;
+    case "*": case "/": case "//": case "%": return 6;
+    case "^": return 8;
+    default: return -1;
+  }
+}
+
+function fold(op: string, a: LuauValue, b: LuauValue): LuauValue {
+  if (a.kind === "number" && b.kind === "number") {
+    const x = a.value;
+    const y = b.value;
+    const r: Record<string, number> = { "+": x + y, "-": x - y, "*": x * y, "/": x / y, "//": Math.floor(x / y), "%": x % y, "^": x ** y };
+    if (op in r && Number.isFinite(r[op]!)) return { kind: "number", value: r[op]!, line: a.line };
+  }
+  if (op === ".." && a.kind === "string" && b.kind === "string") return { kind: "string", value: a.value + b.value, line: a.line };
+  return { kind: "expr", text: `${describe(a)} ${op} ${describe(b)}`, line: a.line };
+}
+
+export function describe(v: LuauValue): string {
+  switch (v.kind) {
+    case "number": return String(v.value);
+    case "string": return JSON.stringify(v.value);
+    case "boolean": return String(v.value);
+    case "nil": return "nil";
+    case "table": return "{...}";
+    case "expr": return v.text;
+  }
+}
+
+export function lookup(t: LuauValue, key: string | number): LuauValue | undefined {
+  if (t.kind !== "table") return undefined;
+  for (let i = t.entries.length - 1; i >= 0; i--) if (t.entries[i]!.key === key) return t.entries[i]!.value;
+  return undefined;
+}
+
+export interface ModuleConstants {
+  /** Value the module returns, if it is a constant table or a known local. */
+  returned?: LuauValue;
+  returnedName?: string;
+  locals: Map<string, LuauValue>;
+}
+
+/**
+ * Walk a module's top-level statements and collect constant data.
+ * Field assignments like `Config.Price = 10` are merged into the local table.
+ */
+export function extractModuleConstants(src: string): ModuleConstants {
+  const toks = tokenize(src);
+  const scope = new Map<string, LuauValue>();
+  const p = new Parser(toks, scope);
+  let depth = 0;
+  let returned: LuauValue | undefined;
+  let returnedName: string | undefined;
+
+  while (p.peek().type !== "eof") {
+    const t = p.peek();
+    if (t.type === "keyword") {
+      if (depth === 0 && t.value === "local" && p.peek(1).type === "name" && p.isOp("=", 2)) {
+        p.next();
+        const name = p.next().value;
+        p.next();
+        scope.set(name, p.parseExpr());
+        continue;
+      }
+      if (depth === 0 && t.value === "local" && p.peek(1).type === "keyword" && p.peek(1).value === "function") {
+        p.next();
+        p.next();
+        p.skipFunctionBody();
+        continue;
+      }
+      if (depth === 0 && t.value === "return") {
+        p.next();
+        const nameTok = p.peek();
+        const v = p.parseExpr();
+        returned = v;
+        if (nameTok.type === "name") returnedName = nameTok.value;
+        continue;
+      }
+      if (t.value === "function" || t.value === "do" || t.value === "then" || t.value === "repeat") depth++;
+      else if (t.value === "elseif") depth--;
+      else if (t.value === "end" || t.value === "until") depth = Math.max(0, depth - 1);
+      p.next();
+      continue;
+    }
+    // Config.Field = value / Config.A.B = value at top level
+    if (depth === 0 && t.type === "name" && scope.has(t.value) && p.isOp(".", 1)) {
+      const save = (p as unknown as { i: number }).i;
+      const base = p.next().value;
+      const fields: string[] = [];
+      while (p.isOp(".") && p.peek(1).type === "name") {
+        p.next();
+        fields.push(p.next().value);
+      }
+      if (p.isOp("=") && fields.length > 0) {
+        p.next();
+        const v = p.parseExpr();
+        assignPath(scope.get(base)!, fields, v);
+        continue;
+      }
+      (p as unknown as { i: number }).i = save;
+    }
+    if (t.type === "op" && t.value === "{") {
+      p.skipBalanced("{", "}");
+      continue;
+    }
+    p.next();
+  }
+  return { returned, returnedName, locals: scope };
+}
+
+function assignPath(root: LuauValue, fields: string[], v: LuauValue): void {
+  let cur = root;
+  for (let i = 0; i < fields.length; i++) {
+    if (cur.kind !== "table") return;
+    const key = fields[i]!;
+    if (i === fields.length - 1) {
+      cur.entries.push({ key, value: v, line: v.line });
+      return;
+    }
+    let child = lookup(cur, key);
+    if (!child) {
+      child = { kind: "table", entries: [], line: v.line, endLine: v.line };
+      cur.entries.push({ key, value: child, line: v.line });
+    }
+    cur = child;
+  }
+}
+
+/** Flatten a table into `path -> leaf` pairs, e.g. Upgrades[1].Price. */
+export function flatten(v: LuauValue, prefix = ""): { path: string; value: LuauValue }[] {
+  if (v.kind !== "table") return [{ path: prefix, value: v }];
+  const out: { path: string; value: LuauValue }[] = [];
+  for (const e of v.entries) {
+    const seg = typeof e.key === "number" ? `[${e.key}]` : /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key) ? (prefix ? `.${e.key}` : e.key) : `[${JSON.stringify(e.key)}]`;
+    out.push(...flatten(e.value, prefix + seg));
+  }
+  return out;
+}
