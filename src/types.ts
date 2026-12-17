@@ -32,6 +32,8 @@ export interface Provenance {
   method: string; // e.g. "luau-lexer:leaderstats-pattern"
   confidence: Confidence;
   status: EpistemicStatus;
+  /** why this result may be incomplete: where the method stops looking */
+  limits?: string;
 }
 
 export type MechanicKind =
@@ -261,6 +263,8 @@ export interface ExperimentRun {
   status: RunStatus;
   confidence: Confidence;
   limitations: string[];
+  /** for inconclusive runs: what would settle it */
+  resolveBy?: string[];
   environment: { platform: string; node: string; integration: string };
   validity: Validity;
   /** present for live runs: the protocol Claude follows through Studio MCP */

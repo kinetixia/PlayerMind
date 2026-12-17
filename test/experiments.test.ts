@@ -33,6 +33,28 @@ test("economy model arithmetic is exact and explainable", () => {
   assert.equal(applyOverrides(model, { A: 200 }).items[0]!.name, "B", "overrides re-sort items");
 });
 
+test("economy model rejects values that would make the numbers lie", () => {
+  const src = { file: "c", lineStart: 1, lineEnd: 1 };
+  const p = { ...profile("first-time"), params: { actionsPerMinute: 30, patienceSeconds: 60, sessionMinutes: 10 } };
+  const base = (over: Record<string, unknown>) => ({ startingAmount: 0, items: [{ path: "A", name: "A", cost: 50, source: src }], confidence: "high" as const, notes: [], ...over });
+  for (const bad of [-5, Infinity, NaN]) {
+    const r = simulateEconomy(base({ rewardPerAction: bad }), p);
+    assert.equal(r.incomePerSecond, null, `reward ${bad}`);
+    assert.equal(r.secondsToFirstReward, null, `reward ${bad}: no first reward without income`);
+    assert.equal(r.secondsToFirstItem, null);
+    assert.equal(r.ignored.length, 1);
+  }
+  const neg = simulateEconomy(base({ rewardPerAction: 1, items: [{ path: "Bad", name: "Bad", cost: -10, source: src }, { path: "A", name: "A", cost: 30, source: src }] }), p);
+  assert.equal(neg.firstItem, "A", "negative-cost item dropped");
+  assert.match(neg.ignored.join(" "), /Bad: cost -10/);
+  const far = simulateEconomy(base({ rewardPerAction: 1, items: [{ path: "A", name: "A", cost: 30, source: src }, { path: "Z", name: "Z", cost: 1e300, source: src }] }), p);
+  assert.equal(far.itemsAffordableInSession, 1);
+  assert.equal(far.unreachableAfter, "Z");
+  const ok = simulateEconomy(base({ rewardPerAction: 2 }), p);
+  assert.deepEqual(ok.ignored, []);
+  assert.equal(ok.unreachableAfter, null);
+});
+
 test("level B experiment: deterministic, labelled, persisted and reused", async () => {
   const { root, e } = await ready("simulator");
   const r1 = await e.experiment({ journeyId: "J-first-upgrade", profileId: "first-time" });

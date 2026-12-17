@@ -693,6 +693,32 @@ function findFunctionDef(toks, name) {
     }
     return null;
 }
+/** `function A.b.c(` or `A.b.c = function(` in this file; returns the index of the `function` keyword. */
+function findQualifiedFunctionDef(toks, path) {
+    const matchesAt = (i) => {
+        for (let p = 0; p < path.length; p++) {
+            if (!isName(toks[i + p * 2], path[p]))
+                return null;
+            if (p < path.length - 1 && !isOp(toks[i + p * 2 + 1], "."))
+                return null;
+        }
+        return i + path.length * 2 - 1; // index just after the last name
+    };
+    for (let i = 0; i + 2 < toks.length; i++) {
+        const t = toks[i];
+        if (t.type === "keyword" && t.value === "function") {
+            const after = matchesAt(i + 1);
+            if (after !== null && isOp(toks[after], "("))
+                return i;
+        }
+        else if (isName(t, path[0]) && !isOp(toks[i - 1], ".")) {
+            const after = matchesAt(i);
+            if (after !== null && isOp(toks[after], "=") && toks[after + 1]?.type === "keyword" && toks[after + 1].value === "function" && isOp(toks[after + 2], "("))
+                return after + 1;
+        }
+    }
+    return null;
+}
 function isComparison(t) {
     return !!t && t.type === "op" && ["<", ">", "<=", ">="].includes(t.value);
 }
@@ -715,7 +741,7 @@ const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "cla
 function analyzeHandler(toks, evIdx, remote, statVars) {
     // .OnServerEvent:Connect(function(player, a, b) ... end)
     let j = evIdx + 2;
-    if (isOp(toks[j], ":") && isName(toks[j + 1], "Connect") && isOp(toks[j + 2], "("))
+    if (isOp(toks[j], ":") && isName(toks[j + 1]) && /^(Connect|Once|ConnectParallel)$/.test(toks[j + 1].value) && isOp(toks[j + 2], "("))
         j += 3;
     else if (isOp(toks[j], "="))
         j += 1; // OnServerInvoke = function
@@ -727,6 +753,20 @@ function analyzeHandler(toks, evIdx, remote, statVars) {
         const def = findFunctionDef(toks, toks[fnIdx].value);
         if (def !== null)
             fnIdx = def;
+    }
+    else if (isName(toks[fnIdx])) {
+        // handler passed as a table field: Connect(Shop.onBuy) / Connect(Handlers.Shop.onBuy)
+        const path = [toks[fnIdx].value];
+        let q = fnIdx + 1;
+        while (isOp(toks[q], ".") && isName(toks[q + 1])) {
+            path.push(toks[q + 1].value);
+            q += 2;
+        }
+        if (path.length > 1 && isOp(toks[q], ")")) {
+            const def = findQualifiedFunctionDef(toks, path);
+            if (def !== null)
+                fnIdx = def;
+        }
     }
     if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")) {
         // handler defined elsewhere: can't follow without a call graph
@@ -750,8 +790,24 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         while (k < toks.length && !isOp(toks[k], ")")) {
             if (isName(toks[k]))
                 params.push(toks[k].value);
-            if (isOp(toks[k], ":"))
-                k += 2; // skip type annotation name
+            if (isOp(toks[k], ":")) {
+                // skip the whole type annotation: number?, {string}, (number) -> (), Map<string, number>
+                k++;
+                let depth = 0;
+                while (k < toks.length) {
+                    const x = toks[k];
+                    if (isOp(x, "(") || isOp(x, "{") || isOp(x, "[") || isOp(x, "<"))
+                        depth++;
+                    else if (isOp(x, ")") || isOp(x, "}") || isOp(x, "]") || isOp(x, ">")) {
+                        if (depth === 0)
+                            break;
+                        depth--;
+                    }
+                    else if (depth === 0 && isOp(x, ","))
+                        break;
+                    k++;
+                }
+            }
             else
                 k++;
         }
@@ -778,6 +834,26 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     let inCond = false;
     for (let b = 0; b < body.length; b++) {
         const t = body[b];
+        // aliases keep the client's value: local n = amount / local n = amount :: number / local n = tonumber(amount)
+        if (t.type === "keyword" && t.value === "local" && isName(body[b + 1]) && isOp(body[b + 2], "=") && !clientParams.has(body[b + 1].value)) {
+            const q = b + 3;
+            const viaToNumber = isName(body[q], "tonumber") && isOp(body[q + 1], "(") && isName(body[q + 2]) && isOp(body[q + 3], ")");
+            const src = viaToNumber ? body[q + 2] : body[q];
+            let end = viaToNumber ? q + 4 : q + 1;
+            if (!viaToNumber && isOp(body[end], "::"))
+                while (end < body.length && body[end].line === src.line && !isOp(body[end], ";"))
+                    end++;
+            const endsStatement = end >= body.length || body[end].line !== src.line || isOp(body[end], ";");
+            if (isName(src) && clientParams.has(src.value) && endsStatement) {
+                const alias = body[b + 1].value;
+                clientParams.add(alias);
+                for (const set of [validated, lower, upper, nanSafe, condParams])
+                    if (set.has(src.value))
+                        set.add(alias);
+                if (viaToNumber)
+                    validated.add(alias);
+            }
+        }
         if (t.type === "keyword" && (t.value === "if" || t.value === "elseif" || t.value === "while"))
             inCond = true;
         else if (t.type === "keyword" && (t.value === "then" || t.value === "do"))
@@ -820,10 +896,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
             for (let c = b + 3; c < Math.min(body.length, b + 10); c++)
                 if (isName(body[c]) && clientParams.has(body[c].value)) {
                     lower.add(body[c].value);
-                    if (body[b + 2].value === "clamp") {
-                        nanSafe.add(body[c].value);
+                    // math.clamp(NaN, lo, hi) returns NaN in Luau, so clamp bounds the value but doesn't stop NaN
+                    if (body[b + 2].value === "clamp")
                         upper.add(body[c].value);
-                    }
                 }
         }
         // a project's own validator in a condition: if not isValidAmount(amount) then return end
@@ -932,12 +1007,14 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                 }
             }
             // which object is written is chosen by the client: target.Data.Coins.Value = ..., Stats[att].Value += ...
-            for (let c = b - 1; c >= 0 && body[c].line === stmtLine; c--) {
+            let start = b - 1;
+            while (start - 1 >= 0 && body[start - 1].line === stmtLine && !(body[start - 1].type === "keyword" && ["then", "do", "else"].includes(body[start - 1].value)))
+                start--;
+            const ownScope = isName(body[start], params[0]) && params.length > 0;
+            for (let c = b - 1; c >= start; c--) {
                 const x = body[c];
-                if (x.type === "keyword" && (x.value === "then" || x.value === "do" || x.value === "else"))
-                    break;
                 if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":"))
-                    targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value) });
+                    targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value), ...(ownScope ? { ownScope } : {}) });
             }
         }
     }
@@ -954,7 +1031,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     const clientTargets = targetUses
         .filter((u) => !u.checked)
         .filter((u) => (seenTarget.has(u.param) ? false : (seenTarget.add(u.param), true)))
-        .map(({ param, line }) => ({ param, line }));
+        .map(({ param, line, ownScope }) => ({ param, line, ...(ownScope ? { ownScope } : {}) }));
     return {
         remote,
         line: toks[fnIdx].line,

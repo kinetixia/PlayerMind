@@ -26,6 +26,10 @@ function cacheKey(f, instancePath, scriptType) {
 }
 export async function analyzeProject(root, files, opts = {}) {
     const unknowns = [];
+    // say plainly when the scan stopped early: every result below is then partial
+    for (const e of opts.excluded ?? [])
+        if (/^(more than|nested deeper)/.test(e.reason))
+            unknowns.push(`Partial analysis: ${e.path}: ${e.reason}.`);
     // Rojo mappings
     // One Rojo project per folder: a repo can hold several places (Lobby/, Game/), each
     // with its own default.project.json. Within a folder prefer default > build > serve.

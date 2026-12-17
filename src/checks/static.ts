@@ -20,6 +20,26 @@ interface Make {
   retest: string;
 }
 
+/** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
+const RULE_LIMITS: Record<string, string> = {
+  "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and one hop into module functions. Arguments forwarded with ... and method handlers (Shop:onBuy) aren't followed, and validation done in a wrapper, middleware or framework isn't seen.",
+  "integrity/client-number-out-of-range": "Bounds count when they come from comparisons, math.clamp/min/max/abs or a validator function in a condition before the use. NaN is only treated as handled by an explicit x ~= x test (math.clamp passes NaN through in Luau). Guard objects and schema libraries aren't followed.",
+  "integrity/client-chosen-target": "Only checks that come before the write or destroy in the same handler count. Ownership checks in other functions aren't followed.",
+  "integrity/reward-remote-no-cooldown": "Looks for time checks and names like cooldown or debounce inside the handler. Rate limits in a shared networking layer aren't seen.",
+  "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
+  "data/unprotected-datastore-call": "pcall is followed in the same file and through functions handed to pcall anywhere. Callers several steps away aren't, which is why calls inside named functions are only inferred.",
+  "data/loaded-never-saved": "Session libraries are recognised by name (ProfileStore, ProfileService, DataStore2 and others). Saving through an unrecognised wrapper isn't seen.",
+  "data/no-save-on-leave": "Looks for save calls in files with a PlayerRemoving handler. Saves triggered indirectly, e.g. through events, aren't followed.",
+  "data/no-bindtoclose": "Looks for game:BindToClose anywhere in the project. Whether it actually waits for the saves needs a live shutdown test.",
+  "reference/unresolved-require": "Uses the Rojo project's mappings. Instances created at run time or inserted in Studio (outside the files) aren't visible.",
+  "reference/remote-never-handled": "Handlers are matched by remote name, including names used as strings in server code. Remotes renamed at run time aren't tracked.",
+  "monetization/product-without-receipt": "Looks for a ProcessReceipt assignment anywhere. A receipt handler in a package outside the scanned files isn't seen.",
+  "experience/no-onboarding-guidance": "A hypothesis from identifiers. Tutorials built in Studio (outside the scripts) aren't visible, and whether players understand the game needs a live test.",
+  "experience/no-reward-feedback": "Looks for sounds, tweens, particles or UI updates near the reward code. Feedback driven from the client by attribute changes may be missed.",
+  "experience/shop-without-entry-point": "Entry points are buttons, prompts and click detectors found in scripts. UI built in Studio and wired elsewhere isn't seen.",
+  "experience/hazards-without-checkpoints": "Checkpoints and hazards are recognised from names and touch handlers. Parts placed in Studio aren't visible offline.",
+};
+
 function finding(m: Make): Finding {
   const loc = m.sources.map((s) => `${s.file}:${s.lineStart}`).join(",");
   return {
@@ -31,7 +51,7 @@ function finding(m: Make): Finding {
     profiles: m.profiles,
     scenario: m.scenario,
     evidence: m.evidence,
-    provenance: { sources: m.sources, method: `static-rule:${m.rule}`, confidence: m.confidence, status: m.status },
+    provenance: { sources: m.sources, method: `static-rule:${m.rule}`, confidence: m.confidence, status: m.status, ...(RULE_LIMITS[m.rule] ? { limits: RULE_LIMITS[m.rule] } : {}) },
     level: "A-static",
     suggestedFix: m.fix,
     retest: m.retest,
@@ -121,12 +141,14 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
       for (const t of h.clientTargets ?? []) {
         out.push(finding({
           rule: "integrity/client-chosen-target",
-          title: `The client picks which object ${h.remote} changes ("${t.param}")`,
+          title: t.ownScope ? `The client picks which of the player's own values ${h.remote} changes ("${t.param}")` : `The client picks which object ${h.remote} changes ("${t.param}")`,
           category: "integrity",
-          severity: "high",
+          severity: t.ownScope ? "medium" : "high",
           profiles: ["adversarial"],
           scenario: "adversarial",
-          evidence: `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed, moved or destroyed on line ${t.line}, and it isn't checked first. A cheater can point it at another stat, another player or anything else in the game.`,
+          evidence: t.ownScope
+            ? `In the ${h.remote} handler, "${t.param}" (sent by the client) picks which value under the player's own data is written on line ${t.line}, and it isn't checked first. The path starts at the player the server passed in, so other players are out of reach, but a cheater can write to any value in that folder, including ones the UI never offers.`
+            : `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed, moved or destroyed on line ${t.line}, and it isn't checked first. A cheater can point it at another stat, another player or anything else in the game.`,
           sources: [ref(path, h.line, h.endLine)],
           confidence: "medium",
           status: "inferred",

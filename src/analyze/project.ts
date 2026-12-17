@@ -60,6 +60,8 @@ export async function analyzeProject(
   } = {},
 ): Promise<ProjectAnalysis> {
   const unknowns: string[] = [];
+  // say plainly when the scan stopped early: every result below is then partial
+  for (const e of opts.excluded ?? []) if (/^(more than|nested deeper)/.test(e.reason)) unknowns.push(`Partial analysis: ${e.path}: ${e.reason}.`);
   // Rojo mappings
   // One Rojo project per folder: a repo can hold several places (Lobby/, Game/), each
   // with its own default.project.json. Within a folder prefer default > build > serve.

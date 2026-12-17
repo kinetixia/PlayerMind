@@ -59,6 +59,7 @@ function findingHtml(f) {
       <div><dt>Who hits it</dt><dd>${f.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")} in the ${esc(f.scenario)} journey</dd></div>
       <div><dt>Fix</dt><dd>${esc(f.suggestedFix)}</dd></div>
       <div><dt>Retest</dt><dd><span class="retest">${esc(f.retest)}</span></dd></div>
+      ${f.provenance.limits ? `<div><dt>Limits</dt><dd>${esc(f.provenance.limits)}</dd></div>` : ""}
     </dl>
     <p class="rule">Rule <code>${esc(f.rule)}</code> · ${esc(f.id)}</p>
   </div>
@@ -127,7 +128,7 @@ function fmtTime(s) {
         return `${Math.round(s / 60)}m`;
     return `${(s / 3600).toFixed(1)}h`;
 }
-function journeysHtml(journeys, runs) {
+function journeysHtml(journeys, runs, stale) {
     if (!journeys.length)
         return "";
     const latest = (j) => runs.filter((r) => r.journeyId === j.id && r.status !== "awaiting-observations").at(-1);
@@ -141,7 +142,7 @@ function journeysHtml(journeys, runs) {
       <h3>${esc(j.title)} <span class="jid">${esc(j.id)}</span></h3>
       <p class="why">${esc(j.rationale)}</p>
       <ol class="stages">${j.steps.map((s) => `<li class="${s.evidence.length ? "" : "no-ev"}"><b>${esc(s.intent)}</b><span>${esc(s.expect)}</span>${s.evidence.length ? "" : `<em>No code evidence for this stage</em>`}</li>`).join("")}</ol>
-      <p class="runline">${r ? `Last run: <strong class="out-${esc(r.outcome)}">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, ${esc(LEVEL_NAME[r.level] ?? r.level).toLowerCase()} (${esc(r.createdAt.slice(0, 10))})` : "Not run yet."} Profiles: ${j.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")}</p>
+      <p class="runline">${r && stale.has(r.id) ? `Last run is stale: it was <strong class="out-inconclusive">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, but the code or settings changed since. Rerun it.` : r ? `Last run: <strong class="out-${esc(r.outcome)}">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, ${esc(LEVEL_NAME[r.level] ?? r.level).toLowerCase()} (${esc(r.createdAt.slice(0, 10))})` : "Not run yet."} Profiles: ${j.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")}</p>
     </div>`;
     })
         .join("")}
@@ -166,7 +167,8 @@ function comparisonsHtml(cs) {
 }
 export function renderFrictionHtml(input) {
     const { index, findings, runs, journeys, profiles, comparisons } = input;
-    const liveRuns = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations");
+    const stale = new Set(input.staleRuns ?? []);
+    const liveRuns = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && !stale.has(r.id));
     const profileIds = [...new Set(findings.flatMap((f) => f.profiles))].sort();
     const groups = ["critical", "high", "medium", "low", "info"];
     const count = (s) => findings.filter((f) => f.severity === s).length;
@@ -337,7 +339,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
         .join("")}
 
   ${stairChart(index, profiles)}
-  ${journeysHtml(journeys, runs)}
+  ${journeysHtml(journeys, runs, stale)}
   ${comparisonsHtml(comparisons)}
 
   ${index.unknowns.length ? `<section class="sheet" id="unknowns"><h2>What PlayerMind couldn't check</h2><ul class="unknowns">${index.unknowns.map((u) => `<li>${esc(u)}</li>`).join("")}</ul></section>` : ""}

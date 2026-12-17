@@ -82,6 +82,8 @@ first-reward passes     when 60 / actionsPerMinute (or 1 s of passive income) <=
 progression wall        when one gap is >= 4x the previous gap and longer than 60 s
 ```
 
+Values that would make the numbers meaningless are dropped and listed in the run's limitations: a reward or passive income that isn't a positive finite number, a negative or non-finite starting balance (treated as 0), and items whose cost is negative or not finite. Items that can't be bought within one session are reported (`unreachableAfter`).
+
 Limits: income is assumed constant (an upgrade that doubles income isn't modelled unless your test commands cover it), randomness such as egg odds isn't modelled, and the thresholds are heuristics, not research results.
 
 ## Comparisons
@@ -102,7 +104,9 @@ Confounders are listed: every other changed file, journeys that appear or disapp
 
 ## Invalidation and reuse
 
-Each result stores what it depended on: content hashes of the relevant files, the engine version, the profile's hash, the environment and any overrides. Economy results also store a fingerprint of the economy model, so adding a new price anywhere invalidates them. Before reusing a result, PlayerMind re-derives all of this. If anything differs the result is stale and isn't reused, and `/playermind:verify` reruns stale offline results. Stale live results are listed so they can be repeated in Studio.
+Each result stores what it depended on: content hashes of the relevant files, the engine version, the profile's hash, the environment and any overrides. Economy results also store a fingerprint of the economy model, so adding a new price anywhere invalidates them. Before reusing a result, PlayerMind re-derives all of this. If anything differs the result is stale and isn't reused, and `/playermind:verify` reruns stale offline results. Stale live results are listed so they can be repeated in Studio. The friction map doesn't count a stale run as a current verdict: it marks it as stale and says to rerun it.
+
+An inconclusive run lists what would settle it (`resolveBy`): which handlers lack checks, which part of the save contract is missing, which economy value wasn't found, and the level C command to run in Studio. Every finding also carries a `Limits` line that says what its rule can't see.
 
 ## Live runs (level C)
 

@@ -57,7 +57,8 @@ export function findingLine(f: Finding): string {
   return `[${f.severity.toUpperCase()}] ${f.title} (${f.level}, ${f.provenance.status}/${f.provenance.confidence}) ${where(f.provenance.sources[0])} id=${f.id}`;
 }
 
-export function frictionMarkdown(findings: Finding[], index: ProjectIndex, runs: ExperimentRun[], projectName: string): string {
+export function frictionMarkdown(findings: Finding[], index: ProjectIndex, runs: ExperimentRun[], projectName: string, staleRuns: string[] = []): string {
+  const stale = new Set(staleRuns);
   const lines: string[] = [];
   lines.push(`# Player friction map: ${projectName}`);
   lines.push("");
@@ -66,8 +67,9 @@ export function frictionMarkdown(findings: Finding[], index: ProjectIndex, runs:
   lines.push("");
   const count = (s: string) => findings.filter((f) => f.severity === s).length;
   lines.push(`Game type: **${index.gameType.type}** (${index.gameType.confidence} confidence). Findings: ${count("critical")} critical, ${count("high")} high, ${count("medium")} medium, ${count("low")} low.`);
-  const live = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations");
+  const live = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && !stale.has(r.id));
   lines.push(`Live playtests recorded: ${live.length}. ${live.length === 0 ? "Nothing in this report was observed in a running game." : ""}`);
+  if (stale.size) lines.push(`Stale experiments: ${stale.size} run(s) were made on code, profiles or settings that have changed since. Their outcomes are not used here; rerun them with /playermind:verify.`);
   lines.push("");
   for (const f of findings) {
     lines.push(`## [${f.severity.toUpperCase()}] ${f.title}`);
@@ -77,6 +79,7 @@ export function frictionMarkdown(findings: Finding[], index: ProjectIndex, runs:
     lines.push(`- Evidence: ${f.evidence}`);
     lines.push(`- Fix: ${f.suggestedFix}`);
     lines.push(`- Retest: ${f.retest}`);
+    if (f.provenance.limits) lines.push(`- Limits: ${f.provenance.limits}`);
     lines.push("");
   }
   if (findings.length === 0) lines.push("No friction findings. This only means the static rules and models found nothing; it is not a guarantee.");
@@ -98,6 +101,10 @@ export function runMarkdown(r: ExperimentRun, reused = false): string {
     lines.push("Observations:");
     for (const o of r.observations.slice(0, 15)) lines.push(`- [${o.level}/${o.status}] ${o.source}: ${o.summary}`);
     if (r.observations.length > 15) lines.push(`- ... ${r.observations.length - 15} more in .playermind/runs/${r.id}.json`);
+  }
+  if (r.resolveBy?.length) {
+    lines.push("To settle it:");
+    for (const x of r.resolveBy) lines.push(`- ${x}`);
   }
   if (r.limitations.length) {
     lines.push("Limitations:");

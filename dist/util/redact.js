@@ -79,3 +79,15 @@ export function looksSecretBearing(text) {
         return hit;
     });
 }
+/**
+ * Remove terminal control sequences from text that came from a project
+ * (file names, strings in scripts). Keeps newlines and tabs. Used at every
+ * place text leaves PlayerMind: CLI output, MCP text and Markdown reports.
+ */
+export function stripControl(s) {
+    // ESC/CSI/OSC sequences first, then any remaining C0/C1 control characters
+    return s
+        .replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)?/g, "")
+        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Minimal MCP server over stdio (newline-delimited JSON-RPC 2.0).
 // No network listeners, no dependencies. Logs go to stderr only.
+import { stripControl } from "../util/redact.js";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { TOOLS, validate } from "./tools.js";
@@ -53,10 +54,10 @@ export async function handle(req, root) {
                 return ok({ content: [{ type: "text", text: `Invalid arguments: ${errors.join("; ")}` }], isError: true });
             try {
                 const res = await tool.run(root, args);
-                return ok({ content: [{ type: "text", text: res.text }] });
+                return ok({ content: [{ type: "text", text: stripControl(res.text) }] });
             }
             catch (e) {
-                return ok({ content: [{ type: "text", text: `PlayerMind error: ${e.message}` }], isError: true });
+                return ok({ content: [{ type: "text", text: `PlayerMind error: ${stripControl(e.message)}` }], isError: true });
             }
         }
         default:

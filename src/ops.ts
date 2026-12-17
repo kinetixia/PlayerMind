@@ -1,6 +1,7 @@
 // High-level operations shared by the CLI and the MCP server. Each returns
 // compact text for Claude plus structured data for programs.
 
+import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
 import { Engine, EngineError, FindingsFile, LevelRequest } from "./engine.js";
@@ -129,12 +130,12 @@ export async function opCompare(root: string, o: CompareOptions): Promise<OpResu
 export async function opFriction(root: string, opts: { html?: boolean } = {}): Promise<OpResult> {
   const e = new Engine(root);
   await e.requireInit();
-  const { findings, index, runs, journeys, profiles } = await e.frictionFindings();
+  const { findings, index, runs, journeys, profiles, staleRuns } = await e.frictionFindings();
   const name = path.basename(e.ws.root);
-  const md = frictionMarkdown(findings, index, runs, name);
+  const md = frictionMarkdown(findings, index, runs, name, staleRuns);
   const stamp = new Date().toISOString().replace(/[:]/g, "-").replace(/\.\d+Z$/, "Z");
   const mdPath = e.ws.p("reports", `friction-${stamp}.md`);
-  await writeTextAtomic(mdPath, md);
+  await writeTextAtomic(mdPath, stripControl(md));
   const written = [path.relative(e.ws.root, mdPath)];
   if (opts.html !== false) {
     const comparisons: Comparison[] = [];
@@ -142,7 +143,7 @@ export async function opFriction(root: string, opts: { html?: boolean } = {}): P
       const c = await readJson<Comparison>(e.ws.p("comparisons", n));
       if (c) comparisons.push(c);
     }
-    const html = renderFrictionHtml({ projectName: name, index, findings, runs, journeys, profiles, comparisons, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
+    const html = renderFrictionHtml({ projectName: name, index, findings, runs, staleRuns, journeys, profiles, comparisons, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
     const htmlPath = e.ws.p("reports", `friction-${stamp}.html`);
     await writeTextAtomic(htmlPath, html);
     await writeTextAtomic(e.ws.p("reports", "latest.html"), html);

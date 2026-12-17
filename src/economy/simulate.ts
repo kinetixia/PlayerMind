@@ -52,16 +52,41 @@ export interface EconomyResult {
   maxGapRatio: number | null;
   wallAt: string | null;
   schedule: { name: string; cost: number; atSecond: number }[];
+  /** values from the source that the model could not use, and why */
+  ignored: string[];
+  /** first item that cannot be bought within one session, if any */
+  unreachableAfter: string | null;
 }
 
-export function simulateEconomy(model: EconomyModel, profile: Profile): EconomyResult {
-  const apm = profile.params.actionsPerMinute;
-  const active = model.rewardPerAction ? (model.rewardPerAction * apm) / 60 : 0;
-  const passive = model.passiveIncomePerSecond ?? 0;
+const pos = (n: number | null | undefined): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
+
+/** Drop values that make the arithmetic meaningless (NaN, Infinity, negative). */
+export function sanitizeModel(model: EconomyModel): { model: EconomyModel; ignored: string[] } {
+  const ignored: string[] = [];
+  const m: EconomyModel = { ...model, items: [] };
+  const r = model.rewardPerAction;
+  if (r != null && pos(r) === 0) { ignored.push(`reward per action ${String(r)} is not a positive finite number`); delete m.rewardPerAction; }
+  const p = model.passiveIncomePerSecond;
+  if (p != null && p !== 0 && pos(p) === 0) { ignored.push(`passive income ${String(p)} is not a positive finite number`); m.passiveIncomePerSecond = 0; }
+  const s = model.startingAmount;
+  if (!(typeof s === "number" && Number.isFinite(s) && s >= 0)) { ignored.push(`starting amount ${String(s)} treated as 0`); m.startingAmount = 0; }
+  for (const it of model.items) {
+    if (typeof it.cost === "number" && Number.isFinite(it.cost) && it.cost >= 0) m.items.push(it);
+    else ignored.push(`${it.path}: cost ${String(it.cost)} is not a non-negative finite number`);
+  }
+  return { model: m, ignored };
+}
+
+export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyResult {
+  const { model, ignored } = sanitizeModel(input);
+  const apm = pos(profile.params.actionsPerMinute);
+  const reward = pos(model.rewardPerAction);
+  const active = reward && apm ? (reward * apm) / 60 : 0;
+  const passive = pos(model.passiveIncomePerSecond);
   const income = active + passive;
   const res: EconomyResult = {
-    incomePerSecond: income > 0 ? round(income) : null,
-    secondsToFirstReward: model.rewardPerAction ? round(60 / apm) : passive > 0 ? 1 : null,
+    incomePerSecond: income > 0 && Number.isFinite(income) ? round(income) : null,
+    secondsToFirstReward: active > 0 ? round(60 / apm) : passive > 0 ? 1 : null,
     firstItem: model.items[0]?.name ?? null,
     firstItemCost: model.items[0]?.cost ?? null,
     actionsToFirstItem: null,
@@ -70,11 +95,13 @@ export function simulateEconomy(model: EconomyModel, profile: Profile): EconomyR
     maxGapRatio: null,
     wallAt: null,
     schedule: [],
+    ignored,
+    unreachableAfter: null,
   };
-  if (income <= 0 || model.items.length === 0) return res;
+  if (!(income > 0) || !Number.isFinite(income) || model.items.length === 0) return res;
   const first = model.items[0]!;
   const need = Math.max(0, first.cost - model.startingAmount);
-  if (model.rewardPerAction && passive === 0) res.actionsToFirstItem = Math.ceil(need / model.rewardPerAction);
+  if (active > 0 && passive === 0) res.actionsToFirstItem = Math.ceil(need / reward);
   res.secondsToFirstItem = round(need / income);
 
   // buy in price order, spending the balance each time
@@ -90,6 +117,7 @@ export function simulateEconomy(model: EconomyModel, profile: Profile): EconomyR
     balance = Math.max(balance, item.cost) - item.cost;
     res.schedule.push({ name: item.name, cost: item.cost, atSecond: round(t) });
     if (t <= sessionSeconds) affordable++;
+    else if (res.unreachableAfter === null) res.unreachableAfter = item.name;
     if (prevGap !== null && prevGap > 0) {
       const ratio = gap / prevGap;
       if (ratio > maxRatio) {

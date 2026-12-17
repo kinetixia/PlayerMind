@@ -220,12 +220,13 @@ export class Engine {
                     itemsAffordableInSession: r.itemsAffordableInSession,
                     maxGapRatio: r.maxGapRatio,
                     wallAt: r.wallAt,
+                    unreachableAfter: r.unreachableAfter,
                 });
                 run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: "economy-model", summary: describeEconomy(journey.scenario, r, profile), data: { schedule: r.schedule.slice(0, 12) }, status: "confirmed" });
                 const ecoOutcome = economyOutcome(journey.scenario, r, profile);
                 outcome = combine(outcome, ecoOutcome);
                 confidence = index.economy.confidence === "high" ? "medium" : "low";
-                run.limitations.push("Computed from constants in source plus this profile's assumed pace; not observed in a running game.", ...FORMULAS, ...index.economy.notes);
+                run.limitations.push("Computed from constants in source plus this profile's assumed pace; not observed in a running game.", ...FORMULAS, ...index.economy.notes, ...r.ignored.map((x) => `Ignored value: ${x}`));
                 const v = this.validityEconomy(index, index.economy, profile, overrides);
                 // static observations above depend on all files too
                 run.validity = { ...v, files: { ...this.validityAll(index).files, ...v.files } };
@@ -259,6 +260,8 @@ export class Engine {
         }
         if (journey.unknowns.length)
             run.limitations.push(...journey.unknowns.map((u) => `Unknown: ${u}`));
+        if (outcome === "inconclusive")
+            run.resolveBy = howToResolve(journey, profile, index, level);
         run.outcome = outcome;
         run.status = outcome === "inconclusive" ? "inconclusive" : "completed";
         run.confidence = confidence;
@@ -475,11 +478,13 @@ export class Engine {
             out.push(...economyFindings(index, profiles));
         // failed live runs become findings with observed status
         const runs = await this.listRuns();
+        // a run whose inputs changed no longer says anything about the current game
+        const staleRuns = runs.filter((r) => r.status !== "awaiting-observations" && !this.checkValidity(r.validity, index, profiles, r.profileId).valid).map((r) => r.id);
+        const stale = new Set(staleRuns);
         for (const r of runs) {
             if (r.level !== "C-live" || r.outcome !== "fail")
                 continue;
-            const check = this.checkValidity(r.validity, index, profiles, r.profileId);
-            if (!check.valid)
+            if (stale.has(r.id))
                 continue;
             out.push({
                 id: `F-${shortId("live", r.id)}`,
@@ -498,7 +503,7 @@ export class Engine {
         }
         const sevRank = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
         out.sort((a, b) => sevRank[b.severity] - sevRank[a.severity] || a.title.localeCompare(b.title));
-        return { findings: out, index, journeys, runs, profiles };
+        return { findings: out, index, journeys, runs, profiles, staleRuns };
     }
 }
 export function economyFingerprint(e) {
@@ -516,6 +521,44 @@ function combine(a, b) {
     if (b === "pass" && a === "inconclusive")
         return "pass";
     return "inconclusive";
+}
+/** Concrete next steps that would turn an inconclusive run into a pass or fail. */
+function howToResolve(journey, profile, index, level) {
+    const out = [];
+    const live = `Run it live in Studio: /playermind:experiment ${journey.id} ${profile.id} --level C (needs Roblox Studio with its MCP server).`;
+    const c = index.contracts;
+    if (["first-reward", "first-upgrade", "progression"].includes(journey.scenario)) {
+        if (!index.economy?.rewardPerAction && !index.economy?.passiveIncomePerSecond)
+            out.push("PlayerMind found no reward or income constant. Put rewards and prices in a config ModuleScript table (e.g. Reward = 10, Price = 50), or check what it does find with playermind_query --kind currency.");
+        else if (!index.economy?.items.length)
+            out.push("No prices were found, so time-to-afford can't be computed. Keep prices in a config table with Price/Cost keys.");
+    }
+    if (journey.scenario === "adversarial" && c) {
+        if (c.remotes.unfollowed.length)
+            out.push(`These handlers forward to code PlayerMind can't follow, so check their validation by hand: ${c.remotes.unfollowed.slice(0, 5).join(", ")}.`);
+        if (c.remotes.unchecked.length)
+            out.push(`These handlers use client arguments without a visible type/range check: ${c.remotes.unchecked.slice(0, 5).join(", ")}. Check them, or validate the arguments in the handler.`);
+        if (c.remotes.handlers === 0)
+            out.push("No server remote handlers were found (a networking framework may hide them).");
+    }
+    if (journey.scenario === "session-flow" && c) {
+        const p = c.persistence;
+        if (!p.dataStores && !p.sessionLibrary)
+            out.push("No DataStore or session library was found, so saving can't be checked from code.");
+        else if (!p.sessionLibrary) {
+            if (!p.loads)
+                out.push("No data load (GetAsync) was found.");
+            if (!p.savesOnLeave)
+                out.push("No save in a PlayerRemoving handler was found.");
+            if (!p.bindToClose)
+                out.push("No game:BindToClose handler was found.");
+        }
+        else if (!p.leaveHandler)
+            out.push("A session library is used, but no PlayerRemoving handler releases the profile.");
+    }
+    if (level !== "C-live")
+        out.push(live);
+    return out;
 }
 /**
  * Two journeys are about properties the server code decides on its own: whether
@@ -578,7 +621,7 @@ function describeEconomy(scenario, r, p) {
     if (scenario === "first-upgrade")
         return `At ${r.incomePerSecond ?? 0}/s (${pace}), "${r.firstItem}" (${r.firstItemCost}) is affordable after ${r.secondsToFirstItem}s${r.actionsToFirstItem !== null ? ` / ${r.actionsToFirstItem} actions` : ""}; patience limit x${THRESHOLDS.firstUpgradePatienceFactor} = ${p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor}s.`;
     if (scenario === "progression")
-        return `Max gap ratio between consecutive purchases: ${r.maxGapRatio}${r.wallAt ? `; wall at "${r.wallAt}"` : ""}; ${r.itemsAffordableInSession} item(s) affordable in a ${p.params.sessionMinutes}-minute session.`;
+        return `Max gap ratio between consecutive purchases: ${r.maxGapRatio}${r.wallAt ? `; wall at "${r.wallAt}"` : ""}; ${r.itemsAffordableInSession} item(s) affordable in a ${p.params.sessionMinutes}-minute session${r.unreachableAfter ? `; "${r.unreachableAfter}" and later items are out of reach in one session` : ""}.`;
     return `First reward after ~${r.secondsToFirstReward}s (${pace}); patience limit ${p.params.patienceSeconds}s.`;
 }
 function economyFindings(index, profiles) {

@@ -86,29 +86,13 @@ export function tokenize(src: string): Token[] {
         continue;
       }
     }
-    // quoted strings (including `interpolated`)
+    // quoted strings (including `interpolated {expressions}`)
     if (c === '"' || c === "'" || c === "`") {
       const startLine = line;
-      let j = i + 1;
-      let value = "";
-      while (j < n && src[j] !== c) {
-        if (src[j] === "\\" && j + 1 < n) {
-          const e = src[j + 1]!;
-          const map: Record<string, string> = { n: "\n", t: "\t", r: "\r", "\\": "\\", '"': '"', "'": "'", "`": "`" };
-          if (e === "\n") line++;
-          value += map[e] ?? e;
-          j += 2;
-          continue;
-        }
-        if (src[j] === "\n") {
-          if (c !== "`") break; // unterminated
-          line++;
-        }
-        value += src[j];
-        j++;
-      }
-      tokens.push({ type: "string", value, line: startLine });
-      i = j + 1;
+      const r = readQuoted(src, i, c);
+      line += r.newlines;
+      tokens.push({ type: "string", value: r.value, line: startLine });
+      i = r.end;
       continue;
     }
     // numbers
@@ -146,4 +130,88 @@ export function parseLuauNumber(text: string): number | null {
   if (/^0[bB]/.test(clean)) return parseInt(clean.slice(2), 2);
   const v = Number(clean);
   return Number.isFinite(v) ? v : null;
+}
+
+
+const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", a: "\u0007", b: "\b", f: "\f", v: "\v", "\\": "\\", '"': '"', "'": "'", "`": "`", "{": "{" };
+
+/**
+ * Read a quoted string starting at src[start] (the quote). Handles escapes,
+ * `\z` (skip following whitespace, newlines included), and in backtick strings
+ * `{...}` interpolations that may hold nested strings and braces. An
+ * unterminated string stops at the end of the line (or of the file for
+ * backticks) so one broken literal can't swallow the rest of the file.
+ * Always moves forward, so it terminates on any input; nested interpolation
+ * deeper than MAX_INTERP_DEPTH is not recursed into.
+ */
+const MAX_INTERP_DEPTH = 32;
+
+function readQuoted(src: string, start: number, quote: string, nesting = 0): { value: string; end: number; newlines: number } {
+  const n = src.length;
+  let j = start + 1;
+  let value = "";
+  let newlines = 0;
+  while (j < n && src[j] !== quote) {
+    const ch = src[j]!;
+    if (ch === "\\" && j + 1 < n) {
+      const e = src[j + 1]!;
+      if (e === "z") {
+        j += 2;
+        while (j < n && /\s/.test(src[j]!)) {
+          if (src[j] === "\n") newlines++;
+          j++;
+        }
+        continue;
+      }
+      if (e === "\n") newlines++;
+      const u = e === "u" ? /^\{([0-9a-fA-F]{1,6})\}/.exec(src.slice(j + 2, j + 10)) : null;
+      const x = e === "x" ? /^[0-9a-fA-F]{2}/.exec(src.slice(j + 2, j + 4)) : null;
+      const dec = /[0-9]/.test(e) ? /^[0-9]{1,3}/.exec(src.slice(j + 1, j + 4)) : null;
+      if (u) {
+        const cp = parseInt(u[1]!, 16);
+        value += cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+        j += 2 + u[0].length;
+      } else if (x) {
+        value += String.fromCharCode(parseInt(x[0], 16));
+        j += 4;
+      } else if (dec) {
+        value += String.fromCharCode(Math.min(255, parseInt(dec[0], 10)));
+        j += 1 + dec[0].length;
+      } else {
+        value += ESCAPES[e] ?? e;
+        j += 2;
+      }
+      continue;
+    }
+    if (ch === "\n") {
+      // unterminated: stop before the newline so line numbers stay right
+      if (quote !== "`") return { value, end: j, newlines };
+      newlines++;
+    }
+    if (quote === "`" && ch === "{") {
+      // skip the interpolated expression, keeping its text, with nested strings and braces
+      let depth = 1;
+      let k = j + 1;
+      while (k < n && depth > 0) {
+        const d = src[k]!;
+        // nesting past MAX_INTERP_DEPTH is read as plain text, so hostile input can't blow the stack
+        if ((d === '"' || d === "'" || d === "`") && nesting < MAX_INTERP_DEPTH) {
+          const inner = readQuoted(src, k, d, nesting + 1);
+          newlines += inner.newlines;
+          k = inner.end;
+          continue;
+        }
+        if (d === "{") depth++;
+        else if (d === "}") depth--;
+        else if (d === "\n") newlines++;
+        k++;
+      }
+      value += src.slice(j, k);
+      j = k;
+      continue;
+    }
+    value += ch;
+    j++;
+  }
+  return { value, end: Math.min(n, j + 1), newlines };
 }

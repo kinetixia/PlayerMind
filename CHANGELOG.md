@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Hardening and clearer limits after a full audit. Nothing here sends data anywhere or adds dependencies.
+
+- Terminal safety: file names and strings from the game can no longer inject ANSI/OSC escape sequences into CLI output, MCP tool text or Markdown reports.
+- Lexer: `\z` line continuations, `\u{…}`/`\x`/decimal escapes and nested backtick interpolation are read correctly, an unterminated string no longer shifts the line numbers of everything after it, and hostile nesting (200,000 levels) is read in milliseconds instead of overflowing the stack.
+- Stale live runs are no longer shown as current verdicts on the friction map; they're marked stale with a rerun hint.
+- A 256 MB cap on total source read. When any scan limit is hit, the analysis says it's partial and why.
+- Every finding has a `Limits` line saying what its rule can't see. Inconclusive runs say what would settle them.
+- Economy model: negative, NaN or infinite rewards and costs are dropped and listed instead of producing nonsense times; items out of reach in one session are reported.
+- Remote handlers: client values are followed through local aliases (`local n = amount`, `amount :: number`, `tonumber(amount)`), handlers connected with `:Once` and `:ConnectParallel` are read, and `Connect(Shop.onBuy)` follows a function defined in the same file. Before, all of these were silently skipped.
+- Typed parameters like `items: {string}` or `cb: (number) -> ()` no longer create fake parameters.
+- `math.clamp` no longer counts as NaN protection: in Luau `math.clamp(0/0, 1, 10)` returns NaN.
+- When the client picks a slot inside the player's own data (`plr.Data[slot].Value = v`), the finding says so and is medium instead of high: other players are out of reach.
+- 6 new tests, including a 400-round lexer fuzz test (70 total).
+
 ## 0.4.0 (17 December 2026)
 
 Deeper exploit detection, more journeys settled without playing, and a benchmark on 61 real games (4 sets, the last one scored on first contact). Numbers are in BENCHMARKS.md.

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // PlayerMind command line. Every command works offline.
+import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
 import { opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
@@ -59,7 +60,7 @@ export async function main(argv) {
         args = parseArgs(argv);
     }
     catch (e) {
-        process.stderr.write(`${e.message}\n`);
+        process.stderr.write(`${stripControl(e.message)}\n`);
         return 2;
     }
     const [cmd, ...rest] = args._;
@@ -161,15 +162,15 @@ export async function main(argv) {
                 res = await opDoctor(root);
                 break;
             default:
-                process.stderr.write(`unknown command: ${cmd}\n\n${HELP}\n`);
+                process.stderr.write(`unknown command: ${stripControl(cmd)}\n\n${HELP}\n`);
                 return 2;
         }
     }
     catch (e) {
-        process.stderr.write(`playermind: ${e.message}\n`);
+        process.stderr.write(`playermind: ${stripControl(e.message)}\n`);
         return 1;
     }
-    process.stdout.write((args.flags.json ? JSON.stringify(res.data ?? null, null, 2) : res.text) + "\n");
+    process.stdout.write((args.flags.json ? JSON.stringify(res.data ?? null, null, 2) : stripControl(res.text)) + "\n");
     return 0;
 }
 const invokedDirectly = (() => {
