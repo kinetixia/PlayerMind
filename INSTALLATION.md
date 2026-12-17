@@ -27,7 +27,7 @@ On Claude Code 2.1.275 or later this also works in one step:
 /plugin install playermind --marketplace kinetixia/playermind
 ```
 
-The repository is private. Claude Code clones it with your normal git credentials, so the GitHub account on that machine needs read access.
+The repository is public, so no GitHub sign-in is needed to install it.
 
 ### From a local folder
 

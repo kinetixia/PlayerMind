@@ -43,7 +43,7 @@ You need Node.js 20 or newer and Claude Code.
 /plugin install playermind@playermind
 ```
 
-The repository is private, so the account running Claude Code needs read access to it. Details, local installs and the optional Roblox Studio connection are covered in [INSTALLATION.md](INSTALLATION.md).
+Details, local installs and the optional Roblox Studio connection are covered in [INSTALLATION.md](INSTALLATION.md).
 
 ## Quick start
 

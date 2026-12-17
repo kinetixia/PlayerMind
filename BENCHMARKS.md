@@ -236,7 +236,7 @@ All three print JSON and delete what they create.
 
 ## Not executed: the Claude-in-the-loop benchmark
 
-The comparison that matters is end to end: give Claude the same question about the same game twice, once with PlayerMind and once without, and measure tokens used, answer correctness against ground truth, and time. It hasn't been run: it needs paid model calls, and the environment these numbers come from has no model API access. The protocol:
+The comparison that matters is end to end: give Claude the same question about the same game twice, once with PlayerMind and once without, and measure tokens used, answer correctness against ground truth, and time. It hasn't been run yet: it needs paid model API calls. The protocol:
 
 1. Pick 5 or more real Rojo projects of different genres, with a ground-truth list of mechanics and known issues written by someone who knows the game.
 2. Ask a fixed set of questions (e.g. "what's the first upgrade and how long does it take a new player to afford it?", "which remotes trust the client?").
