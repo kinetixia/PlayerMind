@@ -98,3 +98,13 @@ export const DEFAULT_TEMPLATE_MAPPINGS: RojoMapping[] = [
   { fsPath: "src/client", instancePath: "StarterPlayer.StarterPlayerScripts.Client" },
   { fsPath: "src/shared", instancePath: "ReplicatedStorage.Shared" },
 ];
+
+/** Every instance path a file is synced to (a file can sit under several mapped nodes). */
+export function allInstancePathsFor(file: string, mappings: RojoMapping[]): string[] {
+  const out: string[] = [];
+  for (const m of mappings) {
+    const one = instancePathFor(file, [m]);
+    if (one && !out.includes(one)) out.push(one);
+  }
+  return out;
+}

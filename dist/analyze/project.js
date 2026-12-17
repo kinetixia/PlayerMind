@@ -1,8 +1,9 @@
 // Project-level analysis: combines per-file results, resolves requires
 // through the Rojo tree, builds the economy model and guesses game type.
 import { analyzeLuauFile } from "./fileAnalysis.js";
-import { parseRojoProject, instancePathFor, scriptTypeOf, DEFAULT_TEMPLATE_MAPPINGS } from "../scan/rojo.js";
+import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, DEFAULT_TEMPLATE_MAPPINGS } from "../scan/rojo.js";
 import { sha256 } from "../util/hash.js";
+import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { ENGINE_VERSION } from "../version.js";
@@ -26,21 +27,35 @@ function cacheKey(f, instancePath, scriptType) {
 export async function analyzeProject(root, files, opts = {}) {
     const unknowns = [];
     // Rojo mappings
-    const rojoFiles = files.filter((f) => f.kind === "rojo-project").sort((a, b) => (a.path === "default.project.json" ? -1 : b.path === "default.project.json" ? 1 : a.path.localeCompare(b.path)));
+    // One Rojo project per folder: a repo can hold several places (Lobby/, Game/), each
+    // with its own default.project.json. Within a folder prefer default > build > serve.
+    const pref = (p) => {
+        const base = p.slice(p.lastIndexOf("/") + 1);
+        return base === "default.project.json" ? 0 : base === "build.project.json" ? 1 : base === "serve.project.json" ? 2 : 3;
+    };
+    const dirOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+    const rojoFiles = files.filter((f) => f.kind === "rojo-project").sort((a, b) => dirOf(a.path).localeCompare(dirOf(b.path)) || pref(a.path) - pref(b.path) || a.path.localeCompare(b.path));
     let mappings = [];
     let mappingSource = "none";
+    const doneDirs = new Set();
     for (const rf of rojoFiles) {
-        if (rf.text === undefined)
+        if (rf.text === undefined || doneDirs.has(dirOf(rf.path)))
+            continue;
+        // a project nested inside a folder another project already syncs is part of that place
+        const d = dirOf(rf.path);
+        if (d && mappings.some((m) => m.fsPath === "" || d === m.fsPath || d.startsWith(m.fsPath + "/")))
             continue;
         const proj = parseRojoProject(rf.path, rf.text);
         if (proj.errors.length)
             unknowns.push(...proj.errors.map((e) => `${rf.path}: ${e}`));
-        if (proj.mappings.length) {
-            mappings = proj.mappings;
+        const real = proj.mappings.filter((m) => !m.fsPath.endsWith(".project.json"));
+        if (real.length) {
+            mappings.push(...real);
             mappingSource = "rojo";
-            break;
+            doneDirs.add(dirOf(rf.path));
         }
     }
+    mappings.sort((a, b) => b.fsPath.length - a.fsPath.length);
     const luau = files.filter((f) => f.kind === "luau" || f.kind === "test");
     if (mappingSource === "none" && luau.some((f) => f.path.startsWith("src/"))) {
         mappings = DEFAULT_TEMPLATE_MAPPINGS;
@@ -84,12 +99,26 @@ export async function analyzeProject(root, files, opts = {}) {
     for (const r of records)
         if (r.instancePath)
             byInstance.set(r.instancePath, r.path);
+    // a file can be synced to more than one place (a shared folder AND an explicit node)
+    for (const r of records)
+        for (const ip of allInstancePathsFor(r.path, mappings))
+            if (!byInstance.has(ip))
+                byInstance.set(ip, r.path);
     const mappedRoots = mappings.map((m) => m.instancePath).filter(Boolean);
+    const recordByPath = new Map(records.map((r) => [r.path, r]));
+    // every ancestor of every known instance, for "is the parent folder in this checkout?"
+    const instancePrefixes = new Set();
+    for (const ip of byInstance.keys()) {
+        const parts = ip.split(".");
+        for (let i = 1; i <= parts.length; i++)
+            instancePrefixes.add(parts.slice(0, i).join("."));
+    }
+    const mappingHasFiles = new Map(mappings.map((m) => [m, records.some((r) => r.path === m.fsPath || r.path.startsWith(m.fsPath + "/"))]));
     const requires = [];
     for (const a of analyses) {
-        const selfPath = records.find((r) => r.path === a.path)?.instancePath;
+        const selfPath = recordByPath.get(a.path)?.instancePath;
         for (const r of a.requires) {
-            const edge = { from: a.path, expression: r.expression, line: r.line, status: "dynamic" };
+            const edge = { from: a.path, expression: r.expression, line: r.line, status: "dynamic", ...(r.waits ? { waits: true } : {}) };
             if (r.segments) {
                 let segs = [];
                 for (const s of r.segments) {
@@ -113,8 +142,16 @@ export async function analyzeProject(root, files, opts = {}) {
                         edge.resolvedTo = hit;
                     }
                     else if (mappingSource === "rojo" && mappedRoots.some((root) => target.startsWith(root + ".") && root.length > 0)) {
-                        // inside a Rojo-managed folder, but nothing maps there
-                        edge.status = "unresolved";
+                        // Inside a Rojo-managed folder but nothing maps there. Only call it broken
+                        // when the folder that should hold it is really in this checkout;
+                        // otherwise it's a package, submodule or Studio-only instance we can't see.
+                        const parent = segs.slice(0, -1).join(".");
+                        const parentPresent = instancePrefixes.has(parent);
+                        const covering = mappings.filter((m) => target === m.instancePath || target.startsWith(m.instancePath + ".")).sort((x, y) => y.instancePath.length - x.instancePath.length)[0];
+                        const viaSkipped = !!covering && covering.fsPath.split("/").some((seg) => ALWAYS_SKIP_DIRS.has(seg));
+                        // the Rojo node that should hold it points at a path with nothing in this checkout (e.g. a submodule)
+                        const mappedButAbsent = !!covering && !mappingHasFiles.get(covering);
+                        edge.status = parentPresent && !viaSkipped && !mappedButAbsent ? "unresolved" : "external";
                         edge.resolvedTo = target;
                     }
                     else {
@@ -126,9 +163,14 @@ export async function analyzeProject(root, files, opts = {}) {
             requires.push(edge);
         }
     }
+    const external = requires.filter((r) => r.status === "external");
+    if (external.length) {
+        const roots = [...new Set(external.map((r) => (r.resolvedTo ?? "").split(".").slice(0, 2).join(".")))].slice(0, 5);
+        unknowns.push(`${external.length} require() call(s) point into folders that aren't in this checkout (packages, submodules or Studio-only content: ${roots.join(", ")}); they weren't checked.`);
+    }
     const mechanics = mergeMechanics(analyses.flatMap((a) => a.mechanics));
     const economy = buildEconomy(analyses, mechanics);
-    const candidates = guessGameTypes(mechanics);
+    const candidates = guessGameTypes(mechanics, analyses.length);
     const gameType = candidates[0] ?? { type: "unknown", score: 0, confidence: "low", evidence: [] };
     if (!mechanics.some((m) => m.kind === "currency"))
         unknowns.push("No currency leaderstat detected; economy journeys may not apply or currency is stored elsewhere (e.g. attributes or a data module).");
@@ -243,7 +285,10 @@ const WEIGHTS = {
     obby: { checkpoint: 4, hazard: 3 },
     "round-based": { round: 4, team: 2 },
 };
-export function guessGameTypes(mechanics) {
+export function guessGameTypes(mechanics, luauFiles = 0) {
+    // A keyword that shows up in 2 of 450 files says little about the genre. Weight
+    // each mechanic by how much of the code base mentions it (full weight from 5%).
+    const needed = Math.max(1, 0.05 * luauFiles);
     const out = [];
     for (const [type, weights] of Object.entries(WEIGHTS)) {
         let score = 0;
@@ -253,7 +298,8 @@ export function guessGameTypes(mechanics) {
             if (!w)
                 continue;
             const factor = m.provenance.status === "confirmed" ? 1 : m.provenance.confidence === "low" ? 0.5 : 0.75;
-            score += w * factor;
+            const strength = m.provenance.status === "confirmed" ? 1 : Math.min(1, new Set(m.provenance.sources.map((x) => x.file)).size / needed);
+            score += w * factor * strength;
             evidence.push(m.id);
         }
         if (type === "obby" && mechanics.some((m) => m.kind === "leaderstat" && /^stage$/i.test(m.name))) {

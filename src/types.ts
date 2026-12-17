@@ -90,7 +90,10 @@ export interface RequireEdge {
   expression: string;
   resolvedTo?: string;
   line: number;
-  status: "resolved" | "unresolved" | "dynamic";
+  /** external: points into a folder that is not part of this checkout (Wally packages, a submodule, Studio-only content) */
+  /** the require goes through WaitForChild (the target may be created at run time) */
+  waits?: boolean;
+  status: "resolved" | "unresolved" | "dynamic" | "external";
 }
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";

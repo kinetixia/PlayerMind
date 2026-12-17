@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 (17 December 2026)
+
+Measured on 37 real open-source Roblox games. Results and method are in BENCHMARKS.md.
+
+- Far fewer false alarms on real projects. Requires into Wally `Packages`, git submodules and `ObjectValue` targets count as external instead of missing. Missing modules are reported once per target. Aliases like `local Modules = script.Parent` resolve correctly. Projects with several Rojo files (lobby and game places) are merged.
+- Remotes fired through wrapper modules, or named in server-side strings, no longer show up as unhandled.
+- DataStore checks understand pcall around the calling function, ignore `HttpService:GetAsync` and vendored session libraries (ProfileStore, ProfileService, DataStore2 and others), and treat MemoryStore separately. Calls that may be protected by a caller are reported as inferred and medium.
+- `no-bindtoclose` only fires when the game saves on leave.
+- Game type is weighted by how much of the code uses each mechanic, so a single "egg" no longer makes a game a simulator.
+- Fixed: a crash on projects near 25,000 scripts (cache too big to reload), quadratic slowdowns in large projects (a warm run on 5,000 scripts went from 7.9 s to 0.7 s), and a stack overflow on cyclic Luau tables that silently skipped the economy.
+- The secret rule no longer mistakes asset ids for keys.
+- New scripts: `scripts/simulate.mjs` (a full MCP session against a game), `scripts/inject.mjs` (planted bugs and controls) and `scripts/scale.mjs` (1,000 to 25,000 scripts).
+- 11 new tests (59 total).
+
 ## 0.2.0 (17 December 2026)
 
 A security pass. It assumes the project being analysed may have been written by someone else.

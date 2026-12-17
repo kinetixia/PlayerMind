@@ -318,12 +318,27 @@ function assignPath(root: LuauValue, fields: string[], v: LuauValue): void {
 }
 
 /** Flatten a table into `path -> leaf` pairs, e.g. Upgrades[1].Price. */
-export function flatten(v: LuauValue, prefix = ""): { path: string; value: LuauValue }[] {
-  if (v.kind !== "table") return [{ path: prefix, value: v }];
+/** Leaves of a constant table with their config paths. Capped so a huge data table can't stall analysis. */
+export function flatten(v: LuauValue, prefix = "", max = 20_000): { path: string; value: LuauValue }[] {
   const out: { path: string; value: LuauValue }[] = [];
-  for (const e of v.entries) {
-    const seg = typeof e.key === "number" ? `[${e.key}]` : /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key) ? (prefix ? `.${e.key}` : e.key) : `[${JSON.stringify(e.key)}]`;
-    out.push(...flatten(e.value, prefix + seg));
+  const stack: { v: LuauValue; path: string }[] = [{ v, path: prefix }];
+  // Tables can reference each other (M.self = M, or one table reused under several keys).
+  // Expand each table once, so cycles end and shared tables don't multiply.
+  const seen = new Set<LuauValue>();
+  while (stack.length && out.length < max) {
+    const cur = stack.pop()!;
+    if (cur.v.kind !== "table") {
+      out.push({ path: cur.path, value: cur.v });
+      continue;
+    }
+    if (seen.has(cur.v)) continue;
+    seen.add(cur.v);
+    // push in reverse so leaves come out in source order
+    for (let i = cur.v.entries.length - 1; i >= 0; i--) {
+      const e = cur.v.entries[i]!;
+      const seg = typeof e.key === "number" ? `[${e.key}]` : /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key) ? (cur.path ? `.${e.key}` : e.key) : `[${JSON.stringify(e.key)}]`;
+      stack.push({ v: e.value, path: cur.path + seg });
+    }
   }
   return out;
 }

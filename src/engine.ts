@@ -62,7 +62,8 @@ export class Engine {
   async analyze(opts: { force?: boolean } = {}): Promise<AnalyzeResult> {
     const config = await this.requireInit();
     const cachePath = this.ws.p("cache", "files.json");
-    const cached = opts.force ? null : await readJson<CacheFile>(cachePath);
+    // The cache is only an optimisation: if it's unreadable, oversized or corrupt, rebuild it.
+    const cached = opts.force ? null : await readJson<CacheFile>(cachePath, 512_000_000).catch(() => null);
     const usable = cached && cached.engineVersion === ENGINE_VERSION ? cached : null;
     const previous = usable ? new Map(usable.scan.map((f) => [f.path, f])) : undefined;
     const scan = await scanProject(this.ws.root, { exclude: config.exclude, maxFileBytes: config.maxFileBytes, ...(previous ? { previous } : {}) });
@@ -82,8 +83,9 @@ export class Engine {
       ...(revision ? { revision } : {}),
     });
     // keep only cache entries still in use
+    const inUse = new Set(analysis.analyses);
     const live = new Set<string>();
-    for (const [k, v] of cache) if (analysis.analyses.includes(v)) live.add(k);
+    for (const [k, v] of cache) if (inUse.has(v)) live.add(k);
     const nextCache: CacheFile = {
       engineVersion: ENGINE_VERSION,
       scan: scan.files.map(({ text: _t, reused: _r, ...rest }) => ({ ...rest, reused: false }) as ScannedFile & { text?: undefined }),

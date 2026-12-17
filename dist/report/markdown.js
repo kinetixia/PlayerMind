@@ -33,7 +33,7 @@ export function indexSummary(index, journeys) {
     }
     const unresolved = index.requires.filter((r) => r.status === "unresolved");
     lines.push("");
-    lines.push(`## Dependencies: ${index.requires.length} require() calls, ${index.requires.filter((r) => r.status === "resolved").length} resolved, ${unresolved.length} broken, ${index.requires.filter((r) => r.status === "dynamic").length} not statically resolvable`);
+    lines.push(`## Dependencies: ${index.requires.length} require() calls, ${index.requires.filter((r) => r.status === "resolved").length} resolved, ${unresolved.length} broken, ${index.requires.filter((r) => r.status === "dynamic").length} not statically resolvable, ${index.requires.filter((r) => r.status === "external").length} into packages or folders outside this checkout`);
     for (const u of unresolved.slice(0, 5))
         lines.push(`- broken: ${u.expression} at ${u.from}:${u.line}`);
     if (journeys) {

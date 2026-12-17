@@ -24,6 +24,7 @@ export function runStaticChecks(pa) {
     const { analyses, index } = pa;
     const facts = analyses.map((a) => ({ path: a.path, scriptType: a.scriptType, f: a.facts }));
     const kinds = new Set(index.mechanics.map((m) => m.kind));
+    const fileByPath = new Map(index.files.map((f) => [f.path, f]));
     // --- integrity (adversarial profile) ---
     for (const { path, f } of facts) {
         for (const h of f.remoteHandlers) {
@@ -65,7 +66,7 @@ export function runStaticChecks(pa) {
     const clientSide = /^(ReplicatedStorage|ReplicatedFirst|StarterPlayer|StarterGui|StarterPack|Workspace|Lighting|SoundService)\b/;
     for (const a of analyses) {
         for (const s of a.facts.hardcodedSecrets ?? []) {
-            const ip = index.files.find((f) => f.path === a.path)?.instancePath;
+            const ip = fileByPath.get(a.path)?.instancePath;
             const replicated = a.scriptType === "client" || (ip !== undefined && clientSide.test(ip));
             out.push(finding({
                 rule: "integrity/hardcoded-secret",
@@ -87,28 +88,50 @@ export function runStaticChecks(pa) {
     }
     // --- data persistence ---
     const dsCalls = facts.flatMap(({ path, f }) => f.dataStoreCalls.map((c) => ({ ...c, path })));
-    const usesSessionLib = facts.some(({ f }) => f.usesSessionLibrary);
+    const usesSessionLib = facts.some(({ f }) => f.usesSessionLibrary) || analyses.some((a) => a.library && a.facts.dataStoreCalls.length > 0);
+    const libraryFiles = new Set(analyses.filter((a) => a.library).map((a) => a.path));
+    // functions the project hands to pcall somewhere (pcall(io.readV1), pcall(backupWriter, ...)), plus their aliases
+    const pcalled = new Set(analyses.flatMap((a) => a.facts.pcallTargets ?? []));
+    const aliasPairs = analyses.flatMap((a) => a.facts.nameAliases ?? []);
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const [a, b] of aliasPairs)
+            if (pcalled.has(a) && !pcalled.has(b)) {
+                pcalled.add(b);
+                changed = true;
+            }
+    }
     for (const c of dsCalls) {
-        if (!c.protected) {
+        // vendored libraries handle their own errors; self:GetAsync() calls the module's own method
+        if (libraryFiles.has(c.path) || c.selfCall)
+            continue;
+        if (!c.protected && !(c.fn && pcalled.has(c.fn))) {
+            // Inside a named function, a caller in another file may still wrap it in pcall,
+            // which a per-file read can't always see: say so instead of claiming certainty.
+            const inNamedFn = !!c.fn;
             out.push(finding({
                 rule: "data/unprotected-datastore-call",
-                title: `${c.method} is not wrapped in pcall`,
+                title: inNamedFn ? `${c.method} in ${c.fn}() is not wrapped in pcall here` : `${c.method} is not wrapped in pcall`,
                 category: "data-loss-risk",
                 severity: c.method === "GetAsync" ? "high" : "medium",
                 profiles: ["first-time", "progression", "collector"],
                 scenario: "session-flow",
-                evidence: `${c.method} on line ${c.line} is called outside pcall. DataStore requests can fail (throttling, outages), and an unhandled error stops this code path.`,
+                evidence: `${c.method} on line ${c.line} is called outside pcall. ${c.memory ? "MemoryStore" : "DataStore"} requests can fail (throttling, outages), and an unhandled error stops this code path.${inNamedFn ? ` No pcall(${c.fn}) was found either, but a caller could still protect it in a way PlayerMind can't follow.` : ""}`,
                 sources: [ref(c.path, c.line)],
-                confidence: "high",
-                status: "confirmed",
+                confidence: inNamedFn ? "medium" : "high",
+                status: inNamedFn ? "inferred" : "confirmed",
                 fix: `Wrap ${c.method} in pcall, retry with backoff, and if loading fails do not let the player overwrite their saved data with defaults.`,
                 retest: "Run /playermind:verify; the rule clears when the call is protected.",
             }));
         }
     }
-    const saves = dsCalls.filter((c) => c.method === "SetAsync" || c.method === "UpdateAsync");
-    const loads = dsCalls.filter((c) => c.method === "GetAsync");
-    if (!usesSessionLib && saves.length > 0 && !facts.some(({ f }) => f.bindToClose)) {
+    // MemoryStore data is temporary by design, so the "progress lost" rules only look at DataStores
+    const saves = dsCalls.filter((c) => !c.memory && (c.method === "SetAsync" || c.method === "UpdateAsync"));
+    const loads = dsCalls.filter((c) => !c.memory && c.method === "GetAsync");
+    // Only session-style saving (save when the player leaves) loses data on shutdown;
+    // games that write immediately on every change don't need BindToClose.
+    const leaveSaves = saves.filter((s) => facts.find((x) => x.path === s.path)?.f.playerRemoving);
+    if (!usesSessionLib && leaveSaves.length > 0 && !facts.some(({ f }) => f.bindToClose)) {
         out.push(finding({
             rule: "data/no-bindtoclose",
             title: "Progress is saved, but not when the server shuts down",
@@ -116,8 +139,8 @@ export function runStaticChecks(pa) {
             severity: "medium",
             profiles: ["progression", "collector"],
             scenario: "session-flow",
-            evidence: `Found ${saves.length} save call(s) but no game:BindToClose handler in the scanned files.`,
-            sources: saves.slice(0, 3).map((s) => ref(s.path, s.line)),
+            evidence: `Data is saved when players leave (${leaveSaves.length} save call(s) in files with a PlayerRemoving handler), but there's no game:BindToClose handler, so players still in a server when it shuts down can lose progress.`,
+            sources: leaveSaves.slice(0, 3).map((s) => ref(s.path, s.line)),
             confidence: "medium",
             status: "inferred",
             fix: "Add game:BindToClose that saves every connected player's data before the server closes.",
@@ -175,29 +198,50 @@ export function runStaticChecks(pa) {
         }));
     }
     // --- broken references ---
+    // one finding per missing target, however many scripts require it
+    const byTarget = new Map();
     for (const r of index.requires) {
         if (r.status !== "unresolved")
             continue;
+        const k = r.resolvedTo ?? r.expression;
+        byTarget.set(k, [...(byTarget.get(k) ?? []), r]);
+    }
+    for (const [target, rs] of byTarget) {
+        const first = rs[0];
+        const waits = rs.every((r) => r.waits);
         out.push(finding({
             rule: "reference/unresolved-require",
-            title: `require target does not exist: ${r.resolvedTo}`,
+            title: `require target does not exist: ${target}`,
             category: "broken-reference",
             severity: "high",
             profiles: ["first-time", "casual", "progression"],
             scenario: "onboarding",
-            evidence: `${r.expression} resolves to ${r.resolvedTo}, which is inside a Rojo-managed folder but no file maps to it. The script will error when it runs.`,
-            sources: [ref(r.from, r.line)],
-            confidence: "high",
-            status: "confirmed",
+            evidence: `${first.expression} resolves to ${target}, which is inside a Rojo-managed folder that is present in this project, but no file maps to it.${rs.length > 1 ? ` ${rs.length} require() calls in ${new Set(rs.map((r) => r.from)).size} file(s) point at it.` : ""}${waits ? " The path uses WaitForChild, so unless another script creates or moves it there at run time, the script will hang or error." : " The script will error when it runs."}`,
+            sources: rs.slice(0, 5).map((r) => ref(r.from, r.line)),
+            confidence: waits ? "medium" : "high",
+            status: waits ? "inferred" : "confirmed",
             fix: "Fix the path or create the missing ModuleScript.",
             retest: "Run /playermind:verify; the require must resolve.",
         }));
     }
     const handled = new Set(facts.flatMap(({ f }) => f.remotesHandledOnServer));
+    // Server code that mentions the remote's name at all (Net.Connect("X"), Remotes.get("X"), a
+    // handler table keyed by name) probably handles it through a wrapper we can't follow.
+    const serverOnly = /^(ServerScriptService|ServerStorage)\b/;
+    const serverMentions = new Set();
+    for (const a of analyses) {
+        const ip = fileByPath.get(a.path)?.instancePath;
+        const handlesServerEvents = a.scriptType !== "client" && a.facts.remotesHandledOnServer.length > 0;
+        if (a.scriptType === "server" || handlesServerEvents || (ip !== undefined && serverOnly.test(ip)))
+            for (const str of a.facts.strings ?? [])
+                serverMentions.add(str);
+    }
     const reportedRemote = new Set();
     for (const { path, f } of facts) {
         for (const fired of f.remotesFiredFromClient) {
-            if (handled.has(fired.name) || reportedRemote.has(fired.name))
+            if (fired.named === false)
+                continue; // only a variable name: we don't know which remote it is
+            if (handled.has(fired.name) || serverMentions.has(fired.name) || reportedRemote.has(fired.name))
                 continue;
             reportedRemote.add(fired.name);
             out.push(finding({

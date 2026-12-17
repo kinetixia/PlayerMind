@@ -86,3 +86,13 @@ export const DEFAULT_TEMPLATE_MAPPINGS = [
     { fsPath: "src/client", instancePath: "StarterPlayer.StarterPlayerScripts.Client" },
     { fsPath: "src/shared", instancePath: "ReplicatedStorage.Shared" },
 ];
+/** Every instance path a file is synced to (a file can sit under several mapped nodes). */
+export function allInstancePathsFor(file, mappings) {
+    const out = [];
+    for (const m of mappings) {
+        const one = instancePathFor(file, [m]);
+        if (one && !out.includes(one))
+            out.push(one);
+    }
+    return out;
+}

@@ -13,6 +13,8 @@ export interface RawRequire {
   segments: string[] | null;
   /** true when the path started at `script` (needs this file's instance path) */
   relative: boolean;
+  /** the path uses WaitForChild: the author expects the target may appear at run time */
+  waits?: boolean;
 }
 
 export interface RemoteHandler {
@@ -38,14 +40,21 @@ export interface EconomyCandidate {
 }
 
 export interface FileFacts {
-  dataStoreCalls: { method: string; line: number; protected: boolean }[];
+  /** memory: the file only uses MemoryStoreService (temporary data), not DataStores */
+  dataStoreCalls: { method: string; line: number; protected: boolean; memory?: boolean; fn?: string; selfCall?: boolean }[];
+  /** names of functions handed to pcall/xpcall (pcall(io.readV1) -> readV1) */
+  pcallTargets?: string[];
+  /** simple name aliases: local writer = defaultWriter */
+  nameAliases?: [string, string][];
+  usesMemoryStore?: boolean;
   usesDataStoreService: boolean;
   usesSessionLibrary: boolean; // ProfileService / ProfileStore / DataStore2 etc.
   bindToClose: boolean;
   playerRemoving: boolean;
   playerAdded: boolean;
   remotesCreated: string[];
-  remotesFiredFromClient: { name: string; line: number }[];
+  /** named: the remote's real name is known (string literal or a resolved variable), not just a variable name */
+  remotesFiredFromClient: { name: string; line: number; named?: boolean }[];
   remotesHandledOnServer: string[];
   remotesFiredToClient: string[];
   remotesListenedOnClient: string[];
@@ -58,10 +67,14 @@ export interface FileFacts {
   leaderstatsLine: number | null;
   /** string literals that look like credentials; the value itself is never stored */
   hardcodedSecrets: { kind: string; line: number }[];
+  /** distinct short string literals, used to see whether server code mentions a remote by name (wrappers like Net.Connect("X")) */
+  strings: string[];
 }
 
 export interface FileAnalysis {
   path: string;
+  /** vendored third-party library (ProfileStore, ProfileService, a Vendor/ folder): not the creator's code */
+  library?: boolean;
   scriptType: "server" | "client" | "module" | "unknown";
   mechanics: Mechanic[];
   requires: RawRequire[];
@@ -77,7 +90,7 @@ const KEYWORD_KINDS: { re: RegExp; kind: MechanicKind; label: string }[] = [
   { re: /\b(kill ?brick|lava|killpart|deadly)\b|killbrick|killpart/i, kind: "hazard", label: "hazards" },
   { re: /intermission|round(s|state|status|time|length)?\b|^round/i, kind: "round", label: "round loop" },
   { re: /\bteams?\b|^teams$/i, kind: "team", label: "teams" },
-  { re: /^(buy|purchase)|shop|merchant|^store$|storefront|^vendor/i, kind: "shop", label: "shop" },
+  { re: /^(buy|purchase)|shop|merchant|storefront|^vendor/i, kind: "shop", label: "shop" },
   { re: /upgrade|rebirth|multiplier/i, kind: "upgrade", label: "upgrades" },
   { re: /inventory|backpack|equip|unequip|hotbar/i, kind: "inventory", label: "inventory" },
   { re: /\bpets?\b|^pets?|pets?$/i, kind: "pet", label: "pets" },
@@ -100,7 +113,8 @@ export function secretKind(value: string, toks: Token[], i: number): string | nu
   if (/^sk-[A-Za-z0-9_-]{20,}$/.test(value)) return "API secret key";
   if (/^xox[abposr]-[A-Za-z0-9-]{10,}$/.test(value)) return "Slack token";
   // name = "..." or ["x-api-key"] = "..." with a long, placeholder-free value
-  if (value.length >= 20 && !/\s/.test(value) && !/^(your|my|insert|replace|todo|xxx|<|\$\{)/i.test(value) && !/^(.)\1+$/.test(value) && !/^https?:\/\//i.test(value)) {
+  // generic: long, random-looking (letters AND digits), not a URL or asset id, not a placeholder
+  if (value.length >= 20 && !/\s/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value) && !value.includes("://") && !/^(your|my|insert|replace|todo|xxx|<|\$\{)/i.test(value) && !/^(.)\1+$/.test(value)) {
     for (let k = i - 1; k >= Math.max(0, i - 4); k--) {
       const p = toks[k]!;
       if (p.type === "op" && !["=", "[", "]", ":", "("].includes(p.value)) break;
@@ -146,23 +160,111 @@ function blockEnd(toks: Token[], start: number): number {
   return toks.length - 1;
 }
 
+/**
+ * Is the call at idx protected? True when a pcall/xpcall is on the same
+ * statement line, or when any enclosing function is an anonymous function
+ * passed as an argument (pcall(function() ... end), or a retry/safe-call
+ * helper like attempt(function() ... end)).
+ */
 function lineHasPcall(toks: Token[], idx: number): boolean {
-  // Walk back to the start of the statement on the same line or a wrapping pcall(function() ... end)
   const line = toks[idx]!.line;
-  for (let j = idx - 1; j >= 0 && toks[j]!.line >= line - 0; j--) {
+  for (let j = idx - 1; j >= 0 && toks[j]!.line >= line; j--) {
     if (isName(toks[j], "pcall") || isName(toks[j], "xpcall")) return true;
   }
-  // pcall(function() <call> end) spanning lines: look back up to 40 tokens for `pcall ( function` without a closing `end` in between
   let depth = 0;
-  for (let j = idx - 1; j >= Math.max(0, idx - 60); j--) {
+  for (let j = idx - 1; j >= Math.max(0, idx - 20_000); j--) {
     const t = toks[j]!;
-    if (t.type === "keyword" && t.value === "end") depth++;
-    if (t.type === "keyword" && t.value === "function") {
-      if (depth === 0) return isOp(toks[j - 1], "(") && (isName(toks[j - 2], "pcall") || isName(toks[j - 2], "xpcall"));
-      depth--;
+    if (t.type !== "keyword") continue;
+    if (t.value === "end" || t.value === "until") depth++;
+    else if (t.value === "function" || t.value === "do" || t.value === "if" || t.value === "repeat") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      // an enclosing block: is it an anonymous function handed to a protecting call?
+      if (t.value === "function" && (isOp(toks[j - 1], "(") || isOp(toks[j - 1], ","))) {
+        const callee = calleeOfArgument(toks, j - 1);
+        if (callee !== null && !NOT_PROTECTING.has(callee)) return true;
+      }
     }
   }
   return false;
+}
+
+// Calls that take a function but don't catch its errors. Any other callee
+// (pcall, xpcall, or a project's own retry/safe-call helper) counts as protecting.
+const NOT_PROTECTING = new Set([
+  "Connect", "ConnectParallel", "Once", "Wait", "spawn", "defer", "delay", "wrap", "create", "resume",
+  "sort", "foreach", "foreachi", "map", "filter", "forEach", "BindToClose", "BindToRenderStep", "OnInvoke",
+  "SetCallback", "SetCore", "GetPropertyChangedSignal",
+]);
+
+/** Name of the function being called, given the index of the "(" or "," just before an argument. */
+function calleeOfArgument(toks: Token[], k: number): string | null {
+  let depth = 0;
+  for (let j = k; j >= Math.max(0, k - 2000); j--) {
+    const t = toks[j]!;
+    if (isOp(t, ")") || isOp(t, "}") || isOp(t, "]")) depth++;
+    else if (isOp(t, "(") || isOp(t, "{") || isOp(t, "[")) {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (!isOp(t, "(")) return null; // inside a table constructor, not a call
+      const callee = toks[j - 1];
+      return callee && callee.type === "name" ? callee.value : null;
+    }
+  }
+  return null;
+}
+
+/** Name of the nearest named function around idx (local function f / function A.b / f = function), if any. */
+function enclosingFunctionName(toks: Token[], idx: number): string | undefined {
+  let depth = 0;
+  for (let j = idx - 1; j >= Math.max(0, idx - 20_000); j--) {
+    const t = toks[j]!;
+    if (t.type !== "keyword") continue;
+    if (t.value === "end" || t.value === "until") depth++;
+    else if (t.value === "function" || t.value === "do" || t.value === "if" || t.value === "repeat") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (t.value !== "function") continue;
+      if (isName(toks[j + 1])) {
+        let k = j + 1;
+        let last = toks[k]!.value;
+        while ((isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":")) && isName(toks[k + 2])) {
+          k += 2;
+          last = toks[k]!.value;
+        }
+        return last;
+      }
+      if (isOp(toks[j - 1], "=") && isName(toks[j - 2])) return toks[j - 2]!.value;
+    }
+  }
+  return undefined;
+}
+
+const LIBRARY_FILE = /(^|\/)(ProfileStore|ProfileService|DataStore2|Lapis|DocumentService|Quicksave|SuphisDataStoreModule|DataKeep)(\.[a-z]+)?\.(luau|lua)$|(^|\/)(vendor|Vendor|_Index|lib\/external)\//;
+
+/** HttpService:GetAsync(url) is a web request, not a DataStore call. */
+function receiverIsHttp(toks: Token[], colonIdx: number, aliases: Map<string, { segments: string[]; relative: boolean }>): boolean {
+  const prev = toks[colonIdx - 1];
+  if (isName(prev, "HttpService")) return true;
+  if (isName(prev) && aliases.get(prev!.value)?.segments.at(-1) === "HttpService") return true;
+  return isOp(prev, ")") && toks[colonIdx - 2]?.type === "string" && toks[colonIdx - 2]!.value === "HttpService";
+}
+
+/** `function Store:GetAsync(` is a method definition, not a call. */
+function isMethodDefinition(toks: Token[], colonIdx: number): boolean {
+  let j = colonIdx - 1;
+  while (j >= 0 && isName(toks[j])) {
+    if (isOp(toks[j - 1], ".")) j -= 2;
+    else break;
+  }
+  const before = toks[j - 1];
+  return !!before && before.type === "keyword" && before.value === "function";
 }
 
 export function analyzeLuauFile(file: string, text: string, scriptType: FileAnalysis["scriptType"], instancePath?: string): FileAnalysis {
@@ -190,13 +292,18 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     tutorialSignals: [],
     leaderstatsLine: null,
     hardcodedSecrets: [],
+    strings: [],
   };
+  const stringSet = new Set<string>();
+  const pcallTargets = new Set<string>();
+  const nameAliases: [string, string][] = [];
   const add = (m: Mechanic) => {
     if (!mechanics.some((x) => x.id === m.id)) mechanics.push(m);
   };
 
   // local name -> absolute instance segments (services and aliases)
-  const aliases = new Map<string, string[] | "script">();
+  // relative aliases keep their "<script>"/"<parent>" segments (script.Parent:WaitForChild("X"))
+  const aliases = new Map<string, { segments: string[]; relative: boolean }>();
   // local var -> Instance.new class
   const instanceVars = new Map<string, string>();
   // local var -> leaderstat name (after .Name = "X")
@@ -232,10 +339,8 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       i++;
     } else if (isName(t) && aliases.has(t!.value)) {
       const a = aliases.get(t!.value)!;
-      if (a === "script") {
-        relative = true;
-        segments = ["<script>"];
-      } else segments = [...a];
+      relative = a.relative;
+      segments = [...a.segments];
       i++;
     } else {
       // unknown base: walk past it
@@ -281,6 +386,28 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     // keyword notes from identifiers and short strings
     if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], "."))) noteKeyword(t.value, t.line);
     if (t.type === "string" && t.value.length <= 40) noteKeyword(t.value, t.line);
+    if (t.type === "string" && t.value.length > 0 && t.value.length <= 64 && stringSet.size < 5000) stringSet.add(t.value);
+    if ((isName(t, "pcall") || isName(t, "xpcall")) && isOp(toks[i + 1], "(") && isName(toks[i + 2])) {
+      let k = i + 2;
+      let last = toks[k]!.value;
+      while ((isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":")) && isName(toks[k + 2])) {
+        k += 2;
+        last = toks[k]!.value;
+      }
+      if (isOp(toks[k + 1], ",") || isOp(toks[k + 1], ")")) pcallTargets.add(last);
+    }
+    if (isName(t) && isOp(toks[i + 1], "=") && !isOp(toks[i - 1], ".") && isName(toks[i + 2])) {
+      // A = B   or   A = B or C
+      const names: string[] = [];
+      let k = i + 2;
+      while (isName(toks[k]) && names.length < 4) {
+        names.push(toks[k]!.value);
+        if (toks[k + 1]?.type === "keyword" && toks[k + 1]!.value === "or" && isName(toks[k + 2])) k += 2;
+        else break;
+      }
+      const after = toks[k + 1];
+      if (!after || after.type === "eof" || after.type === "name" || (after.type === "keyword" && after.value !== "and" && after.value !== "or")) for (const n of names) nameAliases.push([t.value, n]);
+    }
     if (t.type === "string" && t.value.length >= 12) {
       const kind = secretKind(t.value, toks, i);
       if (kind && !facts.hardcodedSecrets.some((x) => x.line === t.line)) facts.hardcodedSecrets.push({ kind, line: t.line });
@@ -294,10 +421,12 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
         const p = parsePathExpr(i + 3);
         const lastTok = toks[p.next - 2];
         if (isOp(toks[p.next - 1], ")") && lastTok?.type === "string") remoteVars.set(name, lastTok.value);
-        if (p.segments) {
-          if (p.relative) aliases.set(name, p.segments.length === 1 ? "script" : "script");
-          if (!p.relative) aliases.set(name, p.segments);
-        }
+        // Only a plain path expression makes an alias: "local f = a and a:FindFirstChild(x)"
+        // or "local c = folder:Clone()" must not.
+        const after = toks[p.next];
+        const endsStatement = !after || after.type === "eof" || after.type === "name" || (after.type === "op" && after.value === ";") || (after.type === "keyword" && !["and", "or", "not"].includes(after.value));
+        if (p.segments && endsStatement) aliases.set(name, { segments: p.segments, relative: p.relative });
+        else aliases.delete(name);
       }
       if (isName(rhs, "Instance") && isOp(toks[i + 4], ".") && isName(toks[i + 5], "new") && toks[i + 7]?.type === "string") {
         instanceVars.set(name, toks[i + 7]!.value);
@@ -319,7 +448,9 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       } else {
         const p = parsePathExpr(i + 2);
         const closed = isOp(toks[p.next], ")");
-        requires.push({ line: t.line, expression: `require(${p.text}${closed ? ")" : "...)"}`, segments: closed ? p.segments : null, relative: p.relative });
+        // require(ref.Value) follows an ObjectValue: the target is only known at run time
+        const viaValue = p.segments !== null && p.segments[p.segments.length - 1] === "Value";
+        requires.push({ line: t.line, expression: `require(${p.text}${closed ? ")" : "...)"}`, segments: closed && !viaValue ? p.segments : null, relative: p.relative, ...(p.text.includes("WaitForChild") ? { waits: true } : {}) });
         const last = p.segments?.[p.segments.length - 1];
         if (last && /profileservice|profilestore|datastore2|suphisdatastore|lapis|documentservice/i.test(last)) facts.usesSessionLibrary = true;
       }
@@ -363,18 +494,22 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
 
     // DataStore
     if (t.type === "string" && t.value === "DataStoreService") facts.usesDataStoreService = true;
+    if (t.type === "string" && t.value === "MemoryStoreService") facts.usesMemoryStore = true;
     if (isOp(t, ":") && isName(toks[i + 1]) && isOp(toks[i + 2], "(")) {
       const m = toks[i + 1]!.value;
-      if (/^(GetAsync|SetAsync|UpdateAsync|RemoveAsync|IncrementAsync)$/.test(m)) {
-        facts.dataStoreCalls.push({ method: m, line: t.line, protected: lineHasPcall(toks, i) });
+      if (/^(GetAsync|SetAsync|UpdateAsync|RemoveAsync|IncrementAsync)$/.test(m) && !isMethodDefinition(toks, i) && !receiverIsHttp(toks, i, aliases)) {
+        const fn = enclosingFunctionName(toks, i);
+        facts.dataStoreCalls.push({ method: m, line: t.line, protected: lineHasPcall(toks, i), ...(fn ? { fn } : {}), ...(isName(toks[i - 1], "self") && !isOp(toks[i - 2], ".") ? { selfCall: true } : {}) });
       }
       if (m === "PromptProductPurchase") facts.promptsProductPurchase.push(t.line);
       if (m === "BindToClose") facts.bindToClose = true;
       if (m === "Play" || m === "Create" /* TweenService:Create */) facts.feedbackSignals.push({ kind: m === "Play" ? "sound/animation" : "tween", line: t.line });
       if (m === "SetCore" && toks[i + 3]?.type === "string" && toks[i + 3]!.value === "SendNotification") facts.feedbackSignals.push({ kind: "notification", line: t.line });
       if (m === "FireServer") {
-        const p = remoteName(remoteNameBefore(toks, i));
-        if (p) facts.remotesFiredFromClient.push({ name: p, line: t.line });
+        const raw = remoteNameBefore(toks, i);
+        const p = remoteName(raw);
+        const named = !!raw && (toks[i - 1]?.type !== "name" || remoteVars.has(raw));
+        if (p) facts.remotesFiredFromClient.push({ name: p, line: t.line, named });
       }
       if (m === "FireClient" || m === "FireAllClients") {
         const p = remoteName(remoteNameBefore(toks, i));
@@ -464,7 +599,11 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     }
   }
 
-  return { path: file, scriptType, mechanics, requires, economy, facts };
+  facts.strings = [...stringSet];
+  if (pcallTargets.size) facts.pcallTargets = [...pcallTargets];
+  if (nameAliases.length) facts.nameAliases = nameAliases.slice(0, 500);
+  if (facts.usesMemoryStore && !facts.usesDataStoreService) for (const c of facts.dataStoreCalls) c.memory = true;
+  return { path: file, scriptType, mechanics, requires, economy, facts, ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
 }
 
 function findLine(toks: Token[], value: string): number | undefined {
@@ -566,7 +705,11 @@ const NAME_KEYS = ["Name", "name", "DisplayName", "Id", "id"];
 
 export function economyFromTable(t: LuauValue, basePath = ""): EconomyCandidate[] {
   const out: EconomyCandidate[] = [];
-  for (const leaf of flatten(t, basePath)) {
+  const leaves = flatten(t, basePath);
+  // path -> string value, for finding an item's Name next to its Price in one pass
+  const strings = new Map<string, string>();
+  for (const l of leaves) if (l.value.kind === "string") strings.set(l.path, l.value.value);
+  for (const leaf of leaves) {
     if (leaf.value.kind !== "number") continue;
     const segs = leaf.path.split(/\.|(?=\[)/);
     const key = (segs[segs.length - 1] ?? "").replace(/^\[|\]$/g, "").replace(/"/g, "");
@@ -575,7 +718,7 @@ export function economyFromTable(t: LuauValue, basePath = ""): EconomyCandidate[
     const parentSegs = parentPath.split(/\.|\[/).map((x) => x.replace(/\]$/, "").replace(/"/g, "")).filter(Boolean);
     const own = parentSegs[parentSegs.length - 1];
     const group = parentSegs[parentSegs.length - 2];
-    const itemName = siblingName(t, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
+    const itemName = siblingName(strings, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
     if (START_KEY.test(key)) out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
     else if (COST_KEY.test(key)) out.push({ role: "cost", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key" });
     else if (PASSIVE_KEY.test(key)) out.push({ role: "passive", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:passive-key" });
@@ -589,12 +732,11 @@ function singular(word: string): string {
   return word.endsWith("s") && word.length > 3 ? word.slice(0, -1) : word;
 }
 
-function siblingName(root: LuauValue, parentPath: string): string | undefined {
+function siblingName(strings: Map<string, string>, parentPath: string): string | undefined {
   if (!parentPath) return undefined;
-  for (const leaf of flatten(root)) {
-    for (const k of NAME_KEYS) {
-      if (leaf.path === `${parentPath}.${k}` && leaf.value.kind === "string") return leaf.value.value;
-    }
+  for (const k of NAME_KEYS) {
+    const v = strings.get(`${parentPath}.${k}`);
+    if (v !== undefined) return v;
   }
   return undefined;
 }

@@ -50,3 +50,13 @@ test("constant extraction never executes code and survives malformed input", () 
   assert.ok(mc.returned);
   assert.equal((lookup(mc.returned!, "a") as { value: number }).value, 1);
 });
+
+test("tables that reference themselves or each other are flattened once, quickly", () => {
+  const src = `local Shared = { Price = 10 }\nlocal M = { A = Shared, B = Shared, Shop = { { Name = "Sword", Price = 25 } } }\nM.self = M\nreturn M\n`;
+  const mc = extractModuleConstants(src);
+  const started = Date.now();
+  const leaves = flatten(mc.returned!);
+  assert.ok(Date.now() - started < 200);
+  assert.ok(leaves.length < 20);
+  assert.ok(leaves.some((l) => l.path === "Shop[1].Price"));
+});
