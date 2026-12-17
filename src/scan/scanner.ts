@@ -5,6 +5,7 @@ import { SENSITIVE_PATTERNS, ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { relPosix } from "../util/fsSafe.js";
 import { sha256 } from "../util/hash.js";
 import type { FileRecord } from "../types.js";
+import { isRojoDataFile } from "./rojo.js";
 
 export interface ScanOptions {
   exclude: string[];
@@ -24,6 +25,8 @@ export interface ScanResult {
   files: ScannedFile[];
   excluded: { path: string; reason: string }[];
   bytesRead: number;
+  /** files Rojo can sync as instances that PlayerMind doesn't read (Config.json, Map.rbxm) */
+  dataFiles: string[];
 }
 
 const TEXT_KINDS: Record<string, FileRecord["kind"]> = {
@@ -90,6 +93,7 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
   const userExcludes = new IgnoreMatcher().addPatterns(opts.exclude);
   const files: ScannedFile[] = [];
   const excluded: { path: string; reason: string }[] = [];
+  const dataFiles: string[] = [];
   let bytesRead = 0;
 
   userExcludes.add(await readSmall(path.join(absRoot, ".playermindignore")));
@@ -150,7 +154,11 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         continue;
       }
       const kind = classify(rel);
-      if (!kind) continue;
+      if (!kind) {
+        // names of files Rojo syncs as instances (JSON modules, models): listed, never read
+        if (isRojoDataFile(rel) && dataFiles.length < 50_000) dataFiles.push(rel);
+        continue;
+      }
       if (files.length >= MAX_SOURCE_FILES) {
         if (!limitHit) excluded.push({ path: rel, reason: `more than ${MAX_SOURCE_FILES} source files; the rest were not scanned (narrow it with .playermindignore)` });
         limitHit = true;
@@ -190,5 +198,5 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
   }
 
   await walk(absRoot, 0);
-  return { files, excluded, bytesRead };
+  return { files, excluded, bytesRead, dataFiles };
 }

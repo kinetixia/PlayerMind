@@ -57,6 +57,11 @@ function normalizeJoin(base, rel) {
     return out.join("/");
 }
 const SCRIPT_EXT = /\.(server|client)?\.?(luau|lua)$/;
+/** Files Rojo turns into instances besides scripts: JSON/TOML modules, models, localization tables, StringValues. */
+export const ROJO_DATA_EXT = /\.(model\.json|json|toml|csv|txt|rbxmx|rbxm)$/i;
+export function isRojoDataFile(file) {
+    return ROJO_DATA_EXT.test(file) && !/\.(project|meta)\.json$/i.test(file) && !/(^|\/)(wally|selene|stylua|aftman|rokit|foreman)\.toml$/i.test(file) && !/(^|\/)(package|package-lock|tsconfig)\.json$/i.test(file);
+}
 export function scriptTypeOf(file) {
     if (/\.server\.(luau|lua)$/.test(file))
         return "server";
@@ -72,7 +77,7 @@ export function instancePathFor(file, mappings) {
         if (file.startsWith(m.fsPath + "/")) {
             const rest = file.slice(m.fsPath.length + 1).split("/");
             const last = rest.pop();
-            const stem = last.replace(SCRIPT_EXT, "").replace(/\.(luau|lua)$/, "");
+            const stem = last.replace(SCRIPT_EXT, "").replace(/\.(luau|lua)$/, "").replace(ROJO_DATA_EXT, "");
             if (stem !== "init")
                 rest.push(stem);
             return [m.instancePath, ...rest].filter(Boolean).join(".");

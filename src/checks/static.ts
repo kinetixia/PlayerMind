@@ -1,7 +1,7 @@
 // Static (level A) rules. Each rule states exactly what it saw and how sure
 // it is. Rules about player experience are hypotheses by construction.
 
-import type { Finding, SourceRef, Confidence, EpistemicStatus, Severity, FrictionCategory } from "../types.js";
+import type { Finding, SourceRef, Confidence, EpistemicStatus, Severity, FrictionCategory, CodeContracts } from "../types.js";
 import type { ProjectAnalysis } from "../analyze/project.js";
 import { shortId } from "../util/hash.js";
 
@@ -47,9 +47,44 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
   const kinds = new Set(index.mechanics.map((m) => m.kind));
   const fileByPath = new Map(index.files.map((f) => [f.path, f]));
 
+  // functions anywhere in the project whose arguments reach a write unchecked
+  const sinksByName = new Map<string, { path: string; qual?: string; line: number; args: number[] }[]>();
+  for (const { path, f } of facts) for (const sk of f.functionSinks ?? []) {
+    const list = sinksByName.get(sk.fn) ?? [];
+    list.push({ path, ...(sk.qual ? { qual: sk.qual } : {}), line: sk.line, args: sk.args });
+    sinksByName.set(sk.fn, list);
+  }
+
   // --- integrity (adversarial profile) ---
   for (const { path, f } of facts) {
     for (const h of f.remoteHandlers) {
+      const reported = new Set(h.unvalidatedWrites.map((w) => w.param));
+      for (const fw of h.forwards ?? []) {
+        if (reported.has(fw.param)) continue;
+        let cands = sinksByName.get(fw.fn) ?? [];
+        if (fw.qual) {
+          const q = cands.filter((c) => c.qual === fw.qual);
+          if (q.length) cands = q;
+        }
+        // a common name defined in several places can't be resolved without types: stay quiet
+        if (cands.length !== 1 || !cands[0]!.args.includes(fw.arg)) continue;
+        const sink = cands[0]!;
+        reported.add(fw.param);
+        out.push(finding({
+          rule: "integrity/unvalidated-remote-write",
+          title: `Client-supplied "${fw.param}" reaches server state through ${fw.qual ? `${fw.qual}.` : ""}${fw.fn}() from ${h.remote}`,
+          category: "integrity",
+          severity: "high",
+          profiles: ["adversarial"],
+          scenario: "adversarial",
+          evidence: `The ${h.remote} handler passes "${fw.param}" (sent by the client) unchecked to ${fw.fn}() on line ${fw.line}. In ${sink.path}:${sink.line}, ${fw.fn}() writes that argument into a .Value or attribute with no type or range check.`,
+          sources: [ref(path, h.line, h.endLine), ref(sink.path, sink.line)],
+          confidence: "medium",
+          status: "inferred",
+          fix: `Check "${fw.param}" in the ${h.remote} handler (type, NaN, range) before calling ${fw.fn}(), or make ${fw.fn}() validate its own input.`,
+          retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} with a huge or negative "${fw.param}" and confirm server state does not change.`,
+        }));
+      }
       for (const w of h.unvalidatedWrites) {
         out.push(finding({
           rule: "integrity/unvalidated-remote-write",
@@ -64,6 +99,39 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: `Treat "${w.param}" as untrusted: check typeof/range, or compute the amount on the server from your config instead of accepting it from the client.`,
           retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} from a client with a huge or negative "${w.param}" and confirm server state does not change.`,
+        }));
+      }
+      for (const u of h.unboundedNumbers ?? []) {
+        const gap = u.noFloor ? `a negative${u.nanOpen ? " or NaN" : ""} value` : `a huge${u.nanOpen ? " or NaN" : ""} value`;
+        out.push(finding({
+          rule: "integrity/client-number-out-of-range",
+          title: `"${u.param}" from the client is checked, but ${gap} still gets through in ${h.remote}`,
+          category: "integrity",
+          severity: u.spend && u.noFloor ? "critical" : "high",
+          profiles: ["adversarial"],
+          scenario: "adversarial",
+          evidence: `In the ${h.remote} handler, "${u.param}" is checked, but ${u.noFloor ? "never against a lower bound" : "never against an upper bound"}, then used in arithmetic on server state on line ${u.line}.${u.noFloor ? (u.spend ? ` It is subtracted, so a negative "${u.param}" adds instead of costing.` : ` A negative "${u.param}" lowers the value instead of raising it.`) : ` Nothing stops a client from sending 1e308.`}${u.nanOpen ? ` NaN also passes: every comparison with NaN is false, so "if ${u.param} > MAX then return end" lets it through.` : ""}`,
+          sources: [ref(path, h.line, h.endLine)],
+          confidence: "medium",
+          status: "inferred",
+          fix: `Reject anything outside the allowed range before using it: if typeof(${u.param}) ~= "number" or ${u.param} ~= ${u.param} or ${u.param} < MIN or ${u.param} > MAX then return end. Where you can, compute the amount on the server instead.`,
+          retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} with ${u.param} = -1000, 1e308 and 0/0 (NaN), and confirm server state does not change.`,
+        }));
+      }
+      for (const t of h.clientTargets ?? []) {
+        out.push(finding({
+          rule: "integrity/client-chosen-target",
+          title: `The client picks which object ${h.remote} changes ("${t.param}")`,
+          category: "integrity",
+          severity: "high",
+          profiles: ["adversarial"],
+          scenario: "adversarial",
+          evidence: `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed, moved or destroyed on line ${t.line}, and it isn't checked first. A cheater can point it at another stat, another player or anything else in the game.`,
+          sources: [ref(path, h.line, h.endLine)],
+          confidence: "medium",
+          status: "inferred",
+          fix: `Check "${t.param}" against an allow-list before using it (if not ALLOWED[${t.param}] then return end), and never let the client name another player's objects. Use the player argument the server gives you instead.`,
+          retest: `With Studio: fire ${h.remote} with "${t.param}" set to a stat or player it shouldn't reach, and confirm nothing changes.`,
         }));
       }
       if (h.grantsReward && !h.hasCooldown) {
@@ -354,4 +422,36 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
     }));
   }
   return out;
+}
+
+
+/**
+ * Facts the experiment engine uses to settle the adversarial and session-flow
+ * journeys from code alone. They describe what the code does, not what a
+ * player saw, and runs that use them say so.
+ */
+export function codeContracts(pa: ProjectAnalysis): CodeContracts {
+  const handlers = pa.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.map((h) => ({ ...h, path: a.path })));
+  const followed = handlers.filter((h) => h.followed !== false);
+  const checked = followed.filter((h) => h.allChecked);
+  const ds = pa.analyses.filter((a) => !a.library).flatMap((a) => a.facts.dataStoreCalls.filter((c) => !c.memory).map((c) => ({ ...c, a })));
+  const saves = ds.filter((c) => c.method === "SetAsync" || c.method === "UpdateAsync");
+  return {
+    remotes: {
+      handlers: handlers.length,
+      followed: followed.length,
+      allChecked: checked.length,
+      unchecked: followed.filter((h) => !h.allChecked).map((h) => `${h.remote} (${h.path}:${h.line})`).slice(0, 20),
+      unfollowed: handlers.filter((h) => h.followed === false).map((h) => `${h.remote} (${h.path}:${h.line})`).slice(0, 20),
+    },
+    persistence: {
+      dataStores: ds.length > 0,
+      sessionLibrary: pa.analyses.some((a) => a.facts.usesSessionLibrary) || pa.analyses.some((a) => a.library && a.facts.dataStoreCalls.length > 0),
+      loads: ds.filter((c) => c.method === "GetAsync").length,
+      saves: saves.length,
+      savesOnLeave: saves.some((c) => c.a.facts.playerRemoving),
+      bindToClose: pa.analyses.some((a) => a.facts.bindToClose),
+      leaveHandler: pa.analyses.some((a) => !a.library && a.facts.playerRemoving),
+    },
+  };
 }

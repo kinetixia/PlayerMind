@@ -24,9 +24,27 @@ export interface RemoteHandler {
   params: string[];
   /** client params that flow into currency/state writes without validation */
   unvalidatedWrites: { param: string; line: number }[];
+  /** client numbers that are checked somehow, but never against a lower bound, then used in arithmetic on server state */
+  unboundedNumbers?: { param: string; line: number; spend: boolean; nanOpen: boolean; noFloor?: boolean; noCeiling?: boolean }[];
+  /** client params that pick WHICH server object gets written (an index or the object itself), unchecked */
+  clientTargets?: { param: string; line: number }[];
   grantsReward: boolean;
   hasCooldown: boolean;
   validatesTypes: boolean;
+  /** false when the handler is passed by name and its body wasn't followed */
+  followed?: boolean;
+  /** every client argument the body uses is type/range checked or tested in a condition */
+  allChecked?: boolean;
+  /** unchecked client arguments handed to another function, followed across files in checks/static.ts */
+  forwards?: { fn: string; qual?: string; arg: number; param: string; line: number }[];
+}
+
+/** A function whose arguments (by call position) reach a server-state write unchecked. */
+export interface FunctionSink {
+  fn: string;
+  qual?: string;
+  line: number;
+  args: number[];
 }
 
 export interface EconomyCandidate {
@@ -59,6 +77,8 @@ export interface FileFacts {
   remotesFiredToClient: string[];
   remotesListenedOnClient: string[];
   remoteHandlers: RemoteHandler[];
+  /** functions in this file whose client-style arguments reach a write unchecked */
+  functionSinks?: FunctionSink[];
   waitForChild: { name: string; line: number }[];
   promptsProductPurchase: number[];
   processReceipt: boolean;
@@ -380,6 +400,21 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     return { segments, relative, next: i, text };
   };
 
+  // numeric constants (local COIN_REWARD = 10) so `Coins.Value += COIN_REWARD` can be read as a reward
+  const numConsts = new Map<string, number>();
+  for (let i = 0; i + 3 < toks.length; i++) {
+    if (toks[i]!.type === "keyword" && toks[i]!.value === "local" && isName(toks[i + 1]) && isOp(toks[i + 2], "=") && toks[i + 3]!.type === "number" && !isOp(toks[i + 4], "*") && !isOp(toks[i + 4], "+")) {
+      const v = parseLuauNumber(toks[i + 3]!.value);
+      if (v !== null) numConsts.set(toks[i + 1]!.value, v);
+    }
+  }
+  const numAt = (x: Token | undefined): Token | undefined => {
+    if (!x) return undefined;
+    if (x.type === "number") return x;
+    if (isName(x) && numConsts.has(x.value)) return { type: "number", value: String(numConsts.get(x.value)), line: x.line };
+    return undefined;
+  };
+
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i]!;
 
@@ -483,12 +518,35 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     // X.Value = X.Value + N  |  X.Value += N   (reward per action, inferred)
     if (isName(t) && isOp(toks[i + 1], ".") && isName(toks[i + 2], "Value")) {
       let numTok: Token | undefined;
-      if (isOp(toks[i + 3], "+=") && toks[i + 4]?.type === "number") numTok = toks[i + 4];
-      if (isOp(toks[i + 3], "=") && isName(toks[i + 4], t.value) && isOp(toks[i + 5], ".") && isName(toks[i + 6], "Value") && isOp(toks[i + 7], "+") && toks[i + 8]?.type === "number") numTok = toks[i + 8];
+      const endsStmt = (k: number) => toks[k]?.line !== toks[k - 1]?.line || !(isOp(toks[k], "*") || isOp(toks[k], "/") || isOp(toks[k], ".") || isOp(toks[k], "("));
+      if (isOp(toks[i + 3], "+=") && numAt(toks[i + 4]) && endsStmt(i + 5)) numTok = numAt(toks[i + 4]);
+      if (isOp(toks[i + 3], "=") && isName(toks[i + 4], t.value) && isOp(toks[i + 5], ".") && isName(toks[i + 6], "Value") && isOp(toks[i + 7], "+") && numAt(toks[i + 8]) && endsStmt(i + 9)) numTok = numAt(toks[i + 8]);
       if (numTok) {
         const v = parseLuauNumber(numTok.value);
         const stat = statVars.get(t.value) ?? t.value;
         if (v !== null && v > 0) economy.push({ role: "reward", path: `code:${stat}.Value += ${v}`, name: stat, value: v, line: t.line, confidence: "medium", method: "luau:value-increment" });
+      }
+    }
+
+    // data.Coins += 5 | profile.Data.Cash += REWARD  (session-library style)
+    if (isOp(t, ".") && isName(toks[i + 1]) && CURRENCY_NAME.test(toks[i + 1]!.value) && isOp(toks[i + 2], "+=") && numAt(toks[i + 3])) {
+      const v = parseLuauNumber(numAt(toks[i + 3])!.value);
+      const stat = toks[i + 1]!.value;
+      if (v !== null && v > 0 && (toks[i + 4]?.line !== toks[i + 3]!.line || !(isOp(toks[i + 4], "*") || isOp(toks[i + 4], "/")))) economy.push({ role: "reward", path: `code:${stat} += ${v}`, name: stat, value: v, line: t.line, confidence: "medium", method: "luau:field-increment" });
+    }
+    // AddCoins(player, 10) | Data.addCash(plr, REWARD) | GiveCurrency(player, "Coins", 5)
+    if (isName(t) && /^(add|give|award|grant|increment)([A-Z_]\w*)?$/i.test(t.value) && isOp(toks[i + 1], "(") && isName(toks[i + 2]) && isOp(toks[i + 3], ",")) {
+      const named = /(coins?|cash|money|gems?|gold|currency|points)$/i.exec(t.value)?.[1];
+      let k = i + 4;
+      let stat = named;
+      if (!stat && toks[k]?.type === "string" && CURRENCY_NAME.test(toks[k]!.value) && isOp(toks[k + 1], ",")) {
+        stat = toks[k]!.value;
+        k += 2;
+      }
+      const num = numAt(toks[k]);
+      if (stat && num && isOp(toks[k + 1], ")")) {
+        const v = parseLuauNumber(num.value);
+        if (v !== null && v > 0) economy.push({ role: "reward", path: `code:${t.value}(${v})`, name: stat, value: v, line: t.line, confidence: "medium", method: "luau:reward-call" });
       }
     }
 
@@ -599,6 +657,30 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     }
   }
 
+  if (scriptType !== "client") {
+    const sinks: FunctionSink[] = [];
+    // nested functions get read once per enclosing definition: cap the total work per file
+    let budget = 400_000;
+    for (let i = 0; i + 2 < toks.length && sinks.length < 500 && budget > 0; i++) {
+      if (!(toks[i]!.type === "keyword" && toks[i]!.value === "function" && isName(toks[i + 1]))) continue;
+      let k = i + 1;
+      let qual: string | undefined;
+      while (isName(toks[k]) && (isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":"))) {
+        qual = toks[k]!.value;
+        k += 2;
+      }
+      if (!(isName(toks[k]) && isOp(toks[k + 1], "("))) continue;
+      // a sink needs a second argument (the first is the player by convention)
+      let commas = 0;
+      for (let q = k + 2; q < toks.length && !isOp(toks[q], ")"); q++) if (isOp(toks[q], ",")) commas++;
+      if (commas === 0) continue;
+      const fa = analyzeFunction(toks, i, toks[k]!.value, statVars);
+      budget -= Math.max(1, blockEnd(toks, i) - i);
+      const args = [...new Set(fa.unvalidatedWrites.map((w) => fa.params.indexOf(w.param)).filter((n) => n > 0))];
+      if (args.length) sinks.push({ fn: toks[k]!.value, ...(qual ? { qual } : {}), line: toks[i]!.line, args });
+    }
+    if (sinks.length) facts.functionSinks = sinks;
+  }
   facts.strings = [...stringSet];
   if (pcallTargets.size) facts.pcallTargets = [...pcallTargets];
   if (nameAliases.length) facts.nameAliases = nameAliases.slice(0, 500);
@@ -620,6 +702,34 @@ function remoteNameBefore(toks: Token[], i: number): string | null {
   return null;
 }
 
+/** Index of the `function` keyword for `local function name(`, `function name(` or `local name = function(`. */
+function findFunctionDef(toks: Token[], name: string): number | null {
+  for (let i = 0; i + 2 < toks.length; i++) {
+    const t = toks[i]!;
+    if (t.type === "keyword" && t.value === "function" && isName(toks[i + 1], name) && isOp(toks[i + 2], "(")) return i;
+    if (isName(t, name) && isOp(toks[i + 1], "=") && toks[i + 2]!.type === "keyword" && toks[i + 2]!.value === "function" && isOp(toks[i + 3], "(")) return i + 2;
+  }
+  return null;
+}
+
+function isComparison(t: Token | undefined): boolean {
+  return !!t && t.type === "op" && ["<", ">", "<=", ">="].includes(t.value);
+}
+
+/** The other side of a comparison sets a floor: 0, 1, a negative literal, or a name like MIN_AMOUNT. */
+function isLowerBoundOperand(toks: Token[]): boolean {
+  const [a, b] = toks;
+  if (!a) return false;
+  if (a.type === "number" && Number(a.value) <= 1) return true;
+  if (isOp(a, "-") && b?.type === "number") return true;
+  if (a.type === "name" && /min|floor|lowest/i.test(a.value)) return true;
+  return false;
+}
+
+const DANGEROUS_METHODS = /^(Destroy|Remove|ClearAllChildren|BreakJoints|PivotTo|SetPrimaryPartCFrame|TakeDamage|Kick)$/;
+
+const CUSTOM_VALIDATOR = /^(is[A-Z_]\w*|valid\w*|validate\w*|check\w*|verify\w*|sanit\w*|\w*(Valid|Allowed|Ok|OK)\w*)$/;
+
 const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "clamp", "IsA", "table"]);
 
 function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: Map<string, string>): RemoteHandler | null {
@@ -629,12 +739,27 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
   else if (isOp(toks[j], "=")) j += 1; // OnServerInvoke = function
   else return null;
   let fnIdx = j;
-  if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx]!.value === "function")) {
-    // handler passed by name: can't follow without a call graph
-    return { remote, line: toks[evIdx]!.line, endLine: toks[evIdx]!.line, params: [], unvalidatedWrites: [], grantsReward: false, hasCooldown: false, validatesTypes: false };
+  if (isName(toks[fnIdx]) && (isOp(toks[fnIdx + 1], ")") || toks[fnIdx + 1]?.line !== toks[fnIdx]!.line)) {
+    // handler passed by name: follow it when it's a function defined in this file
+    const def = findFunctionDef(toks, toks[fnIdx]!.value);
+    if (def !== null) fnIdx = def;
   }
+  if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx]!.value === "function")) {
+    // handler defined elsewhere: can't follow without a call graph
+    return { remote, line: toks[evIdx]!.line, endLine: toks[evIdx]!.line, params: [], unvalidatedWrites: [], grantsReward: false, hasCooldown: false, validatesTypes: false, followed: false, allChecked: false };
+  }
+  return analyzeFunction(toks, fnIdx, remote, statVars);
+}
+
+/**
+ * Read one function as if its arguments after the first come from a client
+ * (the Roblox convention for remote handlers and the service functions they call).
+ */
+function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars: Map<string, string>): RemoteHandler {
   const params: string[] = [];
   let k = fnIdx + 1;
+  while (isName(toks[k]) && (isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":"))) k += 2; // function Mod.sub:name(
+  if (isName(toks[k]) && isOp(toks[k + 1], "(")) k++; // function name(
   if (isOp(toks[k], "(")) {
     k++;
     while (k < toks.length && !isOp(toks[k], ")")) {
@@ -643,6 +768,9 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
       else k++;
     }
   }
+  // function(player, ...) forwards arguments to code that a per-handler read can't follow (Net wrappers, routers)
+  let varargs = false;
+  for (let q = fnIdx + 1; q < k; q++) if (isOp(toks[q], "...")) varargs = true;
   const end = blockEnd(toks, fnIdx);
   const body = toks.slice(k, end);
   const clientParams = new Set(params.slice(1));
@@ -650,8 +778,67 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
   let hasCooldown = false;
   let grantsReward = false;
   const unvalidatedWrites: { param: string; line: number }[] = [];
+  const lower = new Set<string>();
+  const upper = new Set<string>();
+  const nanSafe = new Set<string>();
+  const condParams = new Set<string>();
+  const numericUses: { param: string; line: number; spend: boolean }[] = [];
+  const targetUses: { param: string; line: number; checked: boolean }[] = [];
+  const forwards: NonNullable<RemoteHandler["forwards"]> = [];
+  let inCond = false;
   for (let b = 0; b < body.length; b++) {
     const t = body[b]!;
+    if (t.type === "keyword" && (t.value === "if" || t.value === "elseif" || t.value === "while")) inCond = true;
+    else if (t.type === "keyword" && (t.value === "then" || t.value === "do")) inCond = false;
+    else if (inCond && isName(t) && clientParams.has(t.value)) condParams.add(t.value);
+    // client values handed to another function: Economy.add(player, amount) / Economy:Add(player, amount) / give(player, amount)
+    if (isName(t) && isOp(body[b + 1], "(") && !VALIDATORS.has(t.value) && !CUSTOM_VALIDATOR.test(t.value) && !inCond) {
+      const qual = isOp(body[b - 1], ".") || isOp(body[b - 1], ":") ? (isName(body[b - 2]) ? body[b - 2]!.value : undefined) : undefined;
+      let depth = 0;
+      let arg = 0;
+      for (let c = b + 1; c < body.length; c++) {
+        const x = body[c]!;
+        if (isOp(x, "(") || isOp(x, "{") || isOp(x, "[")) depth++;
+        else if (isOp(x, ")") || isOp(x, "}") || isOp(x, "]")) {
+          if (--depth === 0) break;
+        } else if (depth === 1 && isOp(x, ",")) arg++;
+        else if (depth === 1 && isName(x) && clientParams.has(x.value) && !validated.has(x.value) && (isOp(body[c + 1], ",") || isOp(body[c + 1], ")")) && (isOp(body[c - 1], ",") || isOp(body[c - 1], "("))) {
+          forwards.push({ fn: t.value, ...(qual ? { qual } : {}), arg, param: x.value, line: x.line });
+        }
+      }
+    }
+    // the client hands over an instance and the server destroys or moves it: obj:Destroy(), target:PivotTo(...)
+    if (isName(t) && clientParams.has(t.value) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2]!.value) && !inCond && !isOp(body[b - 1], ".")) {
+      targetUses.push({ param: t.value, line: t.line, checked: validated.has(t.value) || condParams.has(t.value) });
+    }
+    // x ~= x is the NaN test; typeof alone lets NaN through
+    if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "~=") || isOp(body[b + 1], "==")) && isName(body[b + 2], t.value)) nanSafe.add(t.value);
+    if (isName(t, "math") && isOp(body[b + 1], ".") && isName(body[b + 2], "min")) {
+      for (let c = b + 3; c < Math.min(body.length, b + 10); c++) if (isName(body[c]) && clientParams.has(body[c]!.value)) upper.add(body[c]!.value);
+    }
+    if (isName(t, "math") && isOp(body[b + 1], ".") && isName(body[b + 2]) && /^(clamp|max|abs)$/.test(body[b + 2]!.value)) {
+      for (let c = b + 3; c < Math.min(body.length, b + 10); c++) if (isName(body[c]) && clientParams.has(body[c]!.value)) {
+        lower.add(body[c]!.value);
+        if (body[b + 2]!.value === "clamp") {
+          nanSafe.add(body[c]!.value);
+          upper.add(body[c]!.value);
+        }
+      }
+    }
+    // a project's own validator in a condition: if not isValidAmount(amount) then return end
+    if (inCond && isName(t) && CUSTOM_VALIDATOR.test(t.value) && isOp(body[b + 1], "(")) {
+      let depth = 0;
+      for (let c = b + 1; c < body.length; c++) {
+        if (isOp(body[c], "(")) depth++;
+        else if (isOp(body[c], ")") && --depth === 0) break;
+        else if (isName(body[c]) && clientParams.has(body[c]!.value)) {
+          validated.add(body[c]!.value);
+          lower.add(body[c]!.value);
+          upper.add(body[c]!.value);
+          nanSafe.add(body[c]!.value);
+        }
+      }
+    }
     if (isName(t) && VALIDATORS.has(t.value)) {
       // mark params appearing in the next few tokens as validated
       for (let c = b + 1; c < Math.min(body.length, b + 8); c++) if (isName(body[c]) && clientParams.has(body[c]!.value)) validated.add(body[c]!.value);
@@ -664,12 +851,44 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
     // comparisons with a client param count as validation (e.g. if amount > 0 and amount <= price)
     if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "<") || isOp(body[b + 1], ">") || isOp(body[b + 1], "<=") || isOp(body[b + 1], ">=") || isOp(body[b - 1], "<") || isOp(body[b - 1], ">") || isOp(body[b - 1], "<=") || isOp(body[b - 1], ">="))) {
       validated.add(t.value);
+      const other = isComparison(body[b + 1]) ? body.slice(b + 2, b + 4) : isComparison(body[b - 1]) ? [body[b - 2], body[b - 3]].filter((x): x is Token => !!x) : [];
+      if (other.length && isLowerBoundOperand(other)) lower.add(t.value);
+      else if (other.length) upper.add(t.value);
     }
     // client value passed straight into damage
     if (isOp(t, ":") && isName(body[b + 1], "TakeDamage") && isOp(body[b + 2], "(")) {
       for (let c = b + 3; c < body.length && !isOp(body[c], ")"); c++) {
         const x = body[c]!;
         if (isName(x) && clientParams.has(x.value) && !validated.has(x.value)) unvalidatedWrites.push({ param: x.value, line: x.line });
+      }
+    }
+    // writes through attributes: target:SetAttribute("Coins", target:GetAttribute("Coins") + amount)
+    if (isOp(t, ":") && isName(body[b + 1], "SetAttribute") && isOp(body[b + 2], "(")) {
+      let depth = 0;
+      let comma = -1;
+      let close = body.length;
+      for (let c = b + 2; c < body.length; c++) {
+        if (isOp(body[c], "(") || isOp(body[c], "{") || isOp(body[c], "[")) depth++;
+        else if (isOp(body[c], ")") || isOp(body[c], "}") || isOp(body[c], "]")) {
+          if (--depth === 0) {
+            close = c;
+            break;
+          }
+        } else if (depth === 1 && comma < 0 && isOp(body[c], ",")) comma = c;
+      }
+      if (comma > 0) {
+        const rhs = body.slice(comma + 1, close);
+        const attr = body[b + 3]?.type === "string" ? body[b + 3]!.value : "";
+        // cosmetic attributes (IsSprinting, Location) are client-owned by design; stats and money are not
+        const statLike = CURRENCY_NAME.test(attr) || PROGRESS_STAT.test(attr) || /coins|cash|money|gems|points|xp|level|health|damage/i.test(attr);
+        for (let r = 0; r < rhs.length; r++) {
+          const x = rhs[r]!;
+          if (!(isName(x) && clientParams.has(x.value))) continue;
+          const arith = ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
+          if (!validated.has(x.value) && (statLike || arith)) unvalidatedWrites.push({ param: x.value, line: x.line });
+          if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "(")) numericUses.push({ param: x.value, line: x.line, spend: isOp(rhs[r - 1], "-") });
+        }
+        if (statLike && isName(body[b - 1]) && clientParams.has(body[b - 1]!.value) && !isOp(body[b - 2], ".")) targetUses.push({ param: body[b - 1]!.value, line: body[b - 1]!.line, checked: validated.has(body[b - 1]!.value) || condParams.has(body[b - 1]!.value) });
       }
     }
     // writes: X.Value = ... / X.Value += ... / Humanoid.Health -= ...
@@ -680,20 +899,53 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
       for (let c = b + 3; c < body.length && body[c]!.line === stmtLine; c++) rhs.push(body[c]!);
       const isIncrease = isOp(body[b + 2], "+=") || rhs.some((x) => isOp(x, "+"));
       if (isIncrease && body[b + 1]!.value === "Value" && (statVars.has(target) || CURRENCY_NAME.test(target) || PROGRESS_STAT.test(target) || /coins|cash|money|gems|points|stat/i.test(target))) grantsReward = true;
-      for (const x of rhs) {
-        if (isName(x) && clientParams.has(x.value) && !validated.has(x.value)) unvalidatedWrites.push({ param: x.value, line: x.line });
+      const op = body[b + 2]!.value;
+      for (let r = 0; r < rhs.length; r++) {
+        const x = rhs[r]!;
+        if (!(isName(x) && clientParams.has(x.value))) continue;
+        if (!validated.has(x.value)) unvalidatedWrites.push({ param: x.value, line: x.line });
+        const arith = op !== "=" || ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
+        // a call or index right after the name means it isn't the number itself (e.g. amount.Value, getPrice(item))
+        if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "(") && !isOp(rhs[r - 1], "[")) {
+          numericUses.push({ param: x.value, line: x.line, spend: op === "-=" || isOp(rhs[r - 1], "-") });
+        }
+      }
+      // which object is written is chosen by the client: target.Data.Coins.Value = ..., Stats[att].Value += ...
+      for (let c = b - 1; c >= 0 && body[c]!.line === stmtLine; c--) {
+        const x = body[c]!;
+        if (x.type === "keyword" && (x.value === "then" || x.value === "do" || x.value === "else")) break;
+        if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":")) targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value) });
       }
     }
   }
+  const used = new Set(body.filter((x) => isName(x) && clientParams.has(x.value)).map((x) => x.value));
+  const allChecked = [...used].every((p) => validated.has(p) || condParams.has(p) || lower.has(p));
+  const seenNum = new Set<string>();
+  // a missing floor matters everywhere (negative amounts flip costs); a missing ceiling matters when the number is added
+  const unboundedNumbers = numericUses
+    .filter((u) => validated.has(u.param) && (!lower.has(u.param) || (!upper.has(u.param) && !u.spend)))
+    .filter((u) => (seenNum.has(u.param) ? false : (seenNum.add(u.param), true)))
+    .map((u) => ({ ...u, spend: numericUses.some((v) => v.param === u.param && v.spend), nanOpen: !nanSafe.has(u.param), noFloor: !lower.has(u.param), noCeiling: !upper.has(u.param) }));
+  const seenTarget = new Set<string>();
+  // only checks that come before the use count (a later "if project.Color == ..." doesn't protect project:Destroy())
+  const clientTargets = targetUses
+    .filter((u) => !u.checked)
+    .filter((u) => (seenTarget.has(u.param) ? false : (seenTarget.add(u.param), true)))
+    .map(({ param, line }) => ({ param, line }));
   return {
     remote,
-    line: toks[evIdx]!.line,
-    endLine: toks[end]?.line ?? toks[evIdx]!.line,
+    line: toks[fnIdx]!.line,
+    endLine: toks[end]?.line ?? toks[fnIdx]!.line,
     params,
     unvalidatedWrites,
+    ...(unboundedNumbers.length ? { unboundedNumbers } : {}),
+    ...(clientTargets.length ? { clientTargets } : {}),
     grantsReward,
     hasCooldown,
     validatesTypes: validated.size > 0,
+    followed: !varargs,
+    allChecked: allChecked && !varargs && !unvalidatedWrites.length && !unboundedNumbers.length && !clientTargets.length,
+    ...(forwards.length ? { forwards: forwards.slice(0, 50) } : {}),
   };
 }
 

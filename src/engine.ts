@@ -6,7 +6,7 @@ import { Workspace, assertSafeId, PlayerMindConfig } from "./workspace.js";
 import { scanProject, ScannedFile } from "./scan/scanner.js";
 import { analyzeProject, AnalysisCache, ProjectAnalysis, SourceFile } from "./analyze/project.js";
 import type { FileAnalysis } from "./analyze/fileAnalysis.js";
-import { runStaticChecks } from "./checks/static.js";
+import { runStaticChecks, codeContracts } from "./checks/static.js";
 import { runTestCommand, TestResult } from "./checks/tests.js";
 import { isTrusted, testsHash, describeCommands } from "./checks/trust.js";
 import { proposeJourneys } from "./journeys/index.js";
@@ -77,6 +77,7 @@ export class Engine {
     const analysis = await analyzeProject(this.ws.root, sources, {
       cache,
       excluded: scan.excluded,
+      dataFiles: scan.dataFiles,
       reused: scan.files.filter((f) => f.reused).length,
       bytesRead: scan.bytesRead,
       loadText: (p) => readTextInside(this.ws.root, p, config.maxFileBytes),
@@ -93,6 +94,7 @@ export class Engine {
     };
     await writeJsonAtomic(cachePath, nextCache);
     const findings = runStaticChecks(analysis);
+    analysis.index.contracts = codeContracts(analysis);
     await writeJsonAtomic(this.ws.p("index.json"), analysis.index);
     await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings } satisfies FindingsFile);
     const journeys = proposeJourneys(analysis.index, config);
@@ -268,7 +270,15 @@ export class Engine {
         run.environment.integration = "project test commands";
       }
     } else {
-      run.limitations.push("Static inspection cannot show that a journey works, only point at evidence and risks. Run at level B or C for a pass/fail.");
+      const c = contractOutcome(journey.scenario, index, relevant);
+      if (c && outcome !== "fail") {
+        outcome = c.outcome;
+        confidence = "low";
+        run.observations.push({ at: new Date().toISOString(), level: "A-static", source: "code-contract", summary: c.summary, data: c.data, status: "confirmed" });
+        run.limitations.push(c.limitation);
+      } else {
+        run.limitations.push("Static inspection cannot show that a journey works, only point at evidence and risks. Run at level B or C for a pass/fail.");
+      }
     }
     if (journey.unknowns.length) run.limitations.push(...journey.unknowns.map((u) => `Unknown: ${u}`));
     run.outcome = outcome;
@@ -511,6 +521,45 @@ function combine(a: Outcome, b: Outcome): Outcome {
   if (a === "pass" && b === "pass") return "pass";
   if (b === "pass" && a === "inconclusive") return "pass";
   return "inconclusive";
+}
+
+/**
+ * Two journeys are about properties the server code decides on its own: whether
+ * remotes check what clients send, and whether data is saved and loaded safely.
+ * When the code shows the whole contract, the journey can pass without playing.
+ * Anything partial (handlers passed by name, missing save paths) stays inconclusive.
+ */
+function contractOutcome(scenario: Journey["scenario"], index: ProjectIndex, relevant: Finding[]): { outcome: Outcome; summary: string; limitation: string; data: Record<string, unknown> } | null {
+  const c = index.contracts;
+  if (!c) return null;
+  const openIssues = relevant.filter((f) => f.severity !== "info" && f.severity !== "low" && f.provenance.status !== "hypothetical");
+  if (scenario === "adversarial") {
+    const r = c.remotes;
+    if (r.handlers === 0 || r.followed < r.handlers || openIssues.length) return null;
+    if (r.allChecked === r.followed) {
+      return {
+        outcome: "pass",
+        summary: `All ${r.handlers} server remote handler(s) check every client argument they use, and no integrity rule fired.`,
+        limitation: "Pass comes from reading the server code: every handler validates its client arguments and none matches a known exploit pattern. It is not a penetration test, and remotes handled through a framework PlayerMind can't follow aren't counted.",
+        data: { ...r },
+      };
+    }
+    return null;
+  }
+  if (scenario === "session-flow") {
+    const p = c.persistence;
+    // session libraries still need the game to release the profile when the player leaves
+    const lib = p.sessionLibrary && p.leaveHandler;
+    const manual = p.dataStores && p.loads > 0 && p.saves > 0 && p.savesOnLeave && p.bindToClose;
+    if (openIssues.length || !(lib || manual)) return null;
+    return {
+      outcome: "pass",
+      summary: lib ? "Player data goes through a session library (ProfileStore or similar) that saves on leave and shutdown, and no data rule fired." : `Data is loaded (${p.loads} call(s)), saved when players leave and on shutdown (BindToClose), every DataStore call is protected, and no data rule fired.`,
+      limitation: "Pass covers saving and loading as written in the code. Respawn behaviour and whether the right fields are saved still need a live test (level C).",
+      data: { ...p },
+    };
+  }
+  return null;
 }
 
 function economyOutcome(scenario: Journey["scenario"], r: ReturnType<typeof simulateEconomy>, p: Profile): Outcome {

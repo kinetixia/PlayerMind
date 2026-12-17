@@ -146,3 +146,110 @@ test("a few genre words in a big code base don't decide the game type", async ()
   const { index } = await project(files);
   assert.equal(index.gameType.type, "round-based");
 });
+
+test("a client number checked only from above is reported; a full range check is not", async () => {
+  const { findings } = await project({
+    "src/server/Stats.server.luau": `local R = game:GetService("ReplicatedStorage")
+R.Remotes.Spend.OnServerEvent:Connect(function(plr, inc)
+	if plr.Stats.Str.Value + inc >= 100 then return end
+	plr.Stats.Points.Value -= inc
+end)
+R.Remotes.Gift.OnServerEvent:Connect(function(plr, amount)
+	amount = tonumber(amount)
+	if not amount then return end
+	plr.leaderstats.Coins.Value += amount
+end)
+R.Remotes.Safe.OnServerEvent:Connect(function(plr, n)
+	if typeof(n) ~= "number" or n ~= n or n <= 0 or n > 10 then return end
+	if plr.Stats.Points.Value < n then return end
+	plr.Stats.Points.Value -= n
+end)
+R.Remotes.Clamped.OnServerEvent:Connect(function(plr, n)
+	n = math.clamp(tonumber(n) or 0, 0, 10)
+	plr.Stats.Points.Value -= n
+end)
+`,
+  });
+  const hits = findings.filter((f) => f.rule === "integrity/client-number-out-of-range");
+  assert.deepEqual(hits.map((f) => f.title.match(/in (\w+)$/)?.[1]).sort(), ["Gift", "Spend"]);
+  assert.equal(hits.find((f) => f.title.endsWith("Spend"))?.severity, "critical");
+});
+
+test("the client choosing which object is written is reported unless it is checked", async () => {
+  const { findings } = await project({
+    "src/server/Hit.server.luau": `local R = game:GetService("ReplicatedStorage")
+R.Remotes.Damage.OnServerEvent:Connect(function(plr, hum, dmg)
+	if typeof(dmg) ~= "number" or dmg ~= dmg or dmg < 0 or dmg > 20 then return end
+	hum.Health -= dmg
+end)
+R.Remotes.Pick.OnServerEvent:Connect(function(plr, slot)
+	if not ALLOWED[slot] then return end
+	plr.Slots[slot].Value = true
+end)
+`,
+  });
+  const hits = findings.filter((f) => f.rule === "integrity/client-chosen-target");
+  assert.equal(hits.length, 1, JSON.stringify(hits.map((h) => h.title)));
+  assert.match(hits[0]!.title, /Damage.*"hum"/);
+});
+
+test("handlers passed by name, attribute writes and writes in another module are followed", async () => {
+  const { findings } = await project({
+    "src/server/Economy.luau": "local Economy = {}\nfunction Economy.add(player, amount)\n\tplayer.leaderstats.Coins.Value += amount\nend\nreturn Economy\n",
+    "src/server/Remotes.server.luau": `local R = game:GetService("ReplicatedStorage")
+local Economy = require(script.Parent.Economy)
+local function onGive(player, amount)
+	player.leaderstats.Gems.Value += amount
+end
+R.Remotes.Give.OnServerEvent:Connect(onGive)
+R.Remotes.Attr.OnServerEvent:Connect(function(player, n)
+	player:SetAttribute("Coins", (player:GetAttribute("Coins") or 0) + n)
+end)
+R.Remotes.Cross.OnServerEvent:Connect(function(player, amount)
+	Economy.add(player, amount)
+end)
+local function isValidAmount(n) return typeof(n) == "number" and n == n and n >= 1 and n <= 5 end
+R.Remotes.Custom.OnServerEvent:Connect(function(player, amount)
+	if not isValidAmount(amount) then return end
+	Economy.add(player, amount)
+end)
+R.Remotes.Look.OnServerEvent:Connect(function(player, sprinting)
+	player:SetAttribute("IsSprinting", sprinting)
+end)
+`,
+  });
+  const titles = findings.filter((f) => f.rule === "integrity/unvalidated-remote-write").map((f) => f.title);
+  assert.ok(titles.some((t) => /by Give$/.test(t)), JSON.stringify(titles));
+  assert.ok(titles.some((t) => /by Attr$/.test(t)), JSON.stringify(titles));
+  assert.ok(titles.some((t) => /Economy\.add\(\) from Cross/.test(t)), JSON.stringify(titles));
+  assert.ok(!titles.some((t) => /Custom|Look/.test(t)), JSON.stringify(titles));
+});
+
+test("JSON modules and model files synced by Rojo count as present", async () => {
+  const { findings, index } = await project({
+    "src/client/Rig.json": "{\"parts\": []}\n",
+    "src/client/Main.client.luau": "local rig = require(script.Parent.Rig)\nlocal tool = require(script.Parent.Sword)\nlocal gone = require(script.Parent.Nope)\nreturn rig, tool, gone\n",
+    "src/client/Sword.rbxmx": "<roblox></roblox>\n",
+  });
+  const missing = findings.filter((f) => f.rule === "reference/unresolved-require").map((f) => f.title);
+  assert.equal(missing.length, 1, JSON.stringify(missing));
+  assert.match(missing[0]!, /Nope/);
+  assert.equal(index.requires.find((r) => r.expression.includes("Rig"))?.status, "resolved");
+});
+
+test("destroying or moving an instance the client sent is reported unless it is checked", async () => {
+  const { findings } = await project({
+    "src/server/Fx.server.luau": `local R = game:GetService("ReplicatedStorage")
+R.Remotes.Boom.OnServerEvent:Connect(function(player, project, pos)
+	project:Destroy()
+end)
+R.Remotes.Safe.OnServerEvent:Connect(function(player, project)
+	if not project:IsDescendantOf(player.Character) then return end
+	project:Destroy()
+end)
+`,
+  });
+  const hits = findings.filter((f) => f.rule === "integrity/client-chosen-target");
+  assert.equal(hits.length, 1, JSON.stringify(hits.map((h) => h.title)));
+  assert.match(hits[0]!.title, /Boom/);
+});

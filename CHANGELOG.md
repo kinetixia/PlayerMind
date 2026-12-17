@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0 (17 December 2026)
+
+Deeper exploit detection, more journeys settled without playing, and a benchmark on 61 real games (4 sets, the last one scored on first contact). Numbers are in BENCHMARKS.md.
+
+- New rule `integrity/client-number-out-of-range`: a client number that's checked, but not from both sides. Catches negative amounts that turn a cost into a gain, NaN slipping past `if x > MAX`, and gains with no ceiling. It's critical when the number is subtracted.
+- New rule `integrity/client-chosen-target`: the client decides which object the server writes, moves or destroys (`target.leaderstats.Coins.Value = ...`, `Stats[att].Value += ...`, `obj:Destroy()`), with no check before it.
+- Remote handlers are followed when passed by name (`remote.OnServerEvent:Connect(onBuy)`), through `SetAttribute` writes to stats, and into functions in other modules (`Economy.add(player, amount)` is traced to the module that writes the value). A project's own validators (`if not isValidAmount(x)`) count as checks.
+- The adversarial and session-flow journeys can now pass at level A when the server code shows the whole contract: every handler checks its client arguments, or data is loaded, saved on leave and shutdown and protected. 27% of journeys now get a pass or fail without playing, up from 21%.
+- Economy rewards are read from named constants, table fields (`data.Coins += REWARD`) and helper calls (`AddCoins(player, 10)`), ignoring purchase grants.
+- Rojo JSON/TOML modules and `.rbxm`/`.rbxmx` models count as instances, so `require(script.Parent.Config)` pointing at `Config.json` isn't reported as missing.
+- Routers like `function(player, ...)` no longer count as checked handlers.
+- `scripts/inject.mjs` has 17 harder cases modelled on real games (9 bugs, 8 controls), 29 in total.
+- 5 new tests (64 total).
+
 ## 0.3.0 (17 December 2026)
 
 Measured on 37 real open-source Roblox games. Results and method are in BENCHMARKS.md.

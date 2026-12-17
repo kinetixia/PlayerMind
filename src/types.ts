@@ -161,6 +161,13 @@ export interface ProjectIndex {
   excluded: { path: string; reason: string }[];
   unknowns: string[];
   stats: { filesScanned: number; filesReused: number; luauFiles: number; bytesRead: number };
+  /** Code contracts that decide some journeys without playing: see checks/static.ts codeContracts(). */
+  contracts?: CodeContracts;
+}
+
+export interface CodeContracts {
+  remotes: { handlers: number; followed: number; allChecked: number; unchecked: string[]; unfollowed: string[] };
+  persistence: { dataStores: boolean; sessionLibrary: boolean; loads: number; saves: number; savesOnLeave: boolean; bindToClose: boolean; leaveHandler: boolean };
 }
 
 export interface Profile {

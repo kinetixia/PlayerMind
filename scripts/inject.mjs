@@ -48,6 +48,43 @@ const FAULTS = [
     code: `local WEBHOOK_URL = "${WEBHOOK}"\nreturn WEBHOOK_URL\n` },
   { id: "control-asset-id", side: "client", file: "PmLog.client.luau", control: "integrity/hardcoded-secret",
     code: `local Sounds = { RevealSecret = "rbxassetid://1845399641", TokenIcon = "rbxassetid://9876543210" }\nreturn Sounds\n` },
+  // --- harder, real-world shaped variants (tier "hard"). Each mirrors a bug or a safe pattern seen in real games. ---
+  { id: "hard-one-sided-bound", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/client-number-out-of-range", severity: "critical",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tlocal coins = player.leaderstats.Coins\n\tif typeof(amount) ~= "number" or amount > coins.Value then return end\n\tcoins.Value -= amount\n\tplayer.leaderstats.Strength.Value += amount\nend)\n` },
+  { id: "control-full-range", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/client-number-out-of-range",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tlocal coins = player.leaderstats.Coins\n\tif typeof(amount) ~= "number" or amount ~= amount or amount < 1 or amount > coins.Value then return end\n\tcoins.Value -= amount\n\tplayer.leaderstats.Strength.Value += amount\nend)\n` },
+  { id: "hard-type-only", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/client-number-out-of-range",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tamount = tonumber(amount)\n\tif not amount then return end\n\tplayer.leaderstats.Coins.Value += amount\nend)\n` },
+  { id: "control-clamped", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/client-number-out-of-range",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tamount = math.clamp(tonumber(amount) or 0, 0, 10)\n\tplayer.leaderstats.Coins.Value += amount\nend)\n` },
+  { id: "hard-client-target", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/client-chosen-target",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, target, amount)\n\tif typeof(amount) ~= "number" or amount ~= amount or amount < 1 or amount > 5 then return end\n\ttarget.leaderstats.Coins.Value += amount\nend)\n` },
+  { id: "control-target-checked", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/client-chosen-target",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nlocal ALLOWED = { Coins = true, Gems = true }\nremote.OnServerEvent:Connect(function(player, stat)\n\tif not ALLOWED[stat] then return end\n\tplayer.leaderstats[stat].Value += 1\nend)\n` },
+  { id: "hard-named-handler", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/unvalidated-remote-write",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nlocal function onGive(player, amount)\n\tplayer.leaderstats.Coins.Value += amount\nend\nremote.OnServerEvent:Connect(onGive)\n` },
+  { id: "control-named-handler", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/unvalidated-remote-write",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nlocal function onGive(player, amount)\n\tif typeof(amount) ~= "number" or amount ~= amount or amount < 1 or amount > 5 then return end\n\tplayer.leaderstats.Coins.Value += amount\nend\nremote.OnServerEvent:Connect(onGive)\n` },
+  { id: "hard-helper-never-pcalled", tier: "hard", side: "server", file: "PmData.server.luau", expect: "data/unprotected-datastore-call",
+    code: `local Players = game:GetService("Players")\nlocal DataStoreService = game:GetService("DataStoreService")\nlocal store = DataStoreService:GetDataStore("PmInjected")\nlocal function loadData(player)\n\treturn store:GetAsync("p_" .. player.UserId)\nend\nPlayers.PlayerAdded:Connect(function(player)\n\tlocal data = loadData(player)\n\tprint(data)\nend)\n` },
+  { id: "control-helper-pcalled", tier: "hard", side: "server", file: "PmData.server.luau", control: "data/unprotected-datastore-call",
+    code: `local Players = game:GetService("Players")\nlocal DataStoreService = game:GetService("DataStoreService")\nlocal store = DataStoreService:GetDataStore("PmInjected")\nlocal function loadData(player)\n\treturn store:GetAsync("p_" .. player.UserId)\nend\nPlayers.PlayerAdded:Connect(function(player)\n\tlocal ok, data = pcall(loadData, player)\n\tprint(ok, data)\nend)\n` },
+  { id: "hard-memorystore", tier: "hard", side: "server", file: "PmData.server.luau", expect: "data/unprotected-datastore-call",
+    code: `local MemoryStoreService = game:GetService("MemoryStoreService")\nlocal map = MemoryStoreService:GetSortedMap("PmQueue")\nlocal entry = map:GetAsync("next")\nprint(entry)\n` },
+  { id: "control-http-getasync", tier: "hard", side: "server", file: "PmData.server.luau", control: "data/unprotected-datastore-call",
+    code: `local HttpService = game:GetService("HttpService")\nlocal ok, body = pcall(function() return HttpService:GetAsync("https://example.com/config.json") end)\nlocal raw = HttpService:GetAsync("https://example.com/status")\nprint(ok, body, raw)\n` },
+  { id: "hard-no-ceiling", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/client-number-out-of-range",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tif typeof(amount) ~= "number" or amount <= 0 then return end\n\tplayer.leaderstats.Coins.Value += amount\nend)\n` },
+  { id: "control-ceiling", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/client-number-out-of-range",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tif typeof(amount) ~= "number" or amount ~= amount or amount <= 0 then return end\n\tplayer.leaderstats.Coins.Value += math.min(amount, 5)\nend)\n` },
+  { id: "hard-attribute-write", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/unvalidated-remote-write",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nremote.OnServerEvent:Connect(function(player, amount)\n\tplayer:SetAttribute("Coins", (player:GetAttribute("Coins") or 0) + amount)\nend)\n` },
+  { id: "control-custom-validator", tier: "hard", side: "server", file: "PmHard.server.luau", control: "integrity/unvalidated-remote-write",
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nlocal function isValidAmount(n)\n\treturn typeof(n) == "number" and n == n and n >= 1 and n <= 5\nend\nremote.OnServerEvent:Connect(function(player, amount)\n\tif not isValidAmount(amount) then return end\n\tplayer.leaderstats.Coins.Value += amount\nend)\n` },
+  // the write happens in another module: needs the cross-file call link
+  { id: "hard-cross-module", tier: "hard", side: "server", file: "PmHard.server.luau", expect: "integrity/unvalidated-remote-write",
+    extra: { file: "PmEconomy.luau", code: "local Economy = {}\nfunction Economy.add(player, amount)\n\tplayer.leaderstats.Coins.Value += amount\nend\nreturn Economy\n" },
+    code: `local ReplicatedStorage = game:GetService("ReplicatedStorage")\nlocal remote = Instance.new("RemoteEvent")\nremote.Name = "PmHard"\nremote.Parent = ReplicatedStorage\nlocal Economy = require(script.Parent.PmEconomy)\nremote.OnServerEvent:Connect(function(player, amount)\n\tEconomy.add(player, amount)\nend)\n` },
 ];
 
 async function copyTree(src, dst) {
@@ -113,4 +150,4 @@ for (const p of process.argv.slice(2)) {
   for (const f of FAULTS) rows.push(await runFault(root, dirs, f));
   results.push({ project: path.basename(root), dirs, rows });
 }
-process.stdout.write(JSON.stringify({ node: process.version, date: new Date().toISOString(), faults: FAULTS.map((f) => ({ id: f.id, kind: f.expect ? "bug" : "control", rule: f.expect ?? f.control })), results }, null, 2) + "\n");
+process.stdout.write(JSON.stringify({ node: process.version, date: new Date().toISOString(), faults: FAULTS.map((f) => ({ id: f.id, tier: f.tier ?? "basic", kind: f.expect ? "bug" : "control", rule: f.expect ?? f.control })), results }, null, 2) + "\n");

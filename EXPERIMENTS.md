@@ -6,9 +6,18 @@ Every result is labelled with exactly one level. A report never mixes them up.
 
 | Level | Name in reports | What actually happened | Can it say "pass"? |
 |---|---|---|---|
-| A | read the code | Static inspection: tokenised Luau, parsed Rojo projects and constant tables. Nothing ran. | No. At most "fail" (when confirmed high-severity problems block the journey) or "inconclusive" |
+| A | read the code | Static inspection: tokenised Luau, parsed Rojo projects and constant tables. Nothing ran. | Only for two journeys whose result the server code decides on its own (see "Code contracts" below). Otherwise at most "fail" (when high-severity problems block the journey) or "inconclusive" |
 | B | checked by numbers or tests | Deterministic work: arithmetic on constants from your config, or your own test commands | Yes, for what it measured |
 | C | seen in a Studio playtest | Claude drove a running game through Roblox's Studio MCP and recorded what the tools returned | Yes, if observations were recorded |
+
+## Code contracts (level A pass)
+
+Two journeys are about things players can't change and the server code alone decides, so reading that code can settle them:
+
+- **Adversarial** passes when every server remote handler was followed (inline or named in the same file, not hidden behind a `function(player, ...)` router), every client argument a handler uses is type- or range-checked, and no integrity rule fired. Anything less stays inconclusive.
+- **Session flow** passes when data is loaded, saved when players leave and on shutdown (BindToClose), every DataStore call is protected and no data rule fired, or when a session library (ProfileStore, ProfileService and similar) is used and the game handles players leaving.
+
+These passes have low confidence. They mean "the code shows the whole contract", not "a player tried it", and the run says so. Respawning, whether the right fields are saved, and exploits outside known patterns still need a live test.
 
 ## Epistemic status
 

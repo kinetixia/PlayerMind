@@ -18,6 +18,15 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
+## Measured on 61 real games
+
+From [BENCHMARKS.md](BENCHMARKS.md), version 0.4.0:
+
+- **50%** of findings were correct on games PlayerMind had never seen (14 of 28, checked by hand). Security findings were right 14 of 14 times.
+- **830 of 830** planted bugs found, with **0** false alarms on 774 correct versions of the same code.
+- **27%** of player journeys get a pass or fail without playing: 74% of economy journeys, 2% of the ones that need a live test.
+- A median of **0.25 s** to analyse a game and **0.07 s** to re-check it. The summary Claude reads is a median of **95×** smaller than the code.
+
 ## What it does not do
 
 - It doesn't simulate real people. Profiles like "first-time player" or "collector" are editable test configurations with stated assumptions. A profile passing a journey doesn't predict what real players will do.

@@ -2,7 +2,7 @@
 // through the Rojo tree, builds the economy model and guesses game type.
 
 import { analyzeLuauFile, FileAnalysis, EconomyCandidate } from "./fileAnalysis.js";
-import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, DEFAULT_TEMPLATE_MAPPINGS, RojoMapping } from "../scan/rojo.js";
+import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, isRojoDataFile, DEFAULT_TEMPLATE_MAPPINGS, RojoMapping } from "../scan/rojo.js";
 import { sha256 } from "../util/hash.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { readFileSync } from "node:fs";
@@ -50,6 +50,8 @@ export async function analyzeProject(
   opts: {
     cache?: AnalysisCache;
     excluded?: { path: string; reason: string }[];
+    /** non-script files Rojo can sync as instances (names only, never read) */
+    dataFiles?: string[];
     revision?: string;
     reused?: number;
     bytesRead?: number;
@@ -127,6 +129,13 @@ export async function analyzeProject(
   for (const r of records) if (r.instancePath) byInstance.set(r.instancePath, r.path);
   // a file can be synced to more than one place (a shared folder AND an explicit node)
   for (const r of records) for (const ip of allInstancePathsFor(r.path, mappings)) if (!byInstance.has(ip)) byInstance.set(ip, r.path);
+  // JSON/TOML modules and model files are instances too (require(script.Parent.Config) can be Config.json)
+  if (mappingSource === "rojo") {
+    for (const d of [...(opts.dataFiles ?? []), ...(opts.excluded ?? []).map((e) => e.path), ...records.filter((r) => r.kind === "doc").map((r) => r.path)]) {
+      if (!isRojoDataFile(d)) continue;
+      for (const ip of allInstancePathsFor(d, mappings)) if (!byInstance.has(ip)) byInstance.set(ip, d);
+    }
+  }
   const mappedRoots = mappings.map((m) => m.instancePath).filter(Boolean);
   const recordByPath = new Map(records.map((r) => [r.path, r]));
   // every ancestor of every known instance, for "is the parent folder in this checkout?"
@@ -245,16 +254,18 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
   const all: FiledCandidate[] = analyses.flatMap((a) => a.economy.map((e) => ({ ...e, file: a.path })));
   if (all.length === 0) return null;
   const costs = all.filter((e) => e.role === "cost" && e.value > 0);
-  const rewards = all.filter((e) => e.role === "reward" && e.value > 0);
+  // purchases and gamepasses grant currency too; those aren't what a player earns per action
+  const paidFiles = new Set(analyses.filter((a) => a.mechanics.some((m) => m.kind === "monetization")).map((a) => a.path));
+  const rewards = all.filter((e) => e.role === "reward" && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));
   const passives = all.filter((e) => e.role === "passive" && e.value > 0);
   const starts = all.filter((e) => e.role === "start" && e.value >= 0);
   if (costs.length === 0 && rewards.length === 0) return null;
   const notes: string[] = [];
   const passive = pick(passives);
   let reward = pick(rewards);
-  if (passive && reward && reward.method === "luau:value-increment") {
+  if (passive && reward && reward.method.startsWith("luau:")) {
     notes.push(`Code increments ${reward.name} by ${reward.value} (${reward.file}:${reward.line}); with a configured passive income this is treated as part of that income, not a per-action reward.`);
-    reward = pick(rewards.filter((r) => r.method !== "luau:value-increment"));
+    reward = pick(rewards.filter((r) => !r.method.startsWith("luau:")));
   }
   const start = pick(starts);
   const currency = mechanics.find((m) => m.kind === "currency")?.name;

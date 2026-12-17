@@ -4,6 +4,7 @@ import { IgnoreMatcher } from "../util/ignore.js";
 import { SENSITIVE_PATTERNS, ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { relPosix } from "../util/fsSafe.js";
 import { sha256 } from "../util/hash.js";
+import { isRojoDataFile } from "./rojo.js";
 const TEXT_KINDS = {
     ".luau": "luau",
     ".lua": "luau",
@@ -70,6 +71,7 @@ export async function scanProject(root, opts) {
     const userExcludes = new IgnoreMatcher().addPatterns(opts.exclude);
     const files = [];
     const excluded = [];
+    const dataFiles = [];
     let bytesRead = 0;
     userExcludes.add(await readSmall(path.join(absRoot, ".playermindignore")));
     let limitHit = false;
@@ -133,8 +135,12 @@ export async function scanProject(root, opts) {
                 continue;
             }
             const kind = classify(rel);
-            if (!kind)
+            if (!kind) {
+                // names of files Rojo syncs as instances (JSON modules, models): listed, never read
+                if (isRojoDataFile(rel) && dataFiles.length < 50_000)
+                    dataFiles.push(rel);
                 continue;
+            }
             if (files.length >= MAX_SOURCE_FILES) {
                 if (!limitHit)
                     excluded.push({ path: rel, reason: `more than ${MAX_SOURCE_FILES} source files; the rest were not scanned (narrow it with .playermindignore)` });
@@ -177,5 +183,5 @@ export async function scanProject(root, opts) {
         }
     }
     await walk(absRoot, 0);
-    return { files, excluded, bytesRead };
+    return { files, excluded, bytesRead, dataFiles };
 }
