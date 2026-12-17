@@ -28,6 +28,30 @@ Everything here is measured offline with `npm run bench` over the fixtures in `t
 - The synthetic case is generated filler (copies of plain modules) next to the simulator fixture. Real games have more varied code, so expect a smaller ratio than this.
 - Detection on the fixtures was checked against fixtures we wrote with these detectors in mind. For real games, see the next section.
 
+## Unreleased changes vs 0.4.0, run on 17 December 2026 (same 61 games, same machine)
+
+Both versions were run on the same games in the same session. Timings are the mean of two full runs of `scripts/simulate.mjs` per version.
+
+| | 0.4.0 | now |
+|---|---|---|
+| Findings on the 61 games | 108 | **67** |
+| of which `data/unprotected-datastore-call` | 63 | **20** (merged per function, or `pcall` in every caller) |
+| Security findings (`integrity/*`) | 14 | 16 (the 2 new ones are a hotbar remote in EternalWinter, checked by hand and real) |
+| New findings from the race and NaN rules | | 0 (no false alarms; the patterns don't occur in these games) |
+| Planted bugs detected | 830 / 830 | **830 / 830** |
+| Correct version stays quiet | 774 / 774 | **774 / 774** |
+| Journeys settled without playing | 116 / 432 | 116 / 431 (one fewer journey: `SprintCostPerSecond` in beacon-nine was stamina, not a price) |
+| Economies where item multipliers or income are applied | | 7 of 43 |
+| Cold analysis, median | 325 ms | 377 ms (+16%) |
+| Warm analysis, median | 98 ms | 100 ms |
+| Summary size, median | 1,344 tokens | 1,344 tokens |
+| 25,000 scripts (copies of syndicatecity), cold / warm | 174 s / 9.6 s | 187 s / **8.7 s** |
+| 25,000 scripts, peak memory | 2.9 GB | **2.6 GB** |
+
+The cold analysis is slower because every file now records its call sites, so a DataStore call can be cleared when all of its callers use `pcall`. Warm runs, which are what you see after the first one, are unchanged. The 0.4.0 warm figure at 25,000 scripts hid a bug: a warm run counted only bytes it re-read against the size cap, so it read files the cold run had skipped. That's fixed, and both runs now stop at the same file.
+
+The end-to-end comparison (Claude Code with and without the plugin on the same questions) now has a harness, `scripts/ab-bench.mjs`. It hasn't been run: it needs an API key. See the last section.
+
 ## Real games: 0.4.0, run on 17 December 2026 (Node v22.23.5, Intel Xeon 2.1 GHz, 4 cores)
 
 61 open-source Roblox games from GitHub with 6 to 450 scripts each (4,723 scripts, about 11.9 million tokens of source). They were read as untrusted data and never executed. They come in four sets, so the detectors are never scored only on games they were tuned on:
@@ -242,6 +266,14 @@ The comparison that matters is end to end: give Claude the same question about t
 2. Ask a fixed set of questions (e.g. "what's the first upgrade and how long does it take a new player to afford it?", "which remotes trust the client?").
 3. Run each question 3 times per condition, with a fresh session each time.
 4. Record input and output tokens from the API usage fields, wall-clock time and correctness. Report medians and the spread, not just the best run.
+
+`scripts/ab-bench.mjs` runs this protocol. It starts Claude Code in print mode on a fresh copy of each project, once with the plugin and once without, read-only tools only, and records tokens, cost, time and the answer. Each answer is checked automatically against the facts in the task file and written to a CSV for a person to grade.
+
+```
+export ANTHROPIC_API_KEY=...        # your own key; never commit it
+node scripts/ab-bench.mjs --tasks scripts/ab-tasks.example.json --reps 3 --out ab.json
+node scripts/ab-bench.mjs --tasks scripts/ab-tasks.example.json --dry-run   # shows the plan, spends nothing
+```
 
 ## Reproduce
 

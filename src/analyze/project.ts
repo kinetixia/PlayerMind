@@ -259,7 +259,8 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
   // purchases and gamepasses grant currency too; those aren't what a player earns per action
   const paidFiles = new Set(analyses.filter((a) => a.mechanics.some((m) => m.kind === "monetization")).map((a) => a.path));
   const rewards = all.filter((e) => e.role === "reward" && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));
-  const passives = all.filter((e) => e.role === "passive" && e.value > 0);
+  // income that comes with a purchasable item (a dropper's Income next to its Price) is an item effect, not the base income
+  const passives = all.filter((e) => e.role === "passive" && e.value > 0 && !e.itemIncome);
   const starts = all.filter((e) => e.role === "start" && e.value >= 0);
   if (costs.length === 0 && rewards.length === 0) return null;
   const notes: string[] = [];
@@ -279,7 +280,7 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
       seen.add(k);
       return true;
     })
-    .map((c) => ({ path: c.path, name: c.name, cost: c.value, ...(currency ? { currency } : {}), source: { file: c.file, lineStart: c.line, lineEnd: c.line } }))
+    .map((c) => ({ path: c.path, name: c.name, cost: c.value, ...(currency ? { currency } : {}), ...(c.effect ? { effect: c.effect } : {}), source: { file: c.file, lineStart: c.line, lineEnd: c.line } }))
     .sort((a, b) => a.cost - b.cost || a.path.localeCompare(b.path));
   if (rewards.length > 1) notes.push(`Multiple reward values found (${rewards.map((r) => `${r.path}=${r.value}`).slice(0, 5).join(", ")}); using ${reward?.path}.`);
   if (!reward && !passive) notes.push("No per-action reward or passive income value found; time-to-afford cannot be computed.");

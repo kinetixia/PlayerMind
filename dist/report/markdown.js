@@ -1,5 +1,6 @@
 // Compact text renderings meant for Claude's context and the terminal.
 // Short by design: ids and file:line pointers instead of pasted source.
+import { verdictOf, basisOf } from "./verdict.js";
 export const LEVEL_LEGEND = "Levels: A = static inspection of files | B = deterministic checks/models (no game running) | C = live Studio playtest. Status: observed > confirmed > inferred > hypothetical.";
 export const HONESTY = "Profiles are test configurations, not real players. Nothing here predicts how real people will behave.";
 export function where(s) {
@@ -70,7 +71,7 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
     lines.push("");
     for (const f of findings) {
         lines.push(`## [${f.severity.toUpperCase()}] ${f.title}`);
-        lines.push(`- Level ${f.level} | ${f.provenance.status} | confidence ${f.provenance.confidence} | rule \`${f.rule}\``);
+        lines.push(`- Verdict: **${verdictOf(f)}**, ${basisOf(f)} | Level ${f.level} | ${f.provenance.status} | confidence ${f.provenance.confidence} | rule \`${f.rule}\``);
         lines.push(`- Profiles: ${f.profiles.join(", ")} | Scenario: ${f.scenario}`);
         lines.push(`- Where: ${f.provenance.sources.map(where).join(", ") || "n/a"}`);
         lines.push(`- Evidence: ${f.evidence}`);

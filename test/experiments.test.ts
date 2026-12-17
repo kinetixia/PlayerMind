@@ -55,6 +55,24 @@ test("economy model rejects values that would make the numbers lie", () => {
   assert.equal(ok.unreachableAfter, null);
 });
 
+test("economy model applies item multipliers and income after purchase", () => {
+  const src = { file: "c", lineStart: 1, lineEnd: 1 };
+  const p = { ...profile("first-time"), params: { actionsPerMinute: 60, patienceSeconds: 60, sessionMinutes: 10 } };
+  const items = [
+    { path: "A", name: "A", cost: 10, source: src, effect: { kind: "multiplier" as const, value: 2, key: "Multiplier" } },
+    { path: "B", name: "B", cost: 30, source: src, effect: { kind: "multiplier" as const, value: 1.5, key: "Multiplier" } },
+    { path: "C", name: "C", cost: 70, source: src, effect: { kind: "income" as const, value: 3, key: "Income" } },
+    { path: "D", name: "D", cost: 100, source: src },
+  ];
+  const r = simulateEconomy({ startingAmount: 0, rewardPerAction: 1, items, confidence: "high", notes: [] }, p);
+  // 1/s until A, then 2/s (x2; B's x1.5 doesn't lower it), then 2/s + 3/s after C
+  assert.deepEqual(r.schedule.map((x) => x.atSecond), [10, 25, 60, 80]);
+  assert.equal(r.effectsApplied, 2);
+  const plain = simulateEconomy({ startingAmount: 0, rewardPerAction: 1, items: items.map(({ effect, ...i }) => i), confidence: "high", notes: [] }, p);
+  assert.deepEqual(plain.schedule.map((x) => x.atSecond), [10, 40, 110, 210]);
+  assert.equal(plain.effectsApplied, 0);
+});
+
 test("level B experiment: deterministic, labelled, persisted and reused", async () => {
   const { root, e } = await ready("simulator");
   const r1 = await e.experiment({ journeyId: "J-first-upgrade", profileId: "first-time" });

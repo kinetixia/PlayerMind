@@ -38,7 +38,7 @@ const MAX_IGNORE_FILE_BYTES = 1_000_000;
 const MAX_SOURCE_FILES = 25_000;
 const MAX_DEPTH = 64;
 /** total bytes read per scan; past this the scan stops and says so */
-const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 /** Read a small text file (ignore files). Missing, oversized or odd files read as "". */
 async function readSmall(file) {
     try {
@@ -78,6 +78,8 @@ export async function scanProject(root, opts) {
     userExcludes.add(await readSmall(path.join(absRoot, ".playermindignore")));
     let limitHit = false;
     let bytesHit = false;
+    let totalBytes = 0;
+    const maxTotal = opts.maxTotalBytes ?? MAX_TOTAL_BYTES;
     const gitignores = new IgnoreMatcher();
     async function walk(dirAbs, depth) {
         const relDir = relPosix(absRoot, dirAbs);
@@ -159,6 +161,15 @@ export async function scanProject(root, opts) {
                 excluded.push({ path: rel, reason: `larger than maxFileBytes (${st.size})` });
                 continue;
             }
+            // the cap counts every source file, read now or reused from the cache, so a warm run
+            // stops at the same file as the cold run did
+            totalBytes += st.size;
+            if (totalBytes > maxTotal) {
+                if (!bytesHit)
+                    excluded.push({ path: rel, reason: `more than ${Math.round(maxTotal / 1024 / 1024)} MB of source; the rest was not scanned (narrow it with .playermindignore)` });
+                bytesHit = true;
+                continue;
+            }
             const prev = opts.previous?.get(rel);
             const needsText = kind !== "doc";
             if (prev && kind !== "rojo-project" && prev.size === st.size && prev.mtimeMs === st.mtimeMs && prev.kind === kind) {
@@ -182,12 +193,6 @@ export async function scanProject(root, opts) {
                 mtimeMs: st.mtimeMs,
                 reused: false,
             };
-            if (bytesRead > MAX_TOTAL_BYTES) {
-                if (!bytesHit)
-                    excluded.push({ path: rel, reason: `more than ${MAX_TOTAL_BYTES / 1024 / 1024} MB of source read; the rest was not scanned (narrow it with .playermindignore)` });
-                bytesHit = true;
-                continue;
-            }
             if (needsText)
                 rec.text = buf.toString("utf8");
             files.push(rec);

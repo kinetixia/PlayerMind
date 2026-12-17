@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import { tokenize } from "../src/luau/lexer.js";
 import { analyzeLuauFile } from "../src/analyze/fileAnalysis.js";
+import { scanProject } from "../src/scan/scanner.js";
 import { stripControl } from "../src/util/redact.js";
 import { REPO, write } from "./helpers.js";
 
@@ -89,6 +90,8 @@ test("remote handlers: aliases, Once/ConnectParallel, table-field handlers and t
     "Remote.OnServerEvent:ConnectParallel(function(player, amount)\n  player.leaderstats.Coins.Value += amount\nend)",
     "local Shop = {}\nfunction Shop.onBuy(player, amount)\n  player.leaderstats.Coins.Value += amount\nend\nRemote.OnServerEvent:Connect(Shop.onBuy)",
     "local Shop = {}\nShop.onBuy = function(player, amount)\n  player.leaderstats.Coins.Value += amount\nend\nRemote.OnServerEvent:Connect(Shop.onBuy)",
+    "local Shop = {}\nfunction Shop:onBuy(player, amount)\n  player.leaderstats.Coins.Value += amount\nend\nRemote.OnServerEvent:Connect(function(...) Shop:onBuy(...) end)",
+    "local function give(player, amount)\n  player.leaderstats.Coins.Value += amount\nend\nRemote.OnServerEvent:Connect(function(player, ...) return give(player, ...) end)",
   ]) {
     const h = handler(body);
     assert.ok(h.unvalidatedWrites.length > 0, `missed: ${body}`);
@@ -111,4 +114,15 @@ test("remote handlers: aliases, Once/ConnectParallel, table-field handlers and t
   // math.clamp passes NaN through in Luau, so it bounds the value but doesn't make it NaN-safe
   const clamped = handler("Remote.OnServerEvent:Connect(function(player, amount)\n  if typeof(amount) ~= \"number\" then return end\n  amount = math.clamp(amount, 1, 10)\n  player.leaderstats.Coins.Value -= amount\n  if amount > 5 then end\nend)");
   assert.deepEqual(clamped.unboundedNumbers ?? [], [], "clamp still counts as both bounds");
+});
+
+test("the total-size cap stops at the same file on a cold and a warm scan", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "pm-cap-"));
+  for (let i = 0; i < 20; i++) await write(root, `src/server/F${String(i).padStart(2, "0")}.server.luau`, `print(${i})\n` + "-- padding\n".repeat(20));
+  const cold = await scanProject(root, { exclude: [], maxFileBytes: 1_000_000, maxTotalBytes: 2_000 });
+  assert.ok(cold.excluded.some((x) => /more than/.test(x.reason)), "cap hit");
+  const previous = new Map(cold.files.map((f) => [f.path, f]));
+  const warm = await scanProject(root, { exclude: [], maxFileBytes: 1_000_000, maxTotalBytes: 2_000, previous });
+  assert.deepEqual(warm.files.map((f) => f.path).sort(), cold.files.map((f) => f.path).sort());
+  assert.ok(warm.files.every((f) => f.reused), "nothing new is read on the warm run");
 });

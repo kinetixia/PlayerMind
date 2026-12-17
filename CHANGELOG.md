@@ -7,14 +7,27 @@ Hardening and clearer limits after a full audit. Nothing here sends data anywher
 - Terminal safety: file names and strings from the game can no longer inject ANSI/OSC escape sequences into CLI output, MCP tool text or Markdown reports.
 - Lexer: `\z` line continuations, `\u{…}`/`\x`/decimal escapes and nested backtick interpolation are read correctly, an unterminated string no longer shifts the line numbers of everything after it, and hostile nesting (200,000 levels) is read in milliseconds instead of overflowing the stack.
 - Stale live runs are no longer shown as current verdicts on the friction map; they're marked stale with a rerun hint.
-- A 256 MB cap on total source read. When any scan limit is hit, the analysis says it's partial and why.
+- A 512 MB cap on total source size. Every file counts toward it, read or reused from cache, so a warm run stops at exactly the same file as a cold one. When any scan limit is hit, the analysis says it's partial and why.
 - Every finding has a `Limits` line saying what its rule can't see. Inconclusive runs say what would settle them.
 - Economy model: negative, NaN or infinite rewards and costs are dropped and listed instead of producing nonsense times; items out of reach in one session are reported.
 - Remote handlers: client values are followed through local aliases (`local n = amount`, `amount :: number`, `tonumber(amount)`), handlers connected with `:Once` and `:ConnectParallel` are read, and `Connect(Shop.onBuy)` follows a function defined in the same file. Before, all of these were silently skipped.
 - Typed parameters like `items: {string}` or `cb: (number) -> ()` no longer create fake parameters.
 - `math.clamp` no longer counts as NaN protection: in Luau `math.clamp(0/0, 1, 10)` returns NaN.
 - When the client picks a slot inside the player's own data (`plr.Data[slot].Value = v`), the finding says so and is medium instead of high: other players are out of reach.
-- 6 new tests, including a 400-round lexer fuzz test (70 total).
+- 6 new tests, including a 400-round lexer fuzz test.
+
+Precision and new checks:
+
+- DataStore: a call isn't reported when every place that calls its function does so inside `pcall` (followed across modules, up to 8 levels). Unprotected calls in one function become one finding that lists the methods and lines. On the 61 benchmark games this rule went from 63 findings to 20: most calls were merged into one finding per function, and the rest are wrapped in `pcall` by every caller (checked by hand).
+- Handlers that forward everything (`function(...) Shop:onBuy(...) end`, `function(player, ...) return give(player, ...) end`) and method handlers (`function Shop:onBuy`) are followed to the real function.
+- New rule `integrity/check-then-spend-race`: a handler checks a balance, yields (`task.wait`, `*Async`, `InvokeClient`) and only then subtracts, so two quick requests can both pass the check. Quiet when the handler uses a lock or debounce flag.
+- New rule `integrity/nan-passes-guard`: a client number is checked from both sides, but only in the form `if x < MIN or x > MAX then return end`, which NaN passes. Quiet for the accept form `if x >= MIN and x <= MAX then`.
+- Every finding has a verdict a person can read: confirmed, suspected or worth a look, plus what it's based on (read directly, pattern match, guess from names, calculated, live playtest). Findings are sorted by impact, with informational ones last.
+- `/playermind:start`: one command sets up the project, builds the friction map and shows the top 3 problems with evidence and a fix.
+- Economy model: multipliers and income items bought along the way are applied to the timeline (highest multiplier owned, not stacked). Keys like `CostPerSecond` are no longer read as prices.
+- Faster and smaller on big projects: the cache isn't rewritten when nothing changed, and call sites are stored compactly (cache about a third smaller). At 25,000 files a warm run takes 8.7 s.
+- `scripts/ab-bench.mjs`: a harness to measure Claude Code with and without the plugin on the same tasks (tokens, time, answer quality). It needs your own `ANTHROPIC_API_KEY`; no results are published yet.
+- A catalogue test with a firing and a quiet project for 14 rules, plus robustness and economy tests (87 total).
 
 ## 0.4.0 (17 December 2026)
 

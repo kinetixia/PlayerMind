@@ -1,0 +1,32 @@
+[
+  {
+    "project": "test/fixtures/broken",
+    "question": "Review this Roblox game for bugs that would break it or lose player data. List each problem with file and line, and how to fix it.",
+    "truth": [
+      { "id": "missing-utils", "file": "src/server/Main.server.luau", "line": 7, "keywords": ["Utils"] },
+      { "id": "missing-economy", "file": "src/server/Main.server.luau", "line": 8, "keywords": ["Economy"] },
+      { "id": "getasync-no-pcall", "file": "src/server/Main.server.luau", "line": 19, "keywords": ["pcall"] },
+      { "id": "never-saved", "file": "src/server/Main.server.luau", "line": 19, "keywords": ["never saved", "not saved", "SetAsync"] },
+      { "id": "no-processreceipt", "file": "src/server/Main.server.luau", "line": 23, "keywords": ["ProcessReceipt"] },
+      { "id": "unhandled-remote", "file": "src/client/ShopClient.client.luau", "line": 5, "keywords": ["OnServerEvent", "never handled", "not handled"] }
+    ]
+  },
+  {
+    "project": "test/fixtures/rounds",
+    "question": "Which remotes in this game can a cheater abuse? Give file and line for each and the fix.",
+    "truth": [
+      { "id": "unvalidated-28", "file": "src/server/RoundService.server.luau", "line": 28, "keywords": ["validat", "trust"] },
+      { "id": "unvalidated-32", "file": "src/server/RoundService.server.luau", "line": 32, "keywords": ["validat", "trust"] },
+      { "id": "no-cooldown", "file": "src/server/RoundService.server.luau", "line": 28, "keywords": ["cooldown", "rate limit", "spam"] }
+    ]
+  },
+  {
+    "project": "test/fixtures/tycoon",
+    "question": "Can players lose their progress in this tycoon, and is there a point where progression stalls? Give file and line for each.",
+    "truth": [
+      { "id": "getasync-no-pcall", "file": "src/server/TycoonService.server.luau", "line": 18, "keywords": ["pcall"] },
+      { "id": "no-bindtoclose", "file": "src/server/TycoonService.server.luau", "line": 23, "keywords": ["BindToClose", "shutdown"] },
+      { "id": "progression-wall", "file": "src/shared/TycoonConfig.luau", "line": 8, "keywords": ["wall", "gap", "jump"] }
+    ]
+  }
+]

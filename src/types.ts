@@ -133,6 +133,8 @@ export interface EconomyItem {
   name: string;
   cost: number;
   currency?: string;
+  /** what buying it does, when the config says so next to the price: a click multiplier or extra income per second */
+  effect?: { kind: "multiplier" | "income"; value: number; key: string };
   source: SourceRef;
 }
 

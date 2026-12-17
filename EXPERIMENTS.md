@@ -28,6 +28,16 @@ These passes have low confidence. They mean "the code shows the whole contract",
 | inferred | A heuristic reading of code, for example "identifiers mention pets, so there's probably a pet system" |
 | hypothetical | A guess about player experience, for example "new players may not find the shop" |
 
+Reports translate the status into a verdict for people, with what it's based on:
+
+| Verdict | Status | Reads as |
+|---|---|---|
+| Confirmed | observed, confirmed | seen in a playtest, read directly from code, or calculated from the game's numbers |
+| Suspected | inferred | a pattern match or a guess from names; worth checking before acting |
+| Worth a look | hypothetical | a possible experience problem, not a bug |
+
+Findings are listed by impact: severity first, then verdict, then category (exploits before data loss before broken references). "Worth a look" findings always come last.
+
 ## Profiles
 
 Built-in profiles: `first-time`, `casual`, `progression`, `collector`, `social`, `competitive`, `accessibility`, `adversarial`. Each has goals, an experience level, priorities, allowed actions, stopping conditions, signals to watch, assumptions and limitations, plus three numbers used by the economy model:
@@ -71,12 +81,14 @@ Inputs come from constant data modules (`return { ... }` or `local Config = {} .
 - **reward per action**: keys like `ClickReward`, `CoinsPerClick`, `Reward`, or a code pattern like `coins.Value += 5`
 - **passive income**: keys like `CashPerSecond`, `IncomePerSecond`
 - **starting balance**: keys like `StartingCoins`, or the leaderstat's initial `.Value = N`
+- **item effects**: an item with a price and a sibling `Multiplier`/`Boost` (above 1) or `CashPerSecond`-style key. Keys like `CostPerSecond` are not read as prices.
 
 Formulas:
 
 ```
 income/s                = rewardPerAction x actionsPerMinute / 60 + passiveIncomePerSecond
 secondsToAfford(item)   = max(0, cost - balance) / income/s     (items bought in price order)
+after each purchase      income/s = active x highest multiplier owned + passive + income from owned items
 first-upgrade passes    when secondsToAfford(cheapest) <= patienceSeconds x 3
 first-reward passes     when 60 / actionsPerMinute (or 1 s of passive income) <= patienceSeconds
 progression wall        when one gap is >= 4x the previous gap and longer than 60 s
@@ -84,7 +96,7 @@ progression wall        when one gap is >= 4x the previous gap and longer than 6
 
 Values that would make the numbers meaningless are dropped and listed in the run's limitations: a reward or passive income that isn't a positive finite number, a negative or non-finite starting balance (treated as 0), and items whose cost is negative or not finite. Items that can't be bought within one session are reported (`unreachableAfter`).
 
-Limits: income is assumed constant (an upgrade that doubles income isn't modelled unless your test commands cover it), randomness such as egg odds isn't modelled, and the thresholds are heuristics, not research results.
+Limits: multipliers don't stack (only the highest owned counts), rebirths and upgrades written as code rather than data aren't modelled unless your test commands cover them, randomness such as egg odds isn't modelled, and the thresholds are heuristics, not research results.
 
 ## Comparisons
 

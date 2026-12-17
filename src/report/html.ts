@@ -7,6 +7,7 @@
 // (Transparency 0.6), the way Studio shows things that aren't really there.
 
 import type { Comparison, ExperimentRun, Finding, Journey, Profile, ProjectIndex, Severity } from "../types.js";
+import { verdictOf, basisOf } from "./verdict.js";
 import { createHash } from "node:crypto";
 import { simulateEconomy, THRESHOLDS } from "../economy/simulate.js";
 
@@ -54,6 +55,7 @@ export function esc(s: unknown): string {
 const SEV_LABEL: Record<Severity, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" };
 const LEVEL_STUDS: Record<string, number> = { "A-static": 1, "B-deterministic": 2, "C-live": 3 };
 const LEVEL_NAME: Record<string, string> = { "A-static": "Read the code", "B-deterministic": "Checked by numbers or tests", "C-live": "Seen in a Studio playtest" };
+const VERDICT_NAME: Record<string, string> = { confirmed: "Confirmed", suspected: "Suspected", informational: "Worth a look" };
 const STATUS_NAME: Record<string, string> = { observed: "Observed", confirmed: "Confirmed", inferred: "Inferred", hypothetical: "Hypothesis" };
 
 function studs(n: number): string {
@@ -72,7 +74,7 @@ function findingHtml(f: Finding): string {
   <div class="part-face">
     <header>
       <h3>${esc(f.title)}</h3>
-      <p class="meta"><span class="sev">${SEV_LABEL[f.severity]}</span>${studs(LEVEL_STUDS[f.level] ?? 1)}<span>${LEVEL_NAME[f.level]}</span><span class="status">${STATUS_NAME[f.provenance.status]}, ${esc(f.provenance.confidence)} confidence</span></p>
+      <p class="meta"><span class="sev">${SEV_LABEL[f.severity]}</span>${studs(LEVEL_STUDS[f.level] ?? 1)}<span>${LEVEL_NAME[f.level]}</span><span class="status" title="${esc(STATUS_NAME[f.provenance.status] ?? "")}, ${esc(f.provenance.confidence)} confidence">${esc(VERDICT_NAME[verdictOf(f)])}: ${esc(basisOf(f))}</span></p>
     </header>
     <p class="evidence">${esc(f.evidence)}</p>
     <dl>

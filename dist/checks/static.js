@@ -6,6 +6,8 @@ const RULE_LIMITS = {
     "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and one hop into module functions. Arguments forwarded with ... and method handlers (Shop:onBuy) aren't followed, and validation done in a wrapper, middleware or framework isn't seen.",
     "integrity/client-number-out-of-range": "Bounds count when they come from comparisons, math.clamp/min/max/abs or a validator function in a condition before the use. NaN is only treated as handled by an explicit x ~= x test (math.clamp passes NaN through in Luau). Guard objects and schema libraries aren't followed.",
     "integrity/client-chosen-target": "Only checks that come before the write or destroy in the same handler count. Ownership checks in other functions aren't followed.",
+    "integrity/nan-passes-guard": "Only reported when a client number is bounded on both sides by guard clauses that return early, has no x ~= x test, and then changes server state. What NaN does to an IntValue or a DataStore save depends on the value type and hasn't been confirmed in Studio.",
+    "integrity/check-then-spend-race": "Looks for a balance read in a condition, a yield (task.wait, wait, any ...Async call, InvokeClient) and a spend of the same value in one handler. Yields inside functions the handler calls, and locks kept in another module, aren't seen.",
     "integrity/reward-remote-no-cooldown": "Looks for time checks and names like cooldown or debounce inside the handler. Rate limits in a shared networking layer aren't seen.",
     "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
     "data/unprotected-datastore-call": "pcall is followed in the same file and through functions handed to pcall anywhere. Callers several steps away aren't, which is why calls inside named functions are only inferred.",
@@ -118,6 +120,39 @@ export function runStaticChecks(pa) {
                     retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} with ${u.param} = -1000, 1e308 and 0/0 (NaN), and confirm server state does not change.`,
                 }));
             }
+            for (const u of h.nanOpenNumbers ?? []) {
+                out.push(finding({
+                    rule: "integrity/nan-passes-guard",
+                    title: `NaN gets past the range check on "${u.param}" in ${h.remote}`,
+                    category: "integrity",
+                    severity: "low",
+                    profiles: ["adversarial"],
+                    scenario: "adversarial",
+                    evidence: `In the ${h.remote} handler, "${u.param}" is range-checked with guard clauses that return early, then used on server state on line ${u.line}. NaN (0/0) fails every comparison, so "if ${u.param} < MIN or ${u.param} > MAX then return end" lets it through, and there is no "${u.param} ~= ${u.param}" test. A NaN stored in a NumberValue or a saved table can spread to every later calculation.`,
+                    sources: [ref(path, h.line, h.endLine)],
+                    confidence: "medium",
+                    status: "inferred",
+                    fix: `Add the NaN test to the guard: if ${u.param} ~= ${u.param} or ${u.param} < MIN or ${u.param} > MAX then return end.`,
+                    retest: `With Studio: fire ${h.remote} with ${u.param} = 0/0 and confirm server state doesn't change.`,
+                }));
+            }
+            if (h.raceWindow) {
+                const r = h.raceWindow;
+                out.push(finding({
+                    rule: "integrity/check-then-spend-race",
+                    title: `${h.remote} checks ${r.target}, waits, then spends it`,
+                    category: "integrity",
+                    severity: "medium",
+                    profiles: ["adversarial"],
+                    scenario: "adversarial",
+                    evidence: `In the ${h.remote} handler, ${r.target}.Value is checked on line ${r.checkLine}, the handler yields at ${r.yieldCall}() on line ${r.yieldLine}, and ${r.target} is spent on line ${r.writeLine}. If the client fires ${h.remote} twice quickly, both calls can pass the check before either one spends, so the player gets two purchases for one check and the balance can go negative.`,
+                    sources: [ref(path, r.checkLine, r.writeLine)],
+                    confidence: "medium",
+                    status: "inferred",
+                    fix: `Spend before the yield (subtract first, refund if the later step fails), or keep a per-player lock: if busy[player] then return end; busy[player] = true ... busy[player] = nil.`,
+                    retest: `With Studio: fire ${h.remote} twice in the same frame with just enough ${r.target} for one purchase, and confirm only one succeeds and ${r.target} never goes below 0.`,
+                }));
+            }
             for (const t of h.clientTargets ?? []) {
                 out.push(finding({
                     rule: "integrity/client-chosen-target",
@@ -193,29 +228,48 @@ export function runStaticChecks(pa) {
                 changed = true;
             }
     }
+    const callerSafe = protectedByCallers(analyses, pcalled, new Set(dsCalls.filter((c) => c.fn && !c.protected && !pcalled.has(c.fn)).map((c) => c.fn)));
+    // one finding per file and enclosing function, listing every unprotected call in it
+    const groups = new Map();
     for (const c of dsCalls) {
         // vendored libraries handle their own errors; self:GetAsync() calls the module's own method
         if (libraryFiles.has(c.path) || c.selfCall)
             continue;
-        if (!c.protected && !(c.fn && pcalled.has(c.fn))) {
-            // Inside a named function, a caller in another file may still wrap it in pcall,
-            // which a per-file read can't always see: say so instead of claiming certainty.
-            const inNamedFn = !!c.fn;
-            out.push(finding({
-                rule: "data/unprotected-datastore-call",
-                title: inNamedFn ? `${c.method} in ${c.fn}() is not wrapped in pcall here` : `${c.method} is not wrapped in pcall`,
-                category: "data-loss-risk",
-                severity: c.method === "GetAsync" ? "high" : "medium",
-                profiles: ["first-time", "progression", "collector"],
-                scenario: "session-flow",
-                evidence: `${c.method} on line ${c.line} is called outside pcall. ${c.memory ? "MemoryStore" : "DataStore"} requests can fail (throttling, outages), and an unhandled error stops this code path.${inNamedFn ? ` No pcall(${c.fn}) was found either, but a caller could still protect it in a way PlayerMind can't follow.` : ""}`,
-                sources: [ref(c.path, c.line)],
-                confidence: inNamedFn ? "medium" : "high",
-                status: inNamedFn ? "inferred" : "confirmed",
-                fix: `Wrap ${c.method} in pcall, retry with backoff, and if loading fails do not let the player overwrite their saved data with defaults.`,
-                retest: "Run /playermind:verify; the rule clears when the call is protected.",
-            }));
-        }
+        // every call of the enclosing function (in its own file, or through a require of its module) is protected
+        if (c.fn && callerSafe(c.path, c.fn))
+            continue;
+        if (c.protected || (c.fn && pcalled.has(c.fn)))
+            continue;
+        const key = `${c.path}|${c.fn ?? ""}`;
+        const g = groups.get(key);
+        if (g)
+            g.push(c);
+        else
+            groups.set(key, [c]);
+    }
+    for (const calls of groups.values()) {
+        const c = calls[0];
+        // Inside a named function, a caller in another file may still wrap it in pcall,
+        // which a per-file read can't always see: say so instead of claiming certainty.
+        const inNamedFn = !!c.fn;
+        const methods = [...new Set(calls.map((x) => x.method))];
+        const lines = calls.map((x) => x.line);
+        const where = lines.length === 1 ? `on line ${lines[0]}` : `on lines ${lines.join(", ")}`;
+        const store = calls.every((x) => x.memory) ? "MemoryStore" : "DataStore";
+        out.push(finding({
+            rule: "data/unprotected-datastore-call",
+            title: `${methods.join(", ")}${inNamedFn ? ` in ${c.fn}()` : ""} ${calls.length > 1 ? `(${calls.length} calls) are` : "is"} not wrapped in pcall${inNamedFn ? " here" : ""}`,
+            category: "data-loss-risk",
+            severity: methods.includes("GetAsync") ? "high" : "medium",
+            profiles: ["first-time", "progression", "collector"],
+            scenario: "session-flow",
+            evidence: `${methods.join(", ")} ${where} ${calls.length > 1 ? "are" : "is"} called outside pcall. ${store} requests can fail (throttling, outages), and an unhandled error stops this code path.${inNamedFn ? ` No caller was found that wraps ${c.fn}() in pcall, but one could still protect it in a way PlayerMind can't follow.` : ""}`,
+            sources: [{ ...ref(c.path, Math.min(...lines)), lineEnd: Math.max(...lines) }],
+            confidence: inNamedFn ? "medium" : "high",
+            status: inNamedFn ? "inferred" : "confirmed",
+            fix: `Wrap each call in pcall, retry with backoff, and if loading fails do not let the player overwrite their saved data with defaults.`,
+            retest: "Run /playermind:verify; the rule clears when the calls are protected.",
+        }));
     }
     // MemoryStore data is temporary by design, so the "progress lost" rules only look at DataStores
     const saves = dsCalls.filter((c) => !c.memory && (c.method === "SetAsync" || c.method === "UpdateAsync"));
@@ -455,5 +509,92 @@ export function codeContracts(pa) {
             bindToClose: pa.analyses.some((a) => a.facts.bindToClose),
             leaveHandler: pa.analyses.some((a) => !a.library && a.facts.playerRemoving),
         },
+    };
+}
+/** Module name a require alias usually carries: Services/PlayerDataService.luau and PlayerDataService/init.luau -> PlayerDataService */
+export function moduleNameOf(file) {
+    const parts = file.split("/");
+    let base = parts.at(-1) ?? "";
+    base = base.replace(/\.(luau|lua)$/, "").replace(/\.(server|client)$/, "");
+    if (base === "init" && parts.length > 1)
+        base = parts.at(-2);
+    return base;
+}
+/**
+ * A function counts as protected by its callers when it has at least one caller and every caller
+ * is protected (pcall around it, or inside a function that is itself protected this way).
+ * Callers are looked for in the function's own file (except calls through another module's
+ * require alias) and in any file that calls it through an alias named after its module.
+ */
+export function protectedByCallers(analyses, pcalled, asked = new Set()) {
+    // One pass groups call sites by callee as packed numbers (file index, site index); site objects
+    // are only built for the callees reached breadth-first from the functions asked about.
+    const packed = new Map();
+    const lines = analyses.map((a) => (a.facts.callSites ? a.facts.callSites.split("\n") : []));
+    lines.forEach((ls, ai) => ls.forEach((line, si) => {
+        const callee = line.slice(0, line.indexOf("\t"));
+        const list = packed.get(callee);
+        if (list)
+            list.push(ai * 4096 + si);
+        else
+            packed.set(callee, [ai * 4096 + si]);
+    }));
+    const byCallee = new Map();
+    const indexed = new Set();
+    const index = (names) => {
+        let wanted = [...names].filter((n) => !indexed.has(n));
+        for (let round = 0; wanted.length && round < 8; round++) {
+            const next = [];
+            for (const callee of wanted) {
+                indexed.add(callee);
+                for (const ref of packed.get(callee) ?? []) {
+                    const a = analyses[Math.floor(ref / 4096)];
+                    const [, qual = "", fn = "", prot, ext] = lines[Math.floor(ref / 4096)][ref % 4096].split("\t");
+                    const site = { file: a.path, qual, fn, prot: prot === "1", ext: ext === "1" };
+                    // by callee and file (calls in the function's own file) and by callee and qualifier (calls through a require alias)
+                    for (const k of [`${callee}\u0000f${a.path}`, `${callee}\u0000q${qual}`]) {
+                        let list = byCallee.get(k);
+                        if (!list)
+                            byCallee.set(k, (list = []));
+                        list.push(site);
+                    }
+                    if (fn && !indexed.has(fn))
+                        next.push(fn);
+                }
+            }
+            wanted = [...new Set(next)].filter((n) => !indexed.has(n));
+        }
+    };
+    index(asked);
+    const memo = new Map();
+    const sitesOf = (file, fn) => {
+        const mod = moduleNameOf(file);
+        const own = (byCallee.get(`${fn}\u0000f${file}`) ?? []).filter((s) => !(s.ext && s.qual !== mod));
+        const viaAlias = (byCallee.get(`${fn}\u0000q${mod}`) ?? []).filter((s) => s.file !== file);
+        return [...own, ...viaAlias];
+    };
+    // fixpoint: start from "not safe" and only ever add, so recursion and cycles end
+    const pending = new Set();
+    const safe = (file, fn, depth = 0) => {
+        if (pcalled.has(fn))
+            return true;
+        const key = `${file}|${fn}`;
+        const known = memo.get(key);
+        if (known !== undefined)
+            return known;
+        if (pending.has(key) || depth > 8)
+            return false;
+        pending.add(key);
+        const sites = sitesOf(file, fn);
+        const ok = sites.length > 0 && sites.every((s) => s.prot || (s.fn !== "" && s.fn !== fn && safe(s.file, s.fn, depth + 1)));
+        pending.delete(key);
+        memo.set(key, ok);
+        return ok;
+    };
+    return (file, fn) => {
+        if (pcalled.has(fn))
+            return true;
+        index(new Set([fn]));
+        return safe(file, fn);
     };
 }

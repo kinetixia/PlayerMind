@@ -17,6 +17,7 @@ export const FORMULAS = [
   `first-upgrade passes when secondsToAfford(cheapest) <= patienceSeconds x ${THRESHOLDS.firstUpgradePatienceFactor}`,
   `progression wall when one gap is >= ${THRESHOLDS.wallGapRatio}x the previous gap (and > 60 s)`,
   "first-reward passes when the time to the first reward (60 / actionsPerMinute, or 1 s of passive income) <= patienceSeconds",
+  "after buying an item with a Multiplier next to its price, rewardPerAction is multiplied by the highest multiplier owned (multipliers are assumed not to stack); an item with an income key next to its price adds that much income/s",
 ];
 
 export type Overrides = Record<string, number>;
@@ -56,6 +57,8 @@ export interface EconomyResult {
   ignored: string[];
   /** first item that cannot be bought within one session, if any */
   unreachableAfter: string | null;
+  /** purchases in the schedule whose multiplier or income changed the income after them */
+  effectsApplied: number;
 }
 
 const pos = (n: number | null | undefined): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
@@ -97,6 +100,7 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
     schedule: [],
     ignored,
     unreachableAfter: null,
+    effectsApplied: 0,
   };
   if (!(income > 0) || !Number.isFinite(income) || model.items.length === 0) return res;
   const first = model.items[0]!;
@@ -111,10 +115,23 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
   let affordable = 0;
   let prevGap: number | null = null;
   let maxRatio = 0;
+  let multiplier = 1;
+  let extraIncome = 0;
   for (const item of model.items) {
-    const gap = Math.max(0, item.cost - balance) / income;
+    const now = active * multiplier + passive + extraIncome;
+    const gap = Math.max(0, item.cost - balance) / now;
     t += gap;
     balance = Math.max(balance, item.cost) - item.cost;
+    const fx = item.effect;
+    if (fx && Number.isFinite(fx.value) && fx.value > 0) {
+      if (fx.kind === "multiplier" && active > 0 && fx.value > multiplier) {
+        multiplier = fx.value;
+        res.effectsApplied++;
+      } else if (fx.kind === "income") {
+        extraIncome += fx.value;
+        res.effectsApplied++;
+      }
+    }
     res.schedule.push({ name: item.name, cost: item.cost, atSecond: round(t) });
     if (t <= sessionSeconds) affordable++;
     else if (res.unreachableAfter === null) res.unreachableAfter = item.name;

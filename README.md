@@ -10,6 +10,7 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 
 | You ask | PlayerMind does | How sure it is |
 |---|---|---|
+| `/playermind:start` | First run: sets up, analyses, and shows the three findings that matter most with evidence and a proposed fix | Each finding says whether it's confirmed, suspected or just worth a look, and what that rests on |
 | `/playermind:analyze` | Indexes Luau + Rojo files, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
 | `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
 | `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP |
@@ -26,6 +27,8 @@ From [BENCHMARKS.md](BENCHMARKS.md), version 0.4.0:
 - **830 of 830** planted bugs found, with **0** false alarms on 774 correct versions of the same code.
 - **27%** of player journeys get a pass or fail without playing: 74% of economy journeys, 2% of the ones that need a live test.
 - A median of **0.25 s** to analyse a game and **0.07 s** to re-check it. The summary Claude reads is a median of **95×** smaller than the code.
+
+Since 0.4.0 (unreleased): **38% fewer findings** on the same 61 games (108 to 67) with no security finding lost, mostly from DataStore calls that every caller already wraps in `pcall`. Planted bugs are still caught 830 of 830 times with 0 of 774 false alarms.
 
 ## What it does not do
 
@@ -47,7 +50,13 @@ Details, local installs and the optional Roblox Studio connection are covered in
 
 ## Quick start
 
-In a Roblox project folder (a Rojo project works best):
+In a Roblox project folder (a Rojo project works best), start with:
+
+```
+/playermind:start
+```
+
+It sets PlayerMind up and shows the three findings that matter most. From there, the full toolset:
 
 ```
 /playermind:init

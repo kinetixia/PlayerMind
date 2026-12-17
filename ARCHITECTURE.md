@@ -2,7 +2,7 @@
 
 ```
 Claude Code
- ├─ skills/                     9 slash commands + 1 background skill (lab-rules, with references/)
+ ├─ skills/                     10 slash commands + 1 background skill (lab-rules, with references/)
  └─ MCP: playermind (stdio)     dist/mcp/server.js, 15 tools, no network listener
         │
         ▼
@@ -23,7 +23,8 @@ Claude Code
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes
    ├─ compare/              snapshots from working tree, git objects or worktrees; verdicts
-   └─ report/               compact Markdown for Claude; offline HTML for people
+   └─ report/               compact Markdown for Claude; offline HTML for people;
+                            verdict.ts turns status into confirmed / suspected / worth a look and sorts by impact
 ```
 
 ## Storage
@@ -50,6 +51,6 @@ JSON files are written atomically (temp file + rename) with mode 0600. SQLite wa
 - **No runtime dependencies.** The MCP server is a small JSON-RPC implementation over stdio (initialize, tools/list, tools/call, ping). Fewer dependencies means less supply-chain risk for a tool that reads source code.
 - **No Studio bridge.** Live runs go through Roblox's official Studio MCP, driven by Claude. PlayerMind contributes the protocol, the probes and the evidence store.
 - **Deterministic first.** Mechanics come from tokens and parsed constants. Keyword hints are allowed but always labelled `inferred`.
-- **Incremental.** The scanner reuses files whose size and mtime are unchanged. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis.
+- **Incremental.** The scanner reuses files whose size and mtime are unchanged. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis. The cache file is only rewritten when something changed. Call sites (used to see whether a caller wraps a DataStore call in `pcall`) are stored as one compact string per file.
 - **Small context.** Tools return compact text with ids and `file:line` pointers. `playermind_query` and `playermind_memory` let Claude fetch only what it needs.
 - **Cross-platform.** Paths are normalised to forward slashes internally. Path checks reject drive letters, UNC paths and `..` on every platform, and processes are spawned without a shell.

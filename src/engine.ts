@@ -1,6 +1,7 @@
 // The PlayerMind engine: one façade used by the CLI and the MCP server.
 
 import * as os from "node:os";
+import { byImpact } from "./report/verdict.js";
 import { promises as fs } from "node:fs";
 import { Workspace, assertSafeId, PlayerMindConfig } from "./workspace.js";
 import { scanProject, ScannedFile } from "./scan/scanner.js";
@@ -92,7 +93,10 @@ export class Engine {
       scan: scan.files.map(({ text: _t, reused: _r, ...rest }) => ({ ...rest, reused: false }) as ScannedFile & { text?: undefined }),
       analyses: Object.fromEntries([...cache].filter(([k]) => live.has(k))),
     };
-    await writeJsonAtomic(cachePath, nextCache);
+    // nothing re-read and nothing dropped: the cache on disk is already this one, so skip rewriting it
+    // (Rojo project files are always re-read for their text, so compare their hashes instead)
+    const unchanged = !!usable && scan.files.every((f) => f.reused || previous?.get(f.path)?.sha256 === f.sha256) && scan.files.length === usable.scan.length && live.size === Object.keys(usable.analyses).length && cache.size === live.size;
+    if (!unchanged) await writeJsonAtomic(cachePath, nextCache);
     const findings = runStaticChecks(analysis);
     analysis.index.contracts = codeContracts(analysis);
     await writeJsonAtomic(this.ws.p("index.json"), analysis.index);
@@ -506,8 +510,7 @@ export class Engine {
         retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
       });
     }
-    const sevRank: Record<Severity, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
-    out.sort((a, b) => sevRank[b.severity] - sevRank[a.severity] || a.title.localeCompare(b.title));
+    out.sort(byImpact);
     return { findings: out, index, journeys, runs, profiles, staleRuns };
   }
 }

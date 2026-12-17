@@ -88,6 +88,94 @@ function blockEnd(toks, start) {
     }
     return toks.length - 1;
 }
+const MAX_CALL_SITES = 3000;
+// Calls that can't be a project's own data function: Luau and Roblox built-ins. Skipping them
+// keeps the per-file cache small (call sites are stored for every file).
+const BUILTIN_CALLS = new Set(["print", "warn", "error", "pcall", "xpcall", "typeof", "type", "tostring", "tonumber", "pairs", "ipairs", "require", "assert", "select", "next", "unpack", "rawget", "rawset", "rawequal", "setmetatable", "getmetatable", "wait", "spawn", "delay", "tick", "time", "newproxy", "gcinfo"]);
+const BUILTIN_LIBS = new Set(["math", "string", "table", "task", "os", "coroutine", "debug", "buffer", "utf8", "bit32", "game", "workspace", "script", "Instance", "Vector3", "Vector2", "CFrame", "Color3", "UDim2", "UDim", "Enum", "TweenInfo", "NumberSequence", "ColorSequence", "NumberRange", "Ray", "Region3", "BrickColor", "RaycastParams", "OverlapParams", "DateTime", "Random", "PhysicalProperties", "Rect", "Font"]);
+/**
+ * One forward pass over the file recording every distinct call site, whether it is
+ * protected (same rules as lineHasPcall: pcall on the line, or inside an anonymous
+ * function handed to a protecting call), and the named function it sits in.
+ */
+export function collectCallSites(toks) {
+    const requireAliases = new Set();
+    // functions defined in this file: only calls to these, or through a require alias, can reach a project's data code
+    const defined = new Set();
+    for (let i = 0; i + 3 < toks.length; i++) {
+        const t = toks[i];
+        if (t.type === "keyword" && t.value === "local" && isName(toks[i + 1]) && isOp(toks[i + 2], "=") && isName(toks[i + 3], "require"))
+            requireAliases.add(toks[i + 1].value);
+        if (t.type === "keyword" && t.value === "function" && isName(toks[i + 1])) {
+            let k = i + 1;
+            while ((isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":")) && isName(toks[k + 2]))
+                k += 2;
+            defined.add(toks[k].value);
+        }
+        else if (t.type === "keyword" && t.value === "function" && isOp(toks[i - 1], "=") && isName(toks[i - 2]))
+            defined.add(toks[i - 2].value);
+    }
+    const stack = [{ prot: false, name: "" }];
+    const seen = new Set();
+    const out = [];
+    let pcallLine = -1;
+    for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
+        const top = stack[stack.length - 1];
+        if (t.type === "keyword") {
+            if (t.value === "function") {
+                let name = "";
+                if (isName(toks[i + 1])) {
+                    let k = i + 1;
+                    name = toks[k].value;
+                    while ((isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":")) && isName(toks[k + 2])) {
+                        k += 2;
+                        name = toks[k].value;
+                    }
+                }
+                else if (isOp(toks[i - 1], "=") && isName(toks[i - 2]))
+                    name = toks[i - 2].value;
+                let prot = top.prot;
+                if (!prot && (isOp(toks[i - 1], "(") || isOp(toks[i - 1], ","))) {
+                    const callee = calleeOfArgument(toks, i - 1);
+                    if (callee !== null && !NOT_PROTECTING.has(callee))
+                        prot = true;
+                }
+                stack.push({ prot, name: name || top.name });
+            }
+            else if (t.value === "do" || t.value === "if" || t.value === "repeat")
+                stack.push({ ...top });
+            else if ((t.value === "end" || t.value === "until") && stack.length > 1)
+                stack.pop();
+            continue;
+        }
+        if (isName(t, "pcall") || isName(t, "xpcall"))
+            pcallLine = t.line;
+        if (!isName(t) || !isOp(toks[i + 1], "("))
+            continue;
+        if (toks[i - 1]?.type === "keyword" && toks[i - 1].value === "function")
+            continue; // a definition
+        const dotted = isOp(toks[i - 1], ".") || isOp(toks[i - 1], ":");
+        if (dotted && toks[i - 2]?.type === "keyword")
+            continue;
+        const qual = dotted && isName(toks[i - 2]) ? toks[i - 2].value : "";
+        if (!defined.has(t.value) && !(qual && requireAliases.has(qual)))
+            continue;
+        if (!dotted && BUILTIN_CALLS.has(t.value))
+            continue;
+        if (qual && BUILTIN_LIBS.has(qual))
+            continue;
+        const prot = top.prot || pcallLine === t.line;
+        const key = `${t.value}|${qual}|${top.name}|${prot ? 1 : 0}`;
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        out.push([t.value, qual, top.name, prot ? 1 : 0, qual && requireAliases.has(qual) ? 1 : 0]);
+        if (out.length >= MAX_CALL_SITES)
+            break;
+    }
+    return out;
+}
 /**
  * Is the call at idx protected? True when a pcall/xpcall is on the same
  * statement line, or when any enclosing function is an anonymous function
@@ -659,6 +747,9 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     facts.strings = [...stringSet];
     if (pcallTargets.size)
         facts.pcallTargets = [...pcallTargets];
+    const sites = collectCallSites(toks);
+    if (sites.length)
+        facts.callSites = sites.map((s) => s.join("\t")).join("\n");
     if (nameAliases.length)
         facts.nameAliases = nameAliases.slice(0, 500);
     if (facts.usesMemoryStore && !facts.usesDataStoreService)
@@ -693,13 +784,62 @@ function findFunctionDef(toks, name) {
     }
     return null;
 }
+/**
+ * function(...) [return] Path(...) end, or function(player, ...) Path(player, ...) end:
+ * the index of Path's definition in this file, when it is defined here.
+ */
+function forwardedTarget(toks, fnIdx) {
+    if (!isOp(toks[fnIdx + 1], "("))
+        return null;
+    let k = fnIdx + 2;
+    const params = [];
+    while (k < toks.length && !isOp(toks[k], ")")) {
+        if (isName(toks[k]))
+            params.push(toks[k].value);
+        else if (isOp(toks[k], "..."))
+            params.push("...");
+        k++;
+    }
+    if (params.at(-1) !== "...")
+        return null;
+    k++;
+    if (toks[k]?.type === "keyword" && toks[k].value === "return")
+        k++;
+    if (!isName(toks[k]))
+        return null;
+    const path = [toks[k].value];
+    k++;
+    while ((isOp(toks[k], ".") || isOp(toks[k], ":")) && isName(toks[k + 1])) {
+        path.push(toks[k + 1].value);
+        k += 2;
+    }
+    if (!isOp(toks[k], "("))
+        return null;
+    // the arguments must be exactly the wrapper's parameters, in order
+    k++;
+    for (let p = 0; p < params.length; p++) {
+        const want = params[p];
+        if (want === "..." ? !isOp(toks[k], "...") : !isName(toks[k], want))
+            return null;
+        k++;
+        if (p < params.length - 1) {
+            if (!isOp(toks[k], ","))
+                return null;
+            k++;
+        }
+    }
+    if (!isOp(toks[k], ")") || !(toks[k + 1]?.type === "keyword" && toks[k + 1].value === "end"))
+        return null;
+    return path.length === 1 ? findFunctionDef(toks, path[0]) : findQualifiedFunctionDef(toks, path);
+}
 /** `function A.b.c(` or `A.b.c = function(` in this file; returns the index of the `function` keyword. */
 function findQualifiedFunctionDef(toks, path) {
     const matchesAt = (i) => {
         for (let p = 0; p < path.length; p++) {
             if (!isName(toks[i + p * 2], path[p]))
                 return null;
-            if (p < path.length - 1 && !isOp(toks[i + p * 2 + 1], "."))
+            // Mod.sub.fn or Mod:fn (a method definition) before the last name
+            if (p < path.length - 1 && !isOp(toks[i + p * 2 + 1], ".") && !(p === path.length - 2 && isOp(toks[i + p * 2 + 1], ":")))
                 return null;
         }
         return i + path.length * 2 - 1; // index just after the last name
@@ -768,6 +908,12 @@ function analyzeHandler(toks, evIdx, remote, statVars) {
                 fnIdx = def;
         }
     }
+    if (toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function") {
+        // a thin wrapper that only forwards its arguments: function(...) Shop:onBuy(...) end
+        const target = forwardedTarget(toks, fnIdx);
+        if (target !== null)
+            fnIdx = target;
+    }
     if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")) {
         // handler defined elsewhere: can't follow without a call graph
         return { remote, line: toks[evIdx].line, endLine: toks[evIdx].line, params: [], unvalidatedWrites: [], grantsReward: false, hasCooldown: false, validatesTypes: false, followed: false, allChecked: false };
@@ -828,6 +974,8 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     const upper = new Set();
     const nanSafe = new Set();
     const condParams = new Set();
+    const condCompared = [];
+    const guardCompared = new Set();
     const numericUses = [];
     const targetUses = [];
     const forwards = [];
@@ -854,10 +1002,19 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                     validated.add(alias);
             }
         }
-        if (t.type === "keyword" && (t.value === "if" || t.value === "elseif" || t.value === "while"))
+        if (t.type === "keyword" && (t.value === "if" || t.value === "elseif" || t.value === "while")) {
             inCond = true;
-        else if (t.type === "keyword" && (t.value === "then" || t.value === "do"))
+            condCompared.length = 0;
+        }
+        else if (t.type === "keyword" && (t.value === "then" || t.value === "do")) {
             inCond = false;
+            // "if amount < 1 or amount > MAX then return end" rejects bad values, and NaN fails every comparison,
+            // so it slips past; "if amount >= 1 and amount <= MAX then <use> end" only runs for real numbers
+            const n = body[b + 1];
+            const guard = (n?.type === "keyword" && n.value === "return") || isName(n, "error") || (isName(n) && isOp(body[b + 2], ":") && isName(body[b + 3], "Kick"));
+            for (const p of condCompared)
+                (guard ? guardCompared : nanSafe).add(p);
+        }
         else if (inCond && isName(t) && clientParams.has(t.value))
             condParams.add(t.value);
         // client values handed to another function: Economy.add(player, amount) / Economy:Add(player, amount) / give(player, amount)
@@ -933,6 +1090,8 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         // comparisons with a client param count as validation (e.g. if amount > 0 and amount <= price)
         if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "<") || isOp(body[b + 1], ">") || isOp(body[b + 1], "<=") || isOp(body[b + 1], ">=") || isOp(body[b - 1], "<") || isOp(body[b - 1], ">") || isOp(body[b - 1], "<=") || isOp(body[b - 1], ">="))) {
             validated.add(t.value);
+            if (inCond)
+                condCompared.push(t.value);
             const other = isComparison(body[b + 1]) ? body.slice(b + 2, b + 4) : isComparison(body[b - 1]) ? [body[b - 2], body[b - 3]].filter((x) => !!x) : [];
             if (other.length && isLowerBoundOperand(other))
                 lower.add(t.value);
@@ -1026,6 +1185,12 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         .filter((u) => validated.has(u.param) && (!lower.has(u.param) || (!upper.has(u.param) && !u.spend)))
         .filter((u) => (seenNum.has(u.param) ? false : (seenNum.add(u.param), true)))
         .map((u) => ({ ...u, spend: numericUses.some((v) => v.param === u.param && v.spend), nanOpen: !nanSafe.has(u.param), noFloor: !lower.has(u.param), noCeiling: !upper.has(u.param) }));
+    // bounded on both sides, but only by guard clauses with no NaN test: NaN passes every one of them
+    const seenNan = new Set();
+    const nanOpenNumbers = numericUses
+        .filter((u) => validated.has(u.param) && lower.has(u.param) && upper.has(u.param) && guardCompared.has(u.param) && !nanSafe.has(u.param))
+        .filter((u) => (seenNan.has(u.param) ? false : (seenNan.add(u.param), true)))
+        .map(({ param, line }) => ({ param, line }));
     const seenTarget = new Set();
     // only checks that come before the use count (a later "if project.Color == ..." doesn't protect project:Destroy())
     const clientTargets = targetUses
@@ -1040,15 +1205,84 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         unvalidatedWrites,
         ...(unboundedNumbers.length ? { unboundedNumbers } : {}),
         ...(clientTargets.length ? { clientTargets } : {}),
+        ...(nanOpenNumbers.length ? { nanOpenNumbers } : {}),
         grantsReward,
         hasCooldown,
         validatesTypes: validated.size > 0,
         followed: !varargs,
         allChecked: allChecked && !varargs && !unvalidatedWrites.length && !unboundedNumbers.length && !clientTargets.length,
         ...(forwards.length ? { forwards: forwards.slice(0, 50) } : {}),
+        ...(() => {
+            const r = findRaceWindow(body);
+            return r ? { raceWindow: r } : {};
+        })(),
     };
 }
+const ASYNC_CALLEES = new Set(["spawn", "defer", "delay", "Connect", "ConnectParallel", "Once", "wrap", "create", "SetCallback", "BindToClose", "OnInvoke"]);
+const LOCK_NAME = /busy|processing|inprogress|pending|lock|debounce|purchasing|buying|cooldown|mutex/i;
+/**
+ * Check, yield, spend: `if coins.Value >= price then ... task.wait() / store:UpdateAsync() ... coins.Value -= price`.
+ * Two calls fired back to back both pass the check before either spends. Yields inside nested
+ * functions (task.spawn(function() ... end)) don't count, and a per-player lock or debounce
+ * anywhere in the handler turns the rule off.
+ */
+function findRaceWindow(body) {
+    if (body.some((t) => isName(t) && LOCK_NAME.test(t.value)))
+        return null;
+    const checks = [];
+    const yields = [];
+    const blocks = [];
+    let inCond = false;
+    for (let b = 0; b < body.length; b++) {
+        const t = body[b];
+        if (t.type === "keyword") {
+            if (t.value === "function") {
+                // a function passed to pcall(...) runs right here, so its yields count; a spawned,
+                // connected or merely defined function runs later
+                const callee = isOp(body[b - 1], "(") || isOp(body[b - 1], ",") ? calleeOfArgument(body, b - 1) : null;
+                blocks.push(callee !== null && !ASYNC_CALLEES.has(callee) ? "sync-function" : "function");
+            }
+            else if (t.value === "do" || t.value === "if" || t.value === "repeat")
+                blocks.push(t.value);
+            else if ((t.value === "end" || t.value === "until") && blocks.length)
+                blocks.pop();
+            if (t.value === "if" || t.value === "elseif" || t.value === "while")
+                inCond = true;
+            else if (t.value === "then" || t.value === "do")
+                inCond = false;
+            continue;
+        }
+        const nested = blocks.includes("function");
+        // a balance read in a condition: coins.Value >= price / Coins.Value < cost
+        if (inCond && !nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1]) && isComparison(body[b + 2]))
+            checks.push({ target: body[b - 1].value, idx: b, line: t.line });
+        if (inCond && !nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1]) && isComparison(body[b - 2]))
+            checks.push({ target: body[b - 1].value, idx: b, line: t.line });
+        // yields: task.wait(), wait(), anything:SomethingAsync(), :InvokeClient()
+        if (!nested && isName(t) && isOp(body[b + 1], "(")) {
+            const qualified = isOp(body[b - 1], ".") || isOp(body[b - 1], ":");
+            const yieldsHere = (t.value === "wait" && (!qualified || isName(body[b - 2], "task"))) || (qualified && (/Async$/.test(t.value) || t.value === "InvokeClient"));
+            if (yieldsHere)
+                yields.push({ idx: b, line: t.line, call: (qualified ? `${body[b - 2]?.value ?? ""}${body[b - 1].value}` : "") + t.value });
+        }
+        // a spend: X.Value -= n  /  X.Value = X.Value - n
+        if (!nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1])) {
+            const target = body[b - 1].value;
+            const spend = isOp(body[b + 2], "-=") || (isOp(body[b + 2], "=") && isName(body[b + 3], target) && isOp(body[b + 4], ".") && isName(body[b + 5], "Value") && isOp(body[b + 6], "-"));
+            if (!spend)
+                continue;
+            const check = checks.find((c) => c.target === target && c.idx < b);
+            if (!check)
+                continue;
+            const y = yields.find((x) => x.idx > check.idx && x.idx < b);
+            if (y)
+                return { target, checkLine: check.line, yieldLine: y.line, writeLine: t.line, yieldCall: y.call };
+        }
+    }
+    return null;
+}
 const COST_KEY = /price|cost/i;
+const MULT_KEY = /^(multiplier|mult|boost|incomemultiplier|clickmultiplier)$/i;
 const REWARD_KEY = /^(reward|coinsperclick|perclick|clickreward|clickvalue|coinreward|pickupvalue|coinvalue|earn(ings)?|gain|amountperclick|value)$/i;
 const PASSIVE_KEY = /persecond|per_second|ratepersecond|income|droppervalue|dropvalue|generationrate/i;
 const START_KEY = /^start(ing)?_?(coins|cash|money|gems|balance|currency|amount)$/i;
@@ -1061,6 +1295,35 @@ export function economyFromTable(t, basePath = "") {
     for (const l of leaves)
         if (l.value.kind === "string")
             strings.set(l.path, l.value.value);
+    // parent path -> numeric keys under it, to read an item's effect next to its price
+    const numbersByParent = new Map();
+    const parentOf = (p) => {
+        const segs = p.split(/\.|(?=\[)/);
+        const last = segs[segs.length - 1] ?? "";
+        return { parent: p.slice(0, p.length - last.length).replace(/\.$/, ""), key: last.replace(/^\[|\]$/g, "").replace(/"/g, "") };
+    };
+    for (const l of leaves) {
+        if (l.value.kind !== "number")
+            continue;
+        const { parent, key } = parentOf(l.path);
+        if (!parent)
+            continue;
+        const list = numbersByParent.get(parent) ?? [];
+        list.push({ key, value: l.value.value });
+        numbersByParent.set(parent, list);
+    }
+    const hasPriceSibling = (parent) => (numbersByParent.get(parent) ?? []).some((x) => COST_KEY.test(x.key));
+    const effectOf = (parent) => {
+        for (const x of numbersByParent.get(parent) ?? []) {
+            if (!Number.isFinite(x.value) || x.value <= 0 || COST_KEY.test(x.key))
+                continue;
+            if (MULT_KEY.test(x.key) && x.value > 1)
+                return { kind: "multiplier", value: x.value, key: x.key };
+            if (PASSIVE_KEY.test(x.key))
+                return { kind: "income", value: x.value, key: x.key };
+        }
+        return undefined;
+    };
     for (const leaf of leaves) {
         if (leaf.value.kind !== "number")
             continue;
@@ -1074,10 +1337,15 @@ export function economyFromTable(t, basePath = "") {
         const itemName = siblingName(strings, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
         if (START_KEY.test(key))
             out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
-        else if (COST_KEY.test(key))
-            out.push({ role: "cost", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key" });
+        // a cost per second (SprintCostPerSecond) is an ongoing drain: neither a price nor income
+        else if (COST_KEY.test(key) && /per_?sec/i.test(key))
+            continue;
+        else if (COST_KEY.test(key)) {
+            const effect = parentPath ? effectOf(parentPath) : undefined;
+            out.push({ role: "cost", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key", ...(effect ? { effect } : {}) });
+        }
         else if (PASSIVE_KEY.test(key))
-            out.push({ role: "passive", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:passive-key" });
+            out.push({ role: "passive", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:passive-key", ...(parentPath && hasPriceSibling(parentPath) ? { itemIncome: true } : {}) });
         else if (REWARD_KEY.test(key))
             out.push({ role: "reward", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: key.toLowerCase() === "value" ? "low" : "high", method: "config:reward-key" });
         else if (/Prices?$|Costs?$/i.test(parentPath.split(".").pop() ?? ""))

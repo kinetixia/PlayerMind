@@ -28,7 +28,7 @@ test("plugin manifest, marketplace and MCP entry point are consistent", async ()
 test("every skill has valid frontmatter and only references real tools", async () => {
   const dir = path.join(REPO, "skills");
   const names = (await fs.readdir(dir)).sort();
-  for (const cmd of ["init", "analyze", "journeys", "experiment", "compare", "friction", "verify", "status", "doctor"]) assert.ok(names.includes(cmd), `missing /playermind:${cmd}`);
+  for (const cmd of ["start", "init", "analyze", "journeys", "experiment", "compare", "friction", "verify", "status", "doctor"]) assert.ok(names.includes(cmd), `missing /playermind:${cmd}`);
   const toolNames = new Set(TOOLS.map((t) => t.name));
   for (const n of names) {
     const text = await fs.readFile(path.join(dir, n, "SKILL.md"), "utf8");
