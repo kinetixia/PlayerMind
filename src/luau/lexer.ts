@@ -10,6 +10,7 @@ export interface Token {
   line: number;
 }
 
+const CONTEXTUAL = new Set(["type", "export", "continue"]);
 const KEYWORDS = new Set([
   "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
   "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
@@ -121,6 +122,16 @@ export function tokenize(src: string): Token[] {
     i++; // unknown char, skip
   }
   tokens.push({ type: "eof", value: "", line });
+  // type, export and continue are only keywords in statement position: type(x), continue = 1
+  // and t.type are ordinary names (type(x) == "number" is a common argument check)
+  for (let k = 0; k < tokens.length; k++) {
+    const t = tokens[k]!;
+    if (t.type !== "keyword" || !CONTEXTUAL.has(t.value)) continue;
+    const next = tokens[k + 1];
+    const prev = tokens[k - 1];
+    const asName = (next && next.type === "op" && ["(", "=", ".", ":", "[", ",", ")", "==", "~=", "..", "{"].includes(next.value)) || (prev && prev.type === "op" && [".", ":", "=", "(", ",", "==", "~="].includes(prev.value));
+    if (asName) tokens[k] = { type: "name", value: t.value, line: t.line };
+  }
   return tokens;
 }
 
