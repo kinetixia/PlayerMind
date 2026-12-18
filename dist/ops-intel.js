@@ -140,7 +140,7 @@ export async function opMap(root, o = {}) {
     L.push(`## Remotes (${remotes.length}): client -> server -> what it reaches`);
     for (const r of remotes.slice(0, 40)) {
         const state = r.handledAt.length === 0 ? "NO SERVER HANDLER FOUND" : r.checked === null ? "handler not followed" : r.checked ? "every client argument checked" : "unchecked client arguments";
-        L.push(`- ${r.name}: fired from ${r.firedFrom.slice(0, 3).join(", ") || "(no client call found)"} | handled at ${r.handledAt.slice(0, 3).join(", ") || "-"} | ${state}`);
+        L.push(`- ${r.name}: fired from ${r.firedFrom.slice(0, 3).join(", ") || (r.name.includes(".Client:") ? "(Knit: clients call it through KnitClient, not traced)" : "(no client call found)")} | handled at ${r.handledAt.slice(0, 3).join(", ") || "-"} | ${state}`);
         for (const x of r.reaches.slice(0, 3))
             L.push(`  reaches ${x}`);
     }
@@ -308,7 +308,7 @@ export async function opSwarm(root) {
         const r = { agent: a.agent, profile: a.profile, strategy: a.strategy, conclusions: [], liveTests: [] };
         const econ = index.economy ? simulateEconomy(index.economy, p) : null;
         const pe = x?.profiles.find((q) => q.profileId === p.id);
-        const tagOf = (f) => (f.level === "C-live" ? "code" : f.provenance.status === "hypothetical" ? "hypothesis" : f.level === "B-deterministic" ? "calculated" : "code");
+        const tagOf = (f) => (f.level === "C-live" ? "seen live" : f.provenance.status === "hypothetical" ? "hypothesis" : f.level === "B-deterministic" ? "calculated" : "code");
         const addFindings = (list, n = 4) => {
             for (const f of list.slice(0, n))
                 r.conclusions.push({ tag: tagOf(f), text: `${f.title} [${verdictOf(f)}]`, evidence: where(f.provenance.sources[0]) });
@@ -330,13 +330,13 @@ export async function opSwarm(root) {
         else if (a.profile === "competitive") {
             const [shop, best] = pe?.strategies ?? [];
             if (shop && best)
-                r.conclusions.push({ tag: "calculated", text: `All upgrades: ${dur(shop.secondsToAllUpgrades)} in shop order vs ${dur(best.secondsToAllUpgrades)} by best payback (${best.order.slice(0, 4).join(", ")}...).` });
+                r.conclusions.push({ tag: "calculated", text: `All upgrades: ${dur(shop.secondsToAllUpgrades)} in shop order vs ${dur(best.secondsToAllUpgrades)} by best payback (${best.order.slice(0, 4).join(", ")}...), assuming multipliers don't stack.` });
             const ranked = (x?.items ?? []).filter((i) => i.paybackSeconds !== null).sort((m, n) => m.paybackSeconds - n.paybackSeconds).slice(0, 3);
             if (ranked.length)
                 r.conclusions.push({ tag: "calculated", text: `Best value: ${ranked.map((i) => `${i.name} (pays back in ${dur(i.paybackSeconds)})`).join(", ")}.`, evidence: where(ranked[0].source) });
             for (const i of (x?.items ?? []).filter((i) => i.useless || i.dominatedBy).slice(0, 3))
-                r.conclusions.push({ tag: "calculated", text: `Skips ${i.name}: ${i.useless ?? `${i.dominatedBy} does as much for less`}.`, evidence: where(i.source) });
-            addFindings(findings.filter((f) => ["integrity/reward-remote-no-cooldown", "economy/sell-loop", "integrity/check-then-spend-race", "economy/dominant-strategy"].includes(f.rule)), 4);
+                r.conclusions.push({ tag: "calculated", text: `Skips ${i.name}: ${i.useless ? `${i.useless} (only if the game doesn't stack multipliers)` : `${i.dominatedBy} does as much for less`}.`, evidence: where(i.source) });
+            addFindings(findings.filter((f) => ["integrity/reward-remote-no-cooldown", "economy/sell-loop", "integrity/check-then-spend-race", "economy/dominated-upgrade"].includes(f.rule)), 4);
         }
         else if (a.profile === "adversarial") {
             const sec = findings.filter((f) => SECURITY_RULE.test(f.rule));

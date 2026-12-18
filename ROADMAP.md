@@ -52,7 +52,8 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 
 | Item | Status | How it's measured |
 |---|---|---|
-| Economy intelligence: payback per upgrade, dominated and useless upgrades, strategy comparison per profile, sell-back loops, egg/drop odds, Robux prices kept apart | done (0.5.0) | unit tests with hand-computed numbers |
+| Economy intelligence: payback per upgrade, strategy comparison per profile, sell-back loops, egg/drop odds, Robux prices kept apart | done (0.5.0) | unit tests with hand-computed numbers. "Adds nothing" and "dominant strategy" were wrong on real games and are calculations only, not findings |
+| Economy findings that hold up on real games: know whether multipliers stack by reading the code that applies them | next | economy findings were 0 of 2 on held-out games |
 | System map: remote -> handler -> functions -> state written, module dependents | done (0.5.0) | tests on fixtures |
 | Update impact: changed files, systems affected through dependencies, security/economy/reference diff against a git revision | done (0.5.0) | tests with a git baseline |
 | Reduce `unprotected-datastore-call` noise (follow callbacks registered in tables) | next | 61-game re-run |
@@ -63,7 +64,7 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 | Item | Status | Notes |
 |---|---|---|
 | Player swarm: six agents (new, casual, competitive, exploit hunter, free-to-play, advanced), each with its own strategy over the same evidence | done (0.5.0), offline part | Every conclusion links to a finding, a calculation or a journey result. Agents don't "play"; anything that needs a running game is listed as a live test to run |
-| Bug hunter workflow: rank suspects, generate scenarios, run live probes when Studio is connected, collect evidence, propose a fix and a regression check, stop for approval before sensitive changes | next | Builds on the live protocol and `verify`. Destructive scenarios only in a throwaway place, never against real DataStores |
+| Bug hunter workflow: rank suspects, generate scenarios, run live probes when Studio is connected, collect evidence, propose a fix and a regression check, stop for approval before sensitive changes | done (0.5.0) as the `/playermind:hunt` workflow; no live hunt has been recorded yet | Builds on the live protocol and `verify`. Destructive scenarios only in a throwaway place, never against real DataStores |
 | Reusable live test scenarios (shop, inventory, rewards, progression) | next | Needs a tester with Studio to validate the probes |
 
 ### P3: long term
@@ -73,6 +74,10 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 | Retention import: D1/D7/D30, session length, funnel step drop-off from a CSV the creator exports | later | Opt-in, local only, never invented. Linked to journey milestones by name |
 | Analytics connectors | later | Only after the import format is proven |
 | Monte Carlo runs for random rewards and variable income | later | The closed-form odds maths ships first |
+
+## Results for 0.5.0
+
+Measured on 89 games, see [BENCHMARKS.md](BENCHMARKS.md#050-run-on-18-december-2026-node-v22235-intel-xeon-21-ghz-4-cores). On 25 games held out until the code was frozen, 3 of 6 new findings were correct (security 3 of 4, economy 0 of 2). Planted bugs for the new rules: 596 of 596 found, 0 of 716 false alarms. The first run on set 5 showed many false alarms (16 of 41 correct); the fixes are listed in the benchmark, and set 5 can no longer be used as a clean test.
 
 ## Measuring it
 

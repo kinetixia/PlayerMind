@@ -297,7 +297,7 @@ export function economyIntelFindings(x) {
         }));
     }
     // "adds nothing" and "dominant strategy" depend on how multipliers combine in code, which a config
-    // doesn't show: 0 of 7 were right on games PlayerMind hadn't seen (BENCHMARKS.md), so they stay in
+    // doesn't show: "adds nothing" was wrong 8 of 8 times on real games (BENCHMARKS.md), so they stay in
     // /playermind:economy as calculations and are not reported as findings.
     const dominated = x.items.filter((i) => i.dominatedBy && !i.useless);
     if (dominated.length) {

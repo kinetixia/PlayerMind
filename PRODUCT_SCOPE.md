@@ -11,14 +11,15 @@ Most AI tools help write game code. PlayerMind helps with a different question: 
 ## In the first release
 
 - Offline project understanding for Luau and Rojo projects, with provenance on every mechanic
-- Eight editable test profiles, plus custom profiles
+- Ten editable test profiles (including free-to-play and advanced since 0.5.0), plus custom profiles
 - Nine journey types, proposed only when the code supports them
 - Level A (static) and level B (economy model and creator test commands) experiments
 - A level C protocol for live runs through Roblox's official Studio MCP, with observation recording
 - Baseline/variant comparison with confounder reporting
 - A friction map in Markdown and as an offline HTML page
 - Experiment memory with automatic invalidation, so results are reused only while they're still valid
-- A Claude Code plugin with 9 commands, 1 background skill, and an MCP server with 15 tools
+- A Claude Code plugin with 16 commands, 1 background skill, and an MCP server with 20 tools
+- Since 0.5.0: a security report (confirmed in code / possible / reproduced live), economy intelligence (payback, strategies, sell-back loops, drop odds, Robux products), a system map, an update impact report and a six-agent player swarm over the same evidence
 - A CLI exposing the same operations
 
 ## Deliberately not in the first release
@@ -46,5 +47,7 @@ Most AI tools help write game code. PlayerMind helps with a different question: 
 
 - Mechanic detection beyond leaderstats, remotes, DataStores and lifecycle events is keyword-based and labelled `inferred`.
 - Remote names are matched by instance name or variable name. Remotes created in a place file are invisible offline.
-- Handler analysis follows inline functions. A handler passed by name (`remote.OnServerEvent:Connect(onBuy)`) isn't followed yet.
-- The economy model assumes constant income.
+- Handler analysis follows inline functions, named handlers in the same file and module functions up to 6 calls deep. Validation done in middleware, a networking library or a wrapper the chain doesn't pass through isn't seen, and arguments forwarded with `...` across modules aren't followed.
+- The economy model assumes constant income. Multipliers are assumed not to stack; when the game stacks them, "adds nothing" and strategy comparisons in `/playermind:economy` are wrong, which is why they aren't reported as findings.
+- The player swarm doesn't play. Each agent reads the same findings, calculations and journey results with its own priorities, and anything that needs a running game is listed as a live test.
+- Retention and analytics: nothing is imported yet, and PlayerMind never estimates them.

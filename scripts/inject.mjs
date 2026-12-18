@@ -171,7 +171,7 @@ for (const p of process.argv.slice(2)) {
   const dirs = await pickDirs(scratch);
   await fs.rm(scratch, { recursive: true, force: true });
   const rows = [];
-  for (const f of FAULTS) if (!process.env.PM_TIER || (f.tier ?? "basic") === process.env.PM_TIER) rows.push(await runFault(root, dirs, f));
+  for (const f of FAULTS) if (!process.env.PM_TIER || process.env.PM_TIER.split(",").includes(f.tier ?? "basic")) rows.push(await runFault(root, dirs, f));
   results.push({ project: path.basename(root), dirs, rows });
 }
 process.stdout.write(JSON.stringify({ node: process.version, date: new Date().toISOString(), faults: FAULTS.map((f) => ({ id: f.id, tier: f.tier ?? "basic", kind: f.expect ? "bug" : "control", rule: f.expect ?? f.control })), results }, null, 2) + "\n");

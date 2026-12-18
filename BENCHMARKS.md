@@ -2,6 +2,98 @@
 
 Everything here is measured offline with `npm run bench` over the fixtures in `test/fixtures/`. Token counts are **estimates** (about 4 characters per token). They are not counted by a model's tokenizer.
 
+## 0.5.0, run on 18 December 2026 (Node v22.23.5, Intel Xeon 2.1 GHz, 4 cores)
+
+89 open-source games in three groups. All were read as untrusted data and never executed.
+
+| group | games | scripts | role |
+|---|---|---|---|
+| known | 36 | 2,310 | sets 3 and 4 above: already used to tune 0.4.0 |
+| set 5 | 28 | 1,916 | new to PlayerMind. Scored on first contact, then **used to tune 0.5.0** |
+| set 6 | 25 | 1,069 | held out: cloned and analysed only after the 0.5.0 code was frozen |
+
+Every finding that 0.5.0 adds or removes compared with 0.4.x (commit d42875d) was checked by hand against the code. The findings that both versions report, from rules older than 0.5.0, weren't re-scored in this round.
+
+### Headline numbers
+
+| | result |
+|---|---|
+| New 0.5.0 findings correct on games never seen before (set 6, after code freeze) | **3 of 6 (50%)** |
+| of which security (`integrity/*`, `monetization/*`) | **3 of 4** |
+| New 0.5.0 findings correct on set 5, first contact (before any tuning) | **16 of 41 (39%)**, 3 not checkable |
+| of which security | **16 of 29 (55%)**, but 14 of the 16 are one pattern in one game (`InvokeClient`) |
+| Planted bugs for the new rules detected (22 cases, 64 games) | **596 of 596** |
+| False alarms on the correct version of the same code | **0 of 716** |
+| Planted bugs, all rules (old and new) | {{ALL_BUG}} |
+| False alarms, all rules | {{ALL_CTRL}} |
+| Tests | 108 of 108 pass |
+
+### First contact on set 5, and what was fixed
+
+The first run of the new code on set 5 reported 41 findings the old version didn't. Hand-checked:
+
+| rule | added | correct | what was wrong |
+|---|---|---|---|
+| `integrity/server-invokes-client` | 14 | 14 | correct, but one finding per call was too noisy (one game, 14 calls) |
+| `integrity/client-decides-trusted-value` | 1 | 1 | pretty-fun-obby: the client sends the teleport pass price |
+| `monetization/receipt-not-idempotent` | 3 | 1 | one callback never grants anything; one hands the whole receipt to a helper that deduplicates |
+| `integrity/unvalidated-remote-write` | 11 | 0 | lookups tested before use (`local v = VEHICLES[id]; if not v then return end`), `table.find` allow-lists, equality checks, settings (`music = on`), facing direction, admin-only handlers, the same write reported twice |
+| `economy/upgrade-adds-nothing` | 6 | 0 | game passes read as in-game prices; multipliers that stack in code; boosts with a timer |
+| `economy/content-runs-out` | 2 | 0 | config read with low confidence, items that weren't shop items |
+| `economy/dominated-upgrade` | 1 | 0 | a drain per second read as income |
+| `economy/dominant-strategy` | 3 | n/a | can't be checked without knowing how multipliers combine in code |
+
+On the 36 known games, the first run added 22 findings, of which 2 were correct (farming-game: the client sends the price of a shop item; IslanFarm: two animals earn less than a cheaper fish, which is right on the config and may not matter if they're in different zones). The 20 wrong ones had the same causes, plus three call chains that jumped to a function with the same name in another file, and an old lexer bug: `type(x)` was never counted as a type check because `type` was read as a keyword. One correct finding was lost (EternalWinter `DropItem` quantity) because the chain picked a global function instead of the module's.
+
+What changed after that:
+
+- Calls resolve more strictly: a bare `f()` never leaves its file, `Module.f()` through a `require` alias means the module's member, and a function defined in the file but not reported as a sink stops the search instead of matching another file.
+- A client value counts as checked when it's used as a table key in a condition, passed to a call in a condition, compared with a fixed value, or when a lookup made with it is tested before use.
+- The player's own settings, per-frame input (facing, aim, mouse) and admin-gated handlers aren't reported as unchecked writes.
+- Rate limits like `limiter:allow(player)`, `allow(player, "Rebirth")` count as cooldowns, and only currency fields count as rewards.
+- `InvokeClient` is one finding per file. Receipts are only checked when the callback itself grants, and `PurchaseId` inside an interpolated string counts.
+- Economy: "adds nothing" and "dominant strategy" are no longer findings (they stay in `/playermind:economy` as calculations). "Dominated" only compares flat income between items with different names. "Content runs out" needs a high-confidence config with at least 3 items that do something. Prices under GamePasses/Products/Boosts or in a monetization file are Robux. A drain per second isn't income, and price-growth constants (`COST_SCALE`, `REBIRTH_COST_MULTIPLIER`) aren't prices.
+
+After the fixes, on the same games: known 36 games 36 findings (old version 34; +2 above, both correct, 0 lost). Set 5: 39 findings (old 29): 8 `InvokeClient` (one per file), the pass price, the receipt, all correct; 1 new progression wall (shop-city: "Bakery" after a `LEVEL_UP_COST` constant) that is wrong; and 1 old false alarm gone (StarPets `RF_Admin`, which is admin-gated). **This is tuned on set 5, so it is not the headline.**
+
+### Held-out set 6
+
+Cloned after the code was frozen and run once. 0.5.0 reports 18 findings against 13 for the old version: 6 added, 1 removed.
+
+| finding | verdict |
+|---|---|
+| Codenames-Roblox: `DataService.Client:BuyItem` takes the price from the client (Knit method, read as a remote since 0.5.0) | correct: a cost of 0 or less buys anything |
+| Codenames-Roblox: the same handler saves the client's `itemName` as the equipped tag with no check | correct: any tag can be equipped without owning it |
+| StoneAcademyObby: `ProcessReceipt` grants without remembering `PurchaseId` | correct (low severity) |
+| currents: `SocialService.Client:Unblock` lets the client pick which entry of its own block list is removed | wrong in practice: harmless |
+| kanbara brainrot: "everything is bought within 3 min" | wrong: the catalogue isn't a shop list in this game |
+| needoh: "first upgrade takes too long" on `BASE_REBIRTH_COST` (it replaces an old "progression wall" on the same constant) | wrong: a rebirth cost isn't an upgrade, in both versions |
+
+### Planted bugs for the new rules
+
+`scripts/inject.mjs` (tier `v0.5`) adds one bug or one correct version of the same code to a copy of each game: a client amount written into a data table, a value passed through two modules into a write (and the same with a check in the second module), a receipt without `PurchaseId`, a receipt that grants when the player left, `InvokeClient` on the server, an admin remote with and without a permission check, a handler without the player parameter, `FireServer(LocalPlayer, ...)`, a LocalScript writing leaderstats, a client-sent price, and correct controls for settings and tested lookups. 596 of 596 bugs were found and 0 of 716 correct versions were flagged on 64 games (44 bug and 52 control cases couldn't run because the game has no server or client folder).
+
+These cases were written by the same person as the rules, so they show the rules do what they say on realistic code inside real games. They don't show how often real games contain these bugs.
+
+### Speed
+
+{{SPEED}}
+
+### Games in sets 5 and 6
+
+Set 5: Brixxou/gros-bebe-tycoon, CondrusArsen/arcane-orchard-rpg, DLinacre/slime-factory-tycoon, HBaris/SantiyeTycoon, JermaineN/steal-a-ghost, Leo-Y-Zhang/PitLaneTycoon, Patch-The-Dev/pro-wrestling-leagues, PenguinDevs/PetBattles, Shukhaadnan/steal-a-pet-2, SlimeySnufs/BuildAPizzeria, TheRobberPanda/build-a-tower, braunsvaldis11-star/shop-city-tycoon, chillinturt/JoJoStandLegacy, devrafcks/steal-a-boo, dirtyroch/backyard-smokeout, invictorrr/BrainrotKickSimulator, itwillystyle/build-a-startup, jvsousalima/pixel-soul-legends, kathishah/asura-hunt, lukedunwoody/inflate-every-second, mailbvandongen-eng/world-martial-arts-tycoon, mwklein/roblox-cheese-puff-obby, qutaibahq8-source/StarPets, sleepy-classic/pixel-factory-tycoon, sleepy-classic/relic-rush, stevehetzl/pretty-fun-obby, ycw0412-glitch/egg-sand-escape, zqh7y/CoinsHatcher.
+
+Set 6: DinHill/BaseGame, Edimarf09/Dragon-Nest-Tycoon, EngineGames-Development/CircuitVerse-Roblox, HBaris/drone-simulation, KhalidBA23/Sovereign-Dust-to-Dominion, Nurzhan-Zhumabekov/jujutsu-kaisen, Patch-The-Dev/gun-runner, RifkiFahrezi86/StoneAcademyObby, Viiridiz/Codenames-Roblox, ddmelo0104/roblox-rpg-game, dr4wn/currents, jh2g/ArcHive-Inc, kanbara12/roblox-brainrot-01-kanbara12-v3, kejuaja/roblox-brainrot, mcallisterganen-dotcom/AuraFarmObby, przduchu/roblox-obby, puchkovs/rb_game, rayner178/data-pipeline-tycoon, santeluca-source/regno-arcano, seanbud/Bloxero, stormr-doteth/ColorMatchGame, suadalam/arcteryx-beading-tycoon, thetaism/needoh-game, uwponcel/vending-empire, zuhairadnansutrisno2502-lab/LogisticsEmpire.
+
+The next clean test needs games that appear in none of these lists or the tables below.
+
+### What this does and doesn't show
+
+- On games it hadn't seen, about half of what 0.5.0 adds is right (3 of 6 on set 6). The new security checks did better than the economy ones: 3 of 4 against 0 of 2.
+- The economy findings are the weakest part of 0.5.0. Most of the economy work now shows up as calculations in `/playermind:economy`, where the assumptions sit next to the numbers, instead of as findings.
+- Nothing here was reproduced in a running game. Every security finding is a reading of the code; the `/playermind:hunt` workflow is how one gets confirmed in Studio.
+- The Claude-with-and-without-the-plugin comparison still hasn't run (it needs an API key).
+
 ## Run on 16 December 2026 (Node v22.23.5, linux-x64)
 
 | fixture | source files | source tokens (est.) | summary tokens (est.) | game type right | expected mechanics found | expected rules fired | other findings | cold ms | warm ms | files reused (warm) | repeatable |

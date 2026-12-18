@@ -101,6 +101,27 @@ Approve a fix, let Claude make it, then:
 
 You'll see resolved findings, new findings, metrics before and after, and live runs that now need repeating in Studio.
 
+## 8. Security, economy, system map, update impact, swarm (0.5.0)
+
+```
+/playermind:security            # confirmed in code / possible / reproduced live, each with file:line, attacker needs, impact, fix
+/playermind:economy             # payback per item, buying strategies per profile, sell-back loops, drop odds, Robux products
+/playermind:map                 # remotes: who fires them, which handler, what it checks, what server state it reaches
+/playermind:map --file src/server/Shop.server.luau     # one file: what it requires, what requires it, its remotes
+/playermind:impact              # what your uncommitted changes touch (default base: HEAD)
+/playermind:impact --base main  # against another revision
+/playermind:swarm               # six player types read the same evidence, each with its own strategy
+/playermind:hunt F-1a2b3c       # step-by-step investigation of one finding; stops for approval before sensitive fixes
+```
+
+What each one can and can't tell you:
+
+- **Security** separates three things. *Confirmed in code* means the rule matched the code exactly (for example `InvokeClient` on the server). *Possible* means the pattern is there, but a check somewhere PlayerMind didn't follow could still stop it. *Reproduced live* only appears after a level C run recorded the exploit in Studio. Static analysis never reproduces anything by itself.
+- **Economy** shows its formulas and assumptions next to every number (see [EXPERIMENTS.md](EXPERIMENTS.md#economy-intelligence-050)). Numbers come from your config, not from players.
+- **Impact** compares two revisions without running anything: changed files, files that depend on them through `require` or shared remote names, security findings resolved or new, broken requires, and economy values that moved.
+- **Swarm** agents don't play. Every line is tagged *code*, *calculated*, *hypothesis* or *live test needed*.
+- **Hunt** only runs destructive tests in a throwaway test place, never in a published game or against real DataStores.
+
 ## Profiles
 
 ```

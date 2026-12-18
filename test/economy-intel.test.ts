@@ -58,7 +58,7 @@ test("economy intel: payback, useless and dominated upgrades, loops, odds and fr
   assert.equal(p.allItemsAt, 350);
   const rules = economyIntelFindings(x).map((f) => f.rule).sort();
   // everything is owned after 350 s, under a quarter of the 30 min progression session;
-  // "adds nothing" stays a calculation in the report, not a finding (0 of 6 right on unseen games)
+  // "adds nothing" stays a calculation in the report, not a finding (wrong 8 of 8 times on real games)
   assert.deepEqual(rules, ["economy/content-runs-out", "economy/sell-loop"]);
 });
 

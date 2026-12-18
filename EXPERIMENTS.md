@@ -40,7 +40,7 @@ Findings are listed by impact: severity first, then verdict, then category (expl
 
 ## Profiles
 
-Built-in profiles: `first-time`, `casual`, `progression`, `collector`, `social`, `competitive`, `accessibility`, `adversarial`. Each has goals, an experience level, priorities, allowed actions, stopping conditions, signals to watch, assumptions and limitations, plus three numbers used by the economy model:
+Built-in profiles: `first-time`, `casual`, `progression`, `collector`, `social`, `competitive`, `accessibility`, `adversarial`, `free-to-play` and `advanced`. Each has goals, an experience level, priorities, allowed actions, stopping conditions, signals to watch, assumptions and limitations, plus three numbers used by the economy model:
 
 | Profile | actions/min | patience (s) | session (min) |
 |---|---|---|---|
@@ -52,6 +52,8 @@ Built-in profiles: `first-time`, `casual`, `progression`, `collector`, `social`,
 | competitive | 60 | 240 | 25 |
 | accessibility | 12 | 120 | 10 |
 | adversarial | 600 | 600 | 10 |
+| free-to-play | 30 | 180 | 20 |
+| advanced | 60 | 900 | 60 |
 
 These numbers are assumptions chosen to be readable and easy to change. They aren't measurements of real players. Edit them or add your own profiles (see [USAGE.md](USAGE.md)). Editing a profile invalidates every result that used it.
 
@@ -127,3 +129,19 @@ An inconclusive run lists what would settle it (`resolveBy`): which handlers lac
 3. `playermind_finish_run` closes the run. If nothing was observed, the outcome is forced to inconclusive.
 
 Roblox's own playtest subagent (a Studio beta) can be used for a step. Its verdict is recorded as one observation, with a note that it can give false passes.
+
+## Economy intelligence (0.5.0)
+
+`/playermind:economy` works from the same config values as the level B model and shows every number it uses.
+
+| Output | How it's computed | Assumptions |
+|---|---|---|
+| Gain per second of an item | Flat income: the item's income value. Multiplier: (reward per action × actions per minute ÷ 60) × (new multiplier − best multiplier owned before it), at the progression profile's pace | Multipliers don't stack; the highest one owned applies |
+| Payback | price ÷ gain per second | Constant income |
+| Strategies | Two buyers per profile: cheapest first (shop order) and best payback first. Each buys as soon as it can afford the next item, within 50 sessions or one hour, whichever is longer | Constant pace, no breaks, every item can be bought once |
+| Sell-back loop | sell value ≥ price for the same config entry | The game lets the player buy and sell it repeatedly |
+| Drop odds | chance = weight ÷ sum of the group's weights (or the percent as written); expected opens = 1 ÷ chance; expected cost = opens × open price | Independent opens, no pity timer |
+| Robux products | Entries with a Robux price, a game pass or product id, or under a GamePasses/Products/Boosts section or a monetization file | Robux prices never enter the in-game timeline |
+| Free-to-play vs paid | Time to own every in-game item without and with the first paid multiplier | The paid multiplier applies to the per-action reward only |
+
+Only the sell-back loop, a dominated flat-income item, very long drop odds and "everything bought within a quarter of a session" (config confidence high, at least 3 items with an effect) become findings. "Adds nothing" and strategy differences depend on how the game combines multipliers in code, so they stay in the economy report as calculations.

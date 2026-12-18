@@ -17,18 +17,30 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:friction` | Writes a friction map (Markdown + an offline HTML page) | Severity, affected profiles, evidence, confidence, fix and retest steps for each finding |
 | `/playermind:compare` | Compares a baseline with a variant: a git revision, your uncommitted edits, a worktree, or a "what if this price were 30" override | Reports `supports`, `rejects` or `cannot-determine`, plus every confounding change |
 | `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
+| `/playermind:security` | Exploits grouped as confirmed in code, possible, or reproduced live. Follows client values across modules (`Remote -> Inventory.add -> Inventory.store -> write`), reads Knit services, data tables, receipts, admin remotes | Each finding has `file:line`, the full path, what an attacker needs, what they get, and a fix. "Reproduced" only comes from a live run |
+| `/playermind:economy` | Payback per item, shop order vs best buying order per profile, sell-back loops, egg and drop odds, Robux products kept apart, free-to-play vs paid | Every number shows its formula and assumptions. Calculated from config, not from players |
+| `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
+| `/playermind:impact` | What an update touches: changed files, systems that depend on them, security findings resolved or new, broken requires, economy values that moved | Static comparison of two revisions; says what to retest live |
+| `/playermind:swarm` | Six player types (new, casual, competitive, exploit hunter, free-to-play, advanced) look at the same evidence with their own strategy | Every line is tagged code, calculated, hypothesis, seen live or live test needed. Nobody plays |
+| `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
-## Measured on 61 real games
+## Measured on real games
 
-From [BENCHMARKS.md](BENCHMARKS.md), version 0.4.0:
+From [BENCHMARKS.md](BENCHMARKS.md), version 0.5.0 on 89 games:
+
+- On 25 games cloned after the code was frozen, **3 of the 6** findings 0.5.0 adds were correct: 3 of 4 security findings (a Knit shop that takes the price from the client, among them), 0 of 2 economy findings.
+- **596 of 596** planted bugs for the new rules found, with **0** false alarms on 716 correct versions of the same code.
+- The new economy, map, impact and swarm reports are calculations and readings of the code, not measurements of players.
+
+Version 0.4.0, on 61 games:
 
 - **50%** of findings were correct on games PlayerMind had never seen (14 of 28, checked by hand). Security findings were right 14 of 14 times.
 - **830 of 830** planted bugs found, with **0** false alarms on 774 correct versions of the same code.
 - **27%** of player journeys get a pass or fail without playing: 74% of economy journeys, 2% of the ones that need a live test.
 - A median of **0.25 s** to analyse a game and **0.07 s** to re-check it. The summary Claude reads is a median of **95×** smaller than the code.
 
-Since 0.4.0 (unreleased): **38% fewer findings** on the same 61 games (108 to 67) with no security finding lost, mostly from DataStore calls that every caller already wraps in `pcall`. Planted bugs are still caught 830 of 830 times with 0 of 774 false alarms.
+After 0.4.0: **38% fewer findings** on the same 61 games (108 to 67) with no security finding lost, mostly from DataStore calls that every caller already wraps in `pcall`.
 
 ## What it does not do
 
@@ -65,6 +77,9 @@ It sets PlayerMind up and shows the three findings that matter most. From there,
 /playermind:experiment J-first-upgrade first-time
 /playermind:compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 /playermind:friction
+/playermind:security
+/playermind:economy
+/playermind:impact
 ```
 
 Then open `.playermind/reports/latest.html` in a browser. There's a full walkthrough in [USAGE.md](USAGE.md).

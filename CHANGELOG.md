@@ -1,8 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (18 December 2026)
 
-Hardening and clearer limits after a full audit. Nothing here sends data anywhere or adds dependencies.
+From a game scanner toward a game intelligence tool: security that follows data across modules, economy maths you can check, a system map, update impact and a player swarm. Measured on 89 real games, numbers in [BENCHMARKS.md](BENCHMARKS.md). Nothing here sends data anywhere or adds dependencies.
+
+Security:
+
+- Writes into data tables count as server state: `profile.Data.Coins += amount`, `data.Items[id] = (data.Items[id] or 0) + count`, `table.insert(profile.Data.Items, item)`. Before, only `.Value`, attributes and `Health`-style properties were seen, so games using ProfileStore-style data had no coverage.
+- Client values are followed across modules, up to 6 calls deep, through `require` aliases (`Remote -> Inventory.add -> Inventory.store -> write`). The finding lists every hop with `file:line`, and a check anywhere along the way stops it.
+- Knit services: `Service.Client:Method` and `Client.Signal:Connect` are read as remote handlers.
+- Every security finding now says what an attacker needs and what they get (`Attacker needs` / `They get` in reports).
+- New rules: `integrity/client-decides-trusted-value` (the client sends a price, damage, reward or permission flag), `integrity/admin-remote-without-permission-check`, `integrity/server-invokes-client`, `monetization/receipt-grants-missing-player`, `monetization/receipt-not-idempotent`, `logic/handler-first-param-not-player`, `logic/fireserver-sends-local-player`, `logic/client-writes-leaderstats`.
+- Fewer false alarms: lookups tested before use, `table.find` allow-lists, equality checks, ownership calls in conditions, player settings, per-frame input, admin-gated handlers and rate limiters (`limiter:allow(player)`) are recognised. A lexer bug is fixed: `type(x)` was never counted as a check because `type` was read as a keyword.
+
+New commands (and MCP tools):
+
+- `/playermind:security`: confirmed in code / possible / reproduced live, with coverage (how many handlers check every argument, how many couldn't be followed).
+- `/playermind:economy`: payback per item, buying strategies per profile (shop order vs best payback), sell-back loops, egg and drop odds, Robux products kept out of the in-game timeline, free-to-play vs paid. Every number shows its formula and assumptions.
+- `/playermind:map`: remote -> handler -> what it checks -> what server state it reaches; or, for one file, what it requires and what depends on it.
+- `/playermind:impact`: what an update touches (changed files, dependents through `require` and shared remotes), security findings resolved or new, broken requires, economy values that moved. Default: your uncommitted changes against HEAD.
+- `/playermind:swarm`: six player types (new, casual, competitive, exploit hunter, free-to-play, advanced) read the same evidence with their own strategy. Every line is tagged code, calculated, hypothesis, seen live or live test needed. They don't play.
+- `/playermind:hunt`: a step-by-step bug investigation that only runs destructive tests in a test place and stops for approval before sensitive fixes.
+- Two new built-in profiles: `free-to-play` and `advanced`.
+
+Economy:
+
+- New findings: `economy/sell-loop` (sell value at or above price), `economy/dominated-upgrade` (flat income only), `economy/content-runs-out` (high-confidence configs only), `economy/extreme-drop-odds`.
+- Robux prices (`RobuxPrice`, a game pass or product id next to a price, prices under GamePasses/Products/Boosts or in a monetization file) are kept apart from in-game prices. Drains per second aren't income, and price-growth constants (`COST_SCALE`) or values below 1 aren't prices.
+- "Adds nothing" and "dominant strategy" were tried as findings. "Adds nothing" was wrong 8 times out of 8 on real games, and "dominant strategy" (4 times) couldn't be checked without knowing how the game combines multipliers. Both stay as calculations in `/playermind:economy`, where the assumption (multipliers don't stack) is shown.
+
+Measured (details in BENCHMARKS.md): on 25 games cloned after the code freeze, 3 of the 6 findings 0.5.0 adds are correct (3 of 4 security, 0 of 2 economy). Planted bugs for the new rules: 596 of 596 found, 0 of 716 false alarms. 108 tests pass.
+
+Also in 0.5.0, from the hardening pass after 0.4.0:
 
 - Terminal safety: file names and strings from the game can no longer inject ANSI/OSC escape sequences into CLI output, MCP tool text or Markdown reports.
 - Lexer: `\z` line continuations, `\u{…}`/`\x`/decimal escapes and nested backtick interpolation are read correctly, an unterminated string no longer shifts the line numbers of everything after it, and hostile nesting (200,000 levels) is read in milliseconds instead of overflowing the stack.

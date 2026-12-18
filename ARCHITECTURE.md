@@ -2,11 +2,12 @@
 
 ```
 Claude Code
- ├─ skills/                     10 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 15 tools, no network listener
+ ├─ skills/                     16 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 20 tools, no network listener
         │
         ▼
-   ops.ts  ─────────────── same operations back the CLI (dist/cli.js)
+   ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
+                            ops-intel: security, economy, map, impact, swarm
         │
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
    ├─ scan/scanner.ts       walk files: .gitignore, user excludes, secret deny-list, no symlink following
@@ -15,10 +16,14 @@ Claude Code
    ├─ luau/table.ts         constant tables without execution (arithmetic folding, field assignments)
    ├─ analyze/fileAnalysis  per-file mechanics, remotes, handlers, DataStore calls, economy candidates
    ├─ analyze/project.ts    merge, require resolution, economy model, game type; per-file cache
+   ├─ analyze/flow.ts       cross-module data flow: per-function summaries joined through require
+   │                        aliases into chains (remote → A.f → B.g → write), at most 6 calls deep
    ├─ checks/static.ts      level A rules → findings
    ├─ checks/tests.ts       creator test commands (argv only, timeout, minimal env, redacted output)
    ├─ checks/trust.ts       approval of exact test commands, stored outside the project
    ├─ economy/simulate.ts   level B economy model and overrides
+   ├─ economy/intel.ts      payback per item, buying strategies per profile, sell-back loops,
+                            drop odds, Robux products kept apart, free-to-play vs paid
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes
@@ -45,6 +50,19 @@ Everything lives in the project's `.playermind/` folder, which has its own `.git
 | `reports/` | friction maps |
 
 JSON files are written atomically (temp file + rename) with mode 0600. SQLite was considered and rejected for the MVP: the data is small, JSON keeps Node built-ins as the only dependency, and runs stay readable and diffable.
+
+## How a call chain is found
+
+Each server file records small summaries of its own functions while it is read: which arguments reach a server-state write with no check (`writes`), and which are handed on unchecked to another function (`forwards`). These summaries are cached with the rest of the file's analysis, so a chain costs nothing extra on a warm run.
+
+`analyze/flow.ts` joins them. A call is resolved in this order, and anything ambiguous stays unresolved on purpose:
+
+1. `X.f()` where `local X = require(...)` points at a known file: the member `f` of that module.
+2. A bare `f()`: only a function of the same file. It never jumps to another file.
+3. `Service.f()` or `self:f()` defined in the same file.
+4. `Service.f()` elsewhere: only when exactly one function in the project has that table name (or a module file named like it).
+
+A chain stops at the first function that checks the value, after 6 calls, or at a call it can't resolve. The finding lists every hop with `file:line`.
 
 ## Decisions
 
