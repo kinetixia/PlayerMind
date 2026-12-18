@@ -1,8 +1,8 @@
 // MCP tool definitions. Schemas are strict (additionalProperties: false) and
 // validated before any handler runs.
-import { opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, isMetric, } from "../ops.js";
+import { opInit, opAnalyze, opHistory, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, isMetric, } from "../ops.js";
 import { METRICS } from "../compare/index.js";
-import { opSecurity, opEconomy, opMap, opImpact, opSwarm } from "../ops-intel.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents } from "../ops-intel.js";
 const obj = (properties = {}, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const s = (description, extra = {}) => ({ type: "string", description, maxLength: 2000, ...extra });
 const b = (description) => ({ type: "boolean", description });
@@ -221,6 +221,22 @@ export const TOOLS = [
         inputSchema: obj(),
         annotations: local,
         run: (root) => opSwarm(root),
+    },
+    {
+        name: "playermind_agents",
+        title: "Player agents (model)",
+        description: "Six player agents (beginner, casual, competitive, explorer, grinder, exploit tester), each with an explicit decision rule and a measurable goal, play through the economy model read from the code and log every decision. Reports quit points, softlocks, monotony, content that runs out, dead currency and possible abuse. Model only: nothing is run in Roblox.",
+        inputSchema: obj({ decisions: { type: "integer", minimum: 0, description: "How many decisions to show per agent (default 6; all are in the data)" } }),
+        annotations: local,
+        run: (root, a) => opAgents(root, typeof a.decisions === "number" ? { decisions: Math.min(40, Math.floor(a.decisions)) } : {}),
+    },
+    {
+        name: "playermind_history",
+        title: "Scan history",
+        description: "Earlier analyses of this project: list them and show what changed between two (new findings, findings that came back after a fix, findings gone, files added/removed/changed). from/to take a scan id or a position (1 = oldest, -1 = latest). clear=true deletes the whole history (ask the creator first).",
+        inputSchema: obj({ from: s("Scan id or position", { maxLength: 64 }), to: s("Scan id or position", { maxLength: 64 }), clear: b("Delete every stored scan") }),
+        annotations: { ...local, idempotentHint: false, destructiveHint: true },
+        run: (root, a) => opHistory(root, { ...(typeof a.from === "string" ? { from: a.from } : {}), ...(typeof a.to === "string" ? { to: a.to } : {}), clear: a.clear === true }),
     },
 ];
 export function validate(schema, value, at = "arguments") {

@@ -19,6 +19,8 @@ export interface PlayerMindConfig {
   exclude: string[];
   maxFileBytes: number;
   tests: TestCommand[];
+  /** how many calls deep a client value is followed through functions (default 6, at most 32) */
+  maxCallDepth?: number;
 }
 
 export const DEFAULT_CONFIG: PlayerMindConfig = {
@@ -41,6 +43,10 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
   if (r.maxFileBytes !== undefined) {
     if (typeof r.maxFileBytes !== "number" || !(r.maxFileBytes > 0) || r.maxFileBytes > 20_000_000) throw new ConfigError("maxFileBytes must be a number between 1 and 20000000");
     cfg.maxFileBytes = r.maxFileBytes;
+  }
+  if (r.maxCallDepth !== undefined) {
+    if (typeof r.maxCallDepth !== "number" || !Number.isInteger(r.maxCallDepth) || r.maxCallDepth < 1 || r.maxCallDepth > 32) throw new ConfigError("maxCallDepth must be a whole number between 1 and 32");
+    cfg.maxCallDepth = r.maxCallDepth;
   }
   if (r.tests !== undefined) {
     if (!Array.isArray(r.tests)) throw new ConfigError("tests must be an array");
@@ -94,7 +100,7 @@ export class Workspace {
    */
   async assertSafe(): Promise<void> {
     const realRoot = await fs.realpath(this.root);
-    for (const d of ["", "profiles", "runs", "comparisons", "reports", "cache"]) {
+    for (const d of ["", "profiles", "runs", "comparisons", "reports", "cache", "history"]) {
       const full = this.p(d);
       const st = await fs.lstat(full).catch(() => null);
       if (!st) continue;

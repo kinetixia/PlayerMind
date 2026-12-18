@@ -1,0 +1,163 @@
+{
+  "name": "set 6 (held out for 0.5.0)",
+  "note": "Cloned on 18 December 2026 after the 0.5.0 code freeze. Commits pinned on the same day; expected findings are the friction findings (static rules + economy) of the version named in expectedFrom.",
+  "expectedFrom": "0.6.0 (identical to 0.5.0 on every game)",
+  "games": [
+    {
+      "repo": "DinHill/BaseGame",
+      "commit": "6c226236546cc564956296be4f8f0ec90ec66684",
+      "expected": [
+        "experience/no-onboarding-guidance@src/client/Controllers/PurchaseController.luau:24"
+      ]
+    },
+    {
+      "repo": "Edimarf09/Dragon-Nest-Tycoon",
+      "commit": "530326c85cb2a98d1bad73fbb4120c66ca0ca152",
+      "expected": []
+    },
+    {
+      "repo": "EngineGames-Development/CircuitVerse-Roblox",
+      "commit": "b34e6a1128eaf12502f6cbb155865bf0899ea299",
+      "expected": []
+    },
+    {
+      "repo": "HBaris/drone-simulation",
+      "commit": "9a9e56f6cce79611448d2c30a727146afd9fdce2",
+      "expected": [
+        "experience/no-onboarding-guidance@src/client/WaypointEditor.client.luau:23"
+      ]
+    },
+    {
+      "repo": "KhalidBA23/Sovereign-Dust-to-Dominion",
+      "commit": "5c0abc39bec9dbe6bd2b570b4fc5877bb5eb739d",
+      "expected": []
+    },
+    {
+      "repo": "Nurzhan-Zhumabekov/jujutsu-kaisen",
+      "commit": "2d763ef9240c823921baeffe85656dcdf545305f",
+      "expected": []
+    },
+    {
+      "repo": "Patch-The-Dev/gun-runner",
+      "commit": "3c8ce1c9292f525196c4892dbf416ad589b59b90",
+      "expected": [
+        "experience/no-onboarding-guidance@src/server/Domain/RequestBudget.luau:3"
+      ]
+    },
+    {
+      "repo": "RifkiFahrezi86/StoneAcademyObby",
+      "commit": "6f55c177f414f0648e9b49fe62c1a346df16a05e",
+      "expected": [
+        "monetization/receipt-not-idempotent@src/ServerScriptService/StoneAcademySystems.server.lua:1330"
+      ]
+    },
+    {
+      "repo": "Viiridiz/Codenames-Roblox",
+      "commit": "f5167e7b82751f948871a735aa8a225b8f954125",
+      "expected": [
+        "data/no-bindtoclose@src/Server/Services/DataService.lua:71",
+        "experience/no-onboarding-guidance@src/Client/Components/Board/Board.lua:45",
+        "integrity/client-decides-trusted-value@src/Server/Services/DataService.lua:85",
+        "integrity/unvalidated-remote-write@src/Server/Services/DataService.lua:85"
+      ]
+    },
+    {
+      "repo": "ddmelo0104/roblox-rpg-game",
+      "commit": "08c927869db07d80329483b36d3e82f79deace6d",
+      "expected": []
+    },
+    {
+      "repo": "dr4wn/currents",
+      "commit": "ed0f9c6591c294834cb40bfd773a784da1587817",
+      "expected": [
+        "integrity/client-chosen-target@src/server/Services/SocialService.lua:37"
+      ]
+    },
+    {
+      "repo": "jh2g/ArcHive-Inc",
+      "commit": "4659a25d11cb7ab5ec944a4efcf77c78a85bc719",
+      "expected": []
+    },
+    {
+      "repo": "kanbara12/roblox-brainrot-01-kanbara12-v3",
+      "commit": "c0d0eba112abd1a3cee164fe9e28697ce659ded8",
+      "expected": [
+        "economy/content-runs-out@src/shared/BootyCatalog.luau:71",
+        "experience/no-onboarding-guidance@src/server/TreasureChuteService.luau:79"
+      ]
+    },
+    {
+      "repo": "kejuaja/roblox-brainrot",
+      "commit": "9dbf8b7f1ae9289ccd6033f2da916881fae4b70f",
+      "expected": []
+    },
+    {
+      "repo": "mcallisterganen-dotcom/AuraFarmObby",
+      "commit": "a517f3e4117ece76a9b7913bd12e412e5bef24e3",
+      "expected": []
+    },
+    {
+      "repo": "przduchu/roblox-obby",
+      "commit": "a2bb04bd6adc914a497615b3e9e37b15cd07d085",
+      "expected": [
+        "experience/no-onboarding-guidance@src/server/commands/PurchaseCommand.luau:5"
+      ]
+    },
+    {
+      "repo": "puchkovs/rb_game",
+      "commit": "76b78ad82a9c02d42c7bddf3caf707b78c329d85",
+      "expected": []
+    },
+    {
+      "repo": "rayner178/data-pipeline-tycoon",
+      "commit": "23b5e0c549be2d038a61dc512e2d1515078fc6b5",
+      "expected": []
+    },
+    {
+      "repo": "santeluca-source/regno-arcano",
+      "commit": "d6ace60c109d91b734bb235d056b31b6027df9e5",
+      "expected": []
+    },
+    {
+      "repo": "seanbud/Bloxero",
+      "commit": "27953377441e84cdbb7423b57eae3a7efa6bd85f",
+      "expected": [
+        "experience/no-onboarding-guidance@src/ReplicatedStorage/WeaponController.lua:30"
+      ]
+    },
+    {
+      "repo": "stormr-doteth/ColorMatchGame",
+      "commit": "90d5236fd91e03654810c38e680a47c048b1a45c",
+      "expected": []
+    },
+    {
+      "repo": "suadalam/arcteryx-beading-tycoon",
+      "commit": "e34862c608bb06fdb189fc8441c515bcd104079e",
+      "expected": [
+        "economy/progression-wall@src/ReplicatedStorage/UpgradeData.luau:515"
+      ]
+    },
+    {
+      "repo": "thetaism/needoh-game",
+      "commit": "f9bbb8d5c25b0e1d1788c29457edf3d623e3d3f6",
+      "expected": [
+        "economy/slow-first-upgrade@sync/ReplicatedStorage/SharedModules/Data/Constants.luau:5"
+      ]
+    },
+    {
+      "repo": "uwponcel/vending-empire",
+      "commit": "354abbef837f5490c1a27d0f8a72dcb18953e93a",
+      "expected": [
+        "experience/no-onboarding-guidance@src/client/Controllers/ShopController.luau:684"
+      ]
+    },
+    {
+      "repo": "zuhairadnansutrisno2502-lab/LogisticsEmpire",
+      "commit": "2860661f3fec56bdf7ce9ea126d0611b6a6f7a7c",
+      "expected": [
+        "experience/no-onboarding-guidance@src/client/Controllers/Store.luau:81",
+        "experience/shop-without-entry-point@src/client/Controllers/Store.luau:119"
+      ]
+    }
+  ]
+}

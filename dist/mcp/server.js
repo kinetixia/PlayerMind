@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { TOOLS, validate } from "./tools.js";
 import { ENGINE_VERSION } from "../version.js";
+import { stopAllTests } from "../checks/tests.js";
 const MAX_MESSAGE_CHARS = 4_000_000;
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export function projectRoot(argv, env) {
@@ -76,6 +77,21 @@ export function serve(root, input = process.stdin, output = process.stdout) {
             const trimmed = line.trim();
             if (!trimmed)
                 return;
+            // Cancellation can't wait its turn behind the request it cancels: requests run one at a
+            // time, so handle it now. The only long-running work is the creator's test commands.
+            if (trimmed.includes('"notifications/cancelled"')) {
+                try {
+                    if (JSON.parse(trimmed)?.method === "notifications/cancelled") {
+                        const n = stopAllTests();
+                        if (n)
+                            process.stderr.write(`[playermind] request cancelled: stopped ${n} test command(s)\n`);
+                        return;
+                    }
+                }
+                catch {
+                    /* fall through to the normal parse error */
+                }
+            }
             chain = chain.then(async () => {
                 let req;
                 try {
@@ -99,6 +115,8 @@ export function serve(root, input = process.stdin, output = process.stdout) {
             });
         });
         rl.on("close", () => {
+            // the client went away: nobody will read the result of a test that is still running
+            stopAllTests();
             chain.then(() => resolve());
         });
     });

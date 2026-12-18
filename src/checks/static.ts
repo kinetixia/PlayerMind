@@ -4,7 +4,7 @@
 import type { Finding, SourceRef, Confidence, EpistemicStatus, Severity, FrictionCategory, CodeContracts } from "../types.js";
 import type { ProjectAnalysis } from "../analyze/project.js";
 import { shortId } from "../util/hash.js";
-import { buildFlow } from "../analyze/flow.js";
+import { buildFlow, MAX_HOPS } from "../analyze/flow.js";
 
 interface Make {
   rule: string;
@@ -75,14 +75,14 @@ function finding(m: Make): Finding {
 
 const ref = (file: string, line: number, endLine = line, instancePath?: string): SourceRef => (instancePath ? { file, lineStart: line, lineEnd: endLine, instancePath } : { file, lineStart: line, lineEnd: endLine });
 
-export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
+export function runStaticChecks(pa: ProjectAnalysis, opts: { maxCallDepth?: number } = {}): Finding[] {
   const out: Finding[] = [];
   const { analyses, index } = pa;
   const facts = analyses.map((a) => ({ path: a.path, scriptType: a.scriptType, f: a.facts }));
   const kinds = new Set(index.mechanics.map((m) => m.kind));
   const fileByPath = new Map(index.files.map((f) => [f.path, f]));
 
-  const flow = buildFlow(pa);
+  const flow = buildFlow(pa, opts.maxCallDepth ? { maxHops: opts.maxCallDepth } : {});
   const remoteAttack = (remote: string): string => `Any player running an exploit client can fire ${remote} with arguments of their choosing, as often as they like.`;
 
   // --- integrity (adversarial profile) ---
@@ -660,6 +660,14 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
       fix: "Add checkpoints that set player.RespawnLocation, and persist the reached stage.",
       retest: "Live: die after stage 2 and confirm you respawn at stage 2.",
     }));
+  }
+  // A search that stopped at a limit says nothing about safety: say where, so "no finding" isn't read as "checked".
+  const cut = flow.incomplete();
+  if (cut.length) {
+    const depth = opts.maxCallDepth ?? MAX_HOPS;
+    const where = cut.slice(0, 5).map((c) => `${c.fn}() at ${c.file}:${c.line}${c.reason === "budget" ? " (work limit)" : ""}`).join(", ");
+    const note = `Partial analysis: ${cut.length} client value(s) passed into ${where}${cut.length > 5 ? ", ..." : ""} were followed for ${depth} calls without reaching a check or a write, and the search stopped there. Whether they are checked further down is unknown. Raise maxCallDepth in .playermind/config.json (up to 32) to follow them further.`;
+    if (!pa.index.unknowns.includes(note)) pa.index.unknowns.push(note);
   }
   return out;
 }

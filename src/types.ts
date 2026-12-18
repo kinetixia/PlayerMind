@@ -182,7 +182,7 @@ export interface ProjectIndex {
   economy: EconomyModel | null;
   excluded: { path: string; reason: string }[];
   unknowns: string[];
-  stats: { filesScanned: number; filesReused: number; luauFiles: number; bytesRead: number };
+  stats: { filesScanned: number; filesReused: number; luauFiles: number; bytesRead: number; analysisFailed?: number };
   /** Code contracts that decide some journeys without playing: see checks/static.ts codeContracts(). */
   contracts?: CodeContracts;
 }

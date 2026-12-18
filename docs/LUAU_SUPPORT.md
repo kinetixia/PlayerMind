@@ -1,0 +1,52 @@
+# What PlayerMind reads in Luau
+
+PlayerMind never runs Luau. It has two readers, both written for this project:
+
+- a **tokenizer** (`src/luau/lexer.ts`) that turns source into names, keywords, numbers, strings and operators with line numbers, so comments and strings never leak into pattern matching;
+- a **constant reader** (`src/luau/table.ts`) that evaluates literal tables and simple arithmetic in config modules (prices, rewards, drop weights) without executing anything.
+
+Everything else (remote handlers, DataStore calls, function summaries, call chains) is pattern matching on tokens in `src/analyze/fileAnalysis.ts`. It is not a full parser, and it doesn't build a syntax tree.
+
+## Supported
+
+| Syntax | Tokenizer | Notes |
+|---|---|---|
+| Comments `--`, `--[[ ]]`, `--[==[ ]==]` | yes | skipped, line numbers kept |
+| Strings `"..."`, `'...'`, escapes (`\n`, `\x41`, `\u{1F600}`, `\65`, `\z`) | yes | unterminated strings stop at the end of the line |
+| Long strings `[[...]]`, `[==[...]==]` | yes | |
+| Interpolated strings `` `a {b} c` `` | yes | read as one string; nested strings and braces inside `{}` are handled (32 levels) |
+| Numbers: `0x1F`, `0b1010`, `1_000_000`, `1e6`, `.5` | yes | |
+| Compound assignment `+= -= *= /= //= %= ^= ..=` | yes | `+=` on a currency counts as a write |
+| Floor division `//`, type cast `::`, `->`, `?`, `|`, `&` | yes | |
+| `type`, `export`, `continue` as names (`type(x)`, `t.type`, `continue = 1`) | yes | contextual keywords, since 0.5.0 |
+| Type annotations, generics, `export type`, `typeof` | yes | read as tokens; types are not checked |
+| `if a then b else c` expressions | yes | tokens only |
+| Attributes `@native`, `@checked` | yes | `@` is skipped |
+| `--!strict`, `--!native` | yes | comments |
+
+The constant reader understands: table constructors (array, `key =` and `[key] =` entries), numbers, strings, booleans, `nil`, unary minus, `+ - * / // % ^`, parentheses, references to earlier module-level constants (`local BASE = 10; Price = BASE * 3`), and later field assignments (`Config.Shop.Price = 50`). Anything else becomes an opaque expression and is never guessed.
+
+## Not supported, and what happens
+
+| Case | Effect |
+|---|---|
+| Values computed by function calls (`math.floor(x * 1.5)`, `getPrice(i)`) or loops | the value stays unknown; economy models skip it |
+| Expressions inside interpolated strings | not analysed (`` `{DataStore:GetAsync(k)}` `` isn't seen as a DataStore call) |
+| Code built at run time (`loadstring`, `require` of a computed path) | `require` is marked `dynamic` and reported as unresolved |
+| Metatables and `__index` inheritance | a method found only through a metatable isn't resolved; a call chain through it stops (and says so) |
+| Real type checking | types are ignored; `x: number` doesn't count as a check that `x` is a number (at run time it isn't one) |
+| Studio-only content (`.rbxl`, `.rbxm`, scripts that exist only in a place file) | not read; listed as excluded |
+
+## When it can't read something
+
+- A file the analyser can't handle (or that disappears between the scan and its analysis) is skipped, and the analysis says `Partial analysis: N script(s) could not be analysed` with the file names. The rest of the project is still analysed.
+- A call chain that stops at the depth limit (6 calls, `maxCallDepth` in config) or the work budget is reported as partial, not as safe.
+- Every finding carries `limits` when the rule knows where it stops looking.
+
+## Robustness
+
+Fuzzed for 0.6.0 with 20,000 nested tables, parentheses and `if` blocks, 5,000 nested functions, 5,000 nested interpolated strings, a 200,000-term expression and random symbol soup: no crash, each under 0.2 s. The tokenizer always moves forward, so it terminates on any input.
+
+## Compatibility tests
+
+`test/luau.test.ts` and `test/audit-060.test.ts` ("modern Luau syntax is read without losing the finding around it") cover the constructs above on real-shaped code: a typed remote handler with `--!strict`, `export type` with generics, interpolation with nested backticks, long strings, `@native`, `::` casts and `//`.

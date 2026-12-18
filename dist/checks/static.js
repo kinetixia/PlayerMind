@@ -1,7 +1,7 @@
 // Static (level A) rules. Each rule states exactly what it saw and how sure
 // it is. Rules about player experience are hypotheses by construction.
 import { shortId } from "../util/hash.js";
-import { buildFlow } from "../analyze/flow.js";
+import { buildFlow, MAX_HOPS } from "../analyze/flow.js";
 /** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
 const RULE_LIMITS = {
     "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and module functions up to 6 calls deep (through require aliases, the same file, or a Service.f name that is unique in the project; a bare f() call never leaves its file). Arguments forwarded with ... aren't followed, and validation done in a wrapper, middleware or framework isn't seen. Writes into the player's settings (music, theme, camera, keybinds), per-frame input (facing direction, mouse, aim) and handlers gated by an admin/staff check aren't reported.",
@@ -51,13 +51,13 @@ function finding(m) {
     };
 }
 const ref = (file, line, endLine = line, instancePath) => (instancePath ? { file, lineStart: line, lineEnd: endLine, instancePath } : { file, lineStart: line, lineEnd: endLine });
-export function runStaticChecks(pa) {
+export function runStaticChecks(pa, opts = {}) {
     const out = [];
     const { analyses, index } = pa;
     const facts = analyses.map((a) => ({ path: a.path, scriptType: a.scriptType, f: a.facts }));
     const kinds = new Set(index.mechanics.map((m) => m.kind));
     const fileByPath = new Map(index.files.map((f) => [f.path, f]));
-    const flow = buildFlow(pa);
+    const flow = buildFlow(pa, opts.maxCallDepth ? { maxHops: opts.maxCallDepth } : {});
     const remoteAttack = (remote) => `Any player running an exploit client can fire ${remote} with arguments of their choosing, as often as they like.`;
     // --- integrity (adversarial profile) ---
     for (const { path, f } of facts) {
@@ -645,6 +645,15 @@ export function runStaticChecks(pa) {
             fix: "Add checkpoints that set player.RespawnLocation, and persist the reached stage.",
             retest: "Live: die after stage 2 and confirm you respawn at stage 2.",
         }));
+    }
+    // A search that stopped at a limit says nothing about safety: say where, so "no finding" isn't read as "checked".
+    const cut = flow.incomplete();
+    if (cut.length) {
+        const depth = opts.maxCallDepth ?? MAX_HOPS;
+        const where = cut.slice(0, 5).map((c) => `${c.fn}() at ${c.file}:${c.line}${c.reason === "budget" ? " (work limit)" : ""}`).join(", ");
+        const note = `Partial analysis: ${cut.length} client value(s) passed into ${where}${cut.length > 5 ? ", ..." : ""} were followed for ${depth} calls without reaching a check or a write, and the search stopped there. Whether they are checked further down is unknown. Raise maxCallDepth in .playermind/config.json (up to 32) to follow them further.`;
+        if (!pa.index.unknowns.includes(note))
+            pa.index.unknowns.push(note);
     }
     return out;
 }

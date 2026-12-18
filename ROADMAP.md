@@ -47,6 +47,9 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 | Knit `Client` methods read as remote handlers | done (0.5.0) | catalogue test |
 | Attack preconditions and impact on every security finding; security report split into confirmed in code / possible / reproduced live | done (0.5.0) | tests; "reproduced" only from live observations |
 | New precise rules: receipts, `InvokeClient`, client-sent price or permission, admin remotes, handler parameter mistakes, client-side stat writes | done (0.5.0) | fires/quiet pair per rule, planted bugs, first-contact precision on new real games |
+| Audit of an outside review: link swaps on Windows, ignore rules through git, orphaned test processes, test folders through links, silent depth cut-off, per-file isolation, honest PASS/FAIL | done (0.6.0) | one regression test per defect ([AUDIT.md](AUDIT.md)) |
+| Benchmarks anyone can rerun: pinned commits and expected findings | done (0.6.0) for set 6 | `node scripts/repro.mjs bench/set6.json`; sets 1 to 5 aren't pinned yet |
+| Recall on real bugs nobody planted | next | needs games with known, fixed security bugs (commit history) |
 
 ### P1: intelligence
 
@@ -66,6 +69,9 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 | Player swarm: six agents (new, casual, competitive, exploit hunter, free-to-play, advanced), each with its own strategy over the same evidence | done (0.5.0), offline part | Every conclusion links to a finding, a calculation or a journey result. Agents don't "play"; anything that needs a running game is listed as a live test to run |
 | Bug hunter workflow: rank suspects, generate scenarios, run live probes when Studio is connected, collect evidence, propose a fix and a regression check, stop for approval before sensitive changes | done (0.5.0) as the `/playermind:hunt` workflow; no live hunt has been recorded yet | Builds on the live protocol and `verify`. Destructive scenarios only in a throwaway place, never against real DataStores |
 | Reusable live test scenarios (shop, inventory, rewards, progression) | next | Needs a tester with Studio to validate the probes |
+| Player agents with written decision rules, measurable goals and decision logs, played through the economy model | done (0.6.0), model only | Problems withheld unless the economy is read with high confidence in a simulator or tycoon: on 25 held-out games every ungated problem came from a misread economy |
+| Scan history: snapshots, diff, findings that came back after a fix | done (0.6.0) | tests: identical scans stored once, fixed and returning findings told apart |
+| Read the code that applies multipliers and rewards, so agents and economy work on games whose config isn't a plain price table | next | the agents' held-out result above is the baseline |
 
 ### P3: long term
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 (18 December 2026)
+
+An audit of 0.5.0 against an outside review, point by point, with a regression test for every real defect: [AUDIT.md](AUDIT.md). Plus player agents with decision logs, and scan history. Findings on real games are unchanged (25 held-out games, identical output); speed is within noise.
+
+Security and reliability fixes:
+
+- Test commands no longer outlive PlayerMind. They used to keep running, with no timeout, after Ctrl+C or when Claude Code closed the server. They're now stopped on exit, on SIGINT/SIGTERM/SIGHUP, when the request is cancelled (`notifications/cancelled`), and when the client disconnects. On Windows the whole process tree is stopped (`taskkill /T`).
+- A custom profile in `.playermind/profiles/` that was a link to another file printed the start of that file in an error. Profiles are now read like PlayerMind's other JSON: links refused, errors never quote content.
+- `.playermindignore` now also applies when compare or impact read an old git revision. Before, an excluded folder was read back from history.
+- A test command's folder must really be inside the project (a link out of it is refused, and the run is BLOCKED).
+- Files are checked before and after opening on every platform, so a file swapped for a link or junction in between is refused on Windows too (no `O_NOFOLLOW` there). Folders are re-checked before they're listed. Reads stop at the size limit even if a file grows.
+- One script that can't be read or analysed no longer stops the analysis: it's skipped and reported as partial.
+- A call chain cut at the depth limit used to look the same as a checked value. It's now reported as partial analysis, the limit is configurable (`maxCallDepth`, 1 to 32, default 6), and each search has a work budget.
+
+Honest labels (no stored format changes):
+
+- Runs show a test status: PASS or FAIL only when something executed (approved test commands or a live Studio run), BLOCKED when it couldn't run, NOT_VERIFIED for a code reading or a calculation (with what it said). Before, a calculation could show `PASS`.
+- Findings show a certainty: CONFIRMED, LIKELY, POTENTIAL or NOT_VERIFIED, and say "not reproduced in Studio" unless a live run says otherwise.
+- The approval prompt for test commands shows the folder, the timeout, and that the command isn't sandboxed.
+
+New commands (and MCP tools):
+
+- `/playermind:agents`: beginner, casual, competitive, explorer, grinder and exploit tester. Each follows a written decision rule toward a measurable goal through the economy model and logs every decision with its reason; reports quit points, softlocks, monotony, content running out, currency with nothing to spend it on, and abuse (sell-back above cost, free power-ups, extreme multipliers). Model only. Measured on 25 held-out games first: when the economy reading was uncertain every agent problem was wrong, so problems are only shown for high-confidence economies in simulators and tycoons, and otherwise kept as leads in the JSON output.
+- `/playermind:history`: every analysis that changes the result stores a small snapshot (no source text). Compare any two: new findings, findings that **came back** after a fix, findings gone, files added/removed/changed. `/playermind:analyze` now ends with a one-line summary of what changed since the previous different scan. `clear` deletes the history.
+
+Benchmarks:
+
+- Set 6 reproduced from scratch: 18 findings against 13, 6 added and 1 removed, as published. Commits are now pinned in `bench/set6.json`, and `node scripts/repro.mjs bench/set6.json` clones by commit and checks every game (25 of 25 match).
+
+Docs: [AUDIT.md](AUDIT.md), [docs/LUAU_SUPPORT.md](docs/LUAU_SUPPORT.md) (what the Luau reader handles and what it doesn't), known limits in [SECURITY.md](SECURITY.md).
+
 ## 0.5.0 (18 December 2026)
 
 From a game scanner toward a game intelligence tool: security that follows data across modules, economy maths you can check, a system map, update impact and a player swarm. Measured on 89 real games, numbers in [BENCHMARKS.md](BENCHMARKS.md). Nothing here sends data anywhere or adds dependencies.

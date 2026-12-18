@@ -51,12 +51,65 @@ export async function readTextInside(root, rel, maxBytes = 2_000_000) {
     const real = await fs.realpath(abs);
     if (!isInside(await fs.realpath(root), real))
         throw new PathSafetyError(`symlink escapes project root: ${rel}`);
-    const st = await fs.stat(real);
-    if (!st.isFile())
-        throw new PathSafetyError(`not a file: ${rel}`);
-    if (st.size > maxBytes)
-        throw new PathSafetyError(`file too large (${st.size} bytes): ${rel}`);
-    return fs.readFile(real, "utf8");
+    return (await readFileNoFollow(real, maxBytes)).toString("utf8");
+}
+function fsError(message, code) {
+    return Object.assign(new Error(message), { code });
+}
+/**
+ * Read a regular file without following a symlink, and never more than max bytes.
+ *
+ * Two guards, so the same protection holds on every platform:
+ * 1. On POSIX, open() gets O_NOFOLLOW: a symlink as the last path component fails with ELOOP.
+ * 2. Everywhere (Windows has no O_NOFOLLOW): the file is lstat'ed first and the opened handle is
+ *    fstat'ed after. If the device or inode differ, the path was swapped (for a symlink, a junction
+ *    or another file) between the check and the open, and the read is refused.
+ * The read stops at max + 1 bytes, so a file that grows after the check can't make it read more.
+ *
+ * Limits, documented in SECURITY.md: folders above the file are not re-checked here (callers check
+ * them), hard links can't be told apart from ordinary files, and on file systems without stable
+ * inode numbers (FAT, some network drives report 0) guard 2 can't see a swap.
+ */
+export async function readFileNoFollow(file, max, opts = {}) {
+    const before = await fs.lstat(file, { bigint: true });
+    if (before.isSymbolicLink())
+        throw fsError("refusing to follow a symlink", "ELOOP");
+    if (!before.isFile())
+        throw fsError("not a regular file", "ENOTFILE");
+    if (before.size > BigInt(max))
+        throw fsError("larger than the size limit", "EFBIG");
+    await opts.afterCheck?.();
+    const noFollow = !opts.noOpenFlag && process.platform !== "win32" ? (fsConstants.O_NOFOLLOW ?? 0) : 0;
+    const h = await fs.open(file, fsConstants.O_RDONLY | noFollow);
+    try {
+        const st = await h.stat({ bigint: true });
+        if (!st.isFile())
+            throw fsError("not a regular file", "ENOTFILE");
+        if (st.dev !== before.dev || st.ino !== before.ino)
+            throw fsError("the file was replaced while it was being opened", "ECHANGED");
+        const cap = Math.min(max + 1, Number(st.size) + 1);
+        let buf = Buffer.alloc(cap);
+        let len = 0;
+        for (;;) {
+            if (len === buf.length) {
+                if (buf.length > max)
+                    break;
+                const grown = Buffer.alloc(Math.min(max + 1, buf.length * 2));
+                buf.copy(grown, 0, 0, len);
+                buf = grown;
+            }
+            const { bytesRead } = await h.read(buf, len, buf.length - len, null);
+            if (bytesRead === 0)
+                break;
+            len += bytesRead;
+        }
+        if (len > max)
+            throw fsError("grew past the size limit while being read", "EFBIG");
+        return buf.subarray(0, len);
+    }
+    finally {
+        await h.close();
+    }
 }
 /** Atomic JSON write: temp file in the same dir, then rename. */
 export async function writeJsonAtomic(file, data) {
@@ -86,11 +139,16 @@ export async function readJson(file, maxBytes = 50_000_000) {
             throw new PathSafetyError(`not a file: ${path.basename(file)}`);
         if (st.size > maxBytes)
             throw new PathSafetyError(`file too large: ${path.basename(file)}`);
-        text = await fs.readFile(file, "utf8");
+        text = (await readFileNoFollow(file, maxBytes)).toString("utf8");
     }
     catch (err) {
-        if (err.code === "ENOENT")
+        const code = err.code;
+        if (code === "ENOENT")
             return null;
+        if (code === "ELOOP" || code === "ECHANGED")
+            throw new PathSafetyError(`refusing to follow a symlink: ${path.basename(file)}`);
+        if (code === "EFBIG")
+            throw new PathSafetyError(`file too large: ${path.basename(file)}`);
         throw err;
     }
     try {

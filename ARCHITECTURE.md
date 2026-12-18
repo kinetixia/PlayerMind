@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     16 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 20 tools, no network listener
+ ├─ skills/                     18 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 22 tools, no network listener
         │
         ▼
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
@@ -17,7 +17,8 @@ Claude Code
    ├─ analyze/fileAnalysis  per-file mechanics, remotes, handlers, DataStore calls, economy candidates
    ├─ analyze/project.ts    merge, require resolution, economy model, game type; per-file cache
    ├─ analyze/flow.ts       cross-module data flow: per-function summaries joined through require
-   │                        aliases into chains (remote → A.f → B.g → write), at most 6 calls deep
+   │                        aliases into chains (remote → A.f → B.g → write), 6 calls deep by default
+   │                        (maxCallDepth), 5,000 functions per search; cut searches are reported
    ├─ checks/static.ts      level A rules → findings
    ├─ checks/tests.ts       creator test commands (argv only, timeout, minimal env, redacted output)
    ├─ checks/trust.ts       approval of exact test commands, stored outside the project
@@ -27,9 +28,12 @@ Claude Code
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes
+   ├─ agents/               rule-based player agents played through the economy model, with decision logs
+   ├─ history/              scan snapshots (format 1, last 50) and diffs: new, gone, came back
    ├─ compare/              snapshots from working tree, git objects or worktrees; verdicts
    └─ report/               compact Markdown for Claude; offline HTML for people;
-                            verdict.ts turns status into confirmed / suspected / worth a look and sorts by impact
+                            verdict.ts: certainty (CONFIRMED / LIKELY / POTENTIAL / NOT_VERIFIED) for findings,
+                            test status (PASS / FAIL / BLOCKED / NOT_VERIFIED) for runs, sort by impact
 ```
 
 ## Storage
@@ -48,6 +52,7 @@ Everything lives in the project's `.playermind/` folder, which has its own `.git
 | `comparisons/*.json` | comparisons |
 | `memory.json` | short facts from runs, each tied to the run's validity |
 | `reports/` | friction maps |
+| `history/scan-*.json` | one snapshot per analysis whose result changed (finding ids, rules, locations, file hashes; no source) |
 
 JSON files are written atomically (temp file + rename) with mode 0600. SQLite was considered and rejected for the MVP: the data is small, JSON keeps Node built-ins as the only dependency, and runs stay readable and diffable.
 
@@ -62,7 +67,7 @@ Each server file records small summaries of its own functions while it is read: 
 3. `Service.f()` or `self:f()` defined in the same file.
 4. `Service.f()` elsewhere: only when exactly one function in the project has that table name (or a module file named like it).
 
-A chain stops at the first function that checks the value, after 6 calls, or at a call it can't resolve. The finding lists every hop with `file:line`.
+A chain stops at the first function that checks the value, at a call it can't resolve, after 6 calls (`maxCallDepth`, up to 32) or after 5,000 functions visited. The finding lists every hop with `file:line`. A search that stopped at a limit isn't treated as "checked": the analysis lists it as partial.
 
 ## Decisions
 

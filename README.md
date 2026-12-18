@@ -10,10 +10,10 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 
 | You ask | PlayerMind does | How sure it is |
 |---|---|---|
-| `/playermind:start` | First run: sets up, analyses, and shows the three findings that matter most with evidence and a proposed fix | Each finding says whether it's confirmed, suspected or just worth a look, and what that rests on |
+| `/playermind:start` | First run: sets up, analyses, and shows the three findings that matter most with evidence and a proposed fix | Each finding has a certainty (CONFIRMED, LIKELY, POTENTIAL or NOT_VERIFIED) and says what it rests on; nothing is called reproduced unless a live run did it |
 | `/playermind:analyze` | Indexes Luau + Rojo files, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
 | `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
-| `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP |
+| `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP. PASS or FAIL only when something ran; a reading or a calculation is NOT_VERIFIED |
 | `/playermind:friction` | Writes a friction map (Markdown + an offline HTML page) | Severity, affected profiles, evidence, confidence, fix and retest steps for each finding |
 | `/playermind:compare` | Compares a baseline with a variant: a git revision, your uncommitted edits, a worktree, or a "what if this price were 30" override | Reports `supports`, `rejects` or `cannot-determine`, plus every confounding change |
 | `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
@@ -22,10 +22,14 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
 | `/playermind:impact` | What an update touches: changed files, systems that depend on them, security findings resolved or new, broken requires, economy values that moved | Static comparison of two revisions; says what to retest live |
 | `/playermind:swarm` | Six player types (new, casual, competitive, exploit hunter, free-to-play, advanced) look at the same evidence with their own strategy | Every line is tagged code, calculated, hypothesis, seen live or live test needed. Nobody plays |
+| `/playermind:agents` | Six player agents (beginner, casual, competitive, explorer, grinder, exploit tester) with written decision rules play through your economy and log every decision: where they quit, get stuck, grind with nothing new, or find an abuse | A model of your config, not gameplay. Problems are withheld when the economy reading is too uncertain (measured: [BENCHMARKS.md](BENCHMARKS.md)) |
+| `/playermind:history` | What changed since an earlier scan: new findings, findings that came back after a fix, findings gone, files changed | Exact comparison of stored scans; "gone" isn't proof of a fix |
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
 ## Measured on real games
+
+Version 0.6.0 ([AUDIT.md](AUDIT.md)): every point of an outside review checked against the code; 6 real defects fixed with regression tests (the worst: test commands that kept running after PlayerMind stopped, and a linked profile file that leaked the start of any readable file). The held-out benchmark reproduces exactly from pinned commits (`node scripts/repro.mjs bench/set6.json`, 25 of 25 games).
 
 From [BENCHMARKS.md](BENCHMARKS.md), version 0.5.0 on 89 games:
 

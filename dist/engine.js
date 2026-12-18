@@ -18,6 +18,8 @@ import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
 import { ENGINE_VERSION } from "./version.js";
 import { redact, redactDeep } from "./util/redact.js";
+import { verificationOf } from "./report/verdict.js";
+import { recordScan } from "./history/index.js";
 export class EngineError extends Error {
 }
 export class Engine {
@@ -73,13 +75,15 @@ export class Engine {
         const unchanged = !!usable && scan.files.every((f) => f.reused || previous?.get(f.path)?.sha256 === f.sha256) && scan.files.length === usable.scan.length && live.size === Object.keys(usable.analyses).length && cache.size === live.size;
         if (!unchanged)
             await writeJsonAtomic(cachePath, nextCache);
-        const findings = runStaticChecks(analysis);
+        const findings = runStaticChecks(analysis, config.maxCallDepth ? { maxCallDepth: config.maxCallDepth } : {});
         analysis.index.contracts = codeContracts(analysis);
         await writeJsonAtomic(this.ws.p("index.json"), analysis.index);
         await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings });
         const journeys = proposeJourneys(analysis.index, config);
         await writeJsonAtomic(this.ws.p("journeys.json"), journeys);
-        return { index: analysis.index, findings, journeys, analysis };
+        // history is a convenience: a failure to store a snapshot never fails the analysis
+        const recorded = await recordScan(this.ws, analysis.index, findings).catch(() => null);
+        return { index: analysis.index, findings, journeys, analysis, recorded };
     }
     async loadIndex() {
         return readJson(this.ws.p("index.json"));
@@ -242,7 +246,7 @@ export class Engine {
                 for (const t of covering)
                     results.push(await runTestCommand(this.ws.root, t));
                 for (const r of results) {
-                    run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: `test:${r.name}`, summary: `${r.passed ? "PASSED" : r.timedOut ? "TIMED OUT" : "FAILED"} (exit ${r.exitCode}, ${r.durationMs} ms)`, data: { outputTail: r.outputTail }, status: "confirmed" });
+                    run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: `test:${r.name}`, summary: `${r.passed ? "PASSED" : r.timedOut ? "TIMED OUT" : "FAILED"} (exit ${r.exitCode}, ${r.durationMs} ms)`, data: { outputTail: r.outputTail, exitCode: r.exitCode, timedOut: r.timedOut, passed: r.passed }, status: "confirmed" });
                 }
                 run.metrics.testsPassed = results.filter((r) => r.passed).length;
                 run.metrics.testsFailed = results.filter((r) => !r.passed).length;
@@ -393,7 +397,8 @@ export class Engine {
             return;
         const facts = (await readJson(this.ws.p("memory.json"))) ?? [];
         const m = run.metrics;
-        const parts = [`${run.journeyId} as ${run.profileId} at ${run.level}: ${run.outcome.toUpperCase()}`];
+        const v = verificationOf(run);
+        const parts = [`${run.journeyId} as ${run.profileId} at ${run.level}: ${v.status} (${v.basis})`];
         if (m.secondsToFirstItem !== undefined && m.secondsToFirstItem !== null)
             parts.push(`first item "${m.firstItem}" affordable after ~${m.secondsToFirstItem}s`);
         if (m.actionsToFirstItem !== undefined && m.actionsToFirstItem !== null)

@@ -3,8 +3,8 @@
 import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
-import { opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
-import { opSecurity, opEconomy, opMap, opImpact, opSwarm } from "./ops-intel.js";
+import { opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents } from "./ops-intel.js";
 import { ENGINE_VERSION } from "./version.js";
 const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
 
@@ -29,11 +29,13 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
   impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
   swarm                         six player agents read the same evidence with different goals
+  agents [--decisions N]        six rule-based player agents play through the economy model (model only)
+  history [--from ID] [--to ID] [--clear]   earlier scans and what changed between them
   memory                        still-valid facts from earlier experiments
   status                        project, index and experiment status
   doctor                        diagnose setup
 Global: --root DIR  --json`;
-const BOOL = new Set(["force", "allow-exec", "fresh", "json", "no-html", "help"]);
+const BOOL = new Set(["force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 export function parseArgs(argv) {
     const a = { _: [], flags: {}, multi: {} };
     for (let i = 0; i < argv.length; i++) {
@@ -177,6 +179,16 @@ export async function main(argv) {
             case "swarm":
                 res = await opSwarm(root);
                 break;
+            case "agents": {
+                const n = str(args, "decisions");
+                res = await opAgents(root, n !== undefined && /^\d+$/.test(n) ? { decisions: Math.min(40, Number(n)) } : {});
+                break;
+            }
+            case "history": {
+                const f = str(args, "from"), t = str(args, "to");
+                res = await opHistory(root, { ...(f ? { from: f } : {}), ...(t ? { to: t } : {}), clear: !!args.flags.clear });
+                break;
+            }
             case "memory":
                 res = await opMemory(root);
                 break;

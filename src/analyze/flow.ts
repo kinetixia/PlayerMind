@@ -28,11 +28,23 @@ export interface Flow {
   requiredBy(file: string): string[];
   /** files `file` requires, directly (resolved only) */
   requires(file: string): string[];
+  /** searches that gave up at the depth or work limit instead of reaching an answer; the result there is unknown, not "safe" */
+  incomplete(): { file: string; line: number; fn: string; reason: "depth" | "budget" }[];
 }
 
+/** default depth of a call chain; configurable with maxCallDepth in .playermind/config.json */
 export const MAX_HOPS = 6;
+/** functions visited per search: bounds the cost on large, densely connected projects */
+export const MAX_VISITS = 5_000;
 
-export function buildFlow(pa: ProjectAnalysis): Flow {
+export interface FlowOptions {
+  maxHops?: number;
+  maxVisits?: number;
+}
+
+export function buildFlow(pa: ProjectAnalysis, opts: FlowOptions = {}): Flow {
+  const maxHops = opts.maxHops ?? MAX_HOPS;
+  const maxVisits = opts.maxVisits ?? MAX_VISITS;
   const byFile = new Map<string, SinkRef[]>();
   const byName = new Map<string, SinkRef[]>();
   for (const a of pa.analyses) {
@@ -94,10 +106,20 @@ export function buildFlow(pa: ProjectAnalysis): Flow {
   };
 
   const memo = new Map<string, Hop[] | null>();
-  const reach = (sink: SinkRef, arg: number, depth = 0, seen = new Set<string>()): Hop[] | null => {
+  const cut: { file: string; line: number; fn: string; reason: "depth" | "budget" }[] = [];
+  const cutSeen = new Set<string>();
+  // per top-level search: did it stop at a limit somewhere, and how much work has it done
+  let hitDepth = false;
+  let visits = 0;
+  const step = (sink: SinkRef, arg: number, depth: number, seen: Set<string>): Hop[] | null => {
     const key = `${sink.path}|${sink.line}|${arg}`;
     if (memo.has(key)) return memo.get(key)!;
-    if (depth > MAX_HOPS || seen.has(key)) return null;
+    if (seen.has(key)) return null; // a cycle: the same function and argument again adds nothing
+    if (depth > maxHops) {
+      hitDepth = true;
+      return null;
+    }
+    if (++visits > maxVisits) return null;
     seen.add(key);
     const name = `${sink.qual ? `${moduleLabel(sink.path, sink.qual)}.` : ""}${sink.fn}`;
     let out: Hop[] | null = null;
@@ -108,7 +130,7 @@ export function buildFlow(pa: ProjectAnalysis): Flow {
         if (f.from !== arg) continue;
         const next = resolve(sink.path, f.fn, f.qual);
         if (!next) continue;
-        const rest = reach(next, f.arg, depth + 1, seen);
+        const rest = step(next, f.arg, depth + 1, seen);
         if (rest) {
           out = [{ file: sink.path, line: sink.line, label: `${name}()` }, ...rest];
           break;
@@ -116,7 +138,21 @@ export function buildFlow(pa: ProjectAnalysis): Flow {
       }
     }
     seen.delete(key);
-    if (depth === 0 || out) memo.set(key, out);
+    // a dead end is only remembered when nothing below it was cut short
+    if (out || (depth === 0 && !hitDepth && visits <= maxVisits)) memo.set(key, out);
+    return out;
+  };
+  const reach = (sink: SinkRef, arg: number): Hop[] | null => {
+    hitDepth = false;
+    visits = 0;
+    const out = step(sink, arg, 0, new Set());
+    if (!out && (hitDepth || visits > maxVisits)) {
+      const k = `${sink.path}|${sink.line}|${arg}`;
+      if (!cutSeen.has(k)) {
+        cutSeen.add(k);
+        cut.push({ file: sink.path, line: sink.line, fn: sink.fn, reason: visits > maxVisits ? "budget" : "depth" });
+      }
+    }
     return out;
   };
 
@@ -125,6 +161,7 @@ export function buildFlow(pa: ProjectAnalysis): Flow {
     reach,
     requiredBy: (file) => [...(rdeps.get(file) ?? [])].sort(),
     requires: (file) => [...(deps.get(file) ?? [])].sort(),
+    incomplete: () => [...cut],
   };
 }
 

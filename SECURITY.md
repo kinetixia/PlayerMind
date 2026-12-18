@@ -11,11 +11,12 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 | Risk | Mitigation |
 |---|---|
 | Path traversal through tool arguments (`../`, absolute paths, drive letters, UNC) | `resolveInside` rejects them; ids (runs, profiles, journeys) must match a strict pattern; tests cover Windows and POSIX forms |
-| Symlinks pointing outside the project | The scanner doesn't follow symlinks (files are opened with `O_NOFOLLOW` where the OS supports it); direct reads check the real path is inside the project |
+| Symlinks and junctions pointing outside the project | The scanner doesn't follow links. Every file is checked with `lstat` before it's opened and its open handle with `fstat` after: if the two differ (a file swapped for a link or junction in between), the read is refused. This works on Windows too, where `O_NOFOLLOW` doesn't exist; on Linux and macOS files are also opened with `O_NOFOLLOW`. Folders are re-checked (not a link, real path inside the project) right before they're listed. Direct reads check the real path is inside the project |
+| Ignore rules bypassed through another route | `.playermindignore`, `exclude` and the secret-file patterns apply to the working tree and to old revisions read from git (`compare`, `impact`) alike |
 | Executing project code during indexing | Never happens: Luau is tokenised and constant tables are parsed without evaluation |
-| Running commands from a hostile project | A downloaded project can ship its own `.playermind/config.json`, so test commands only run after the creator approves the exact argv list. The approval hash is stored outside the project (user config folder) and is invalidated when the commands change. Commands run as argv arrays (no shell), inside the project, with a timeout that kills the whole process group, and with a minimal environment (no API keys or tokens from the parent shell). The plugin doesn't pre-approve the tools that run or approve them |
+| Running commands from a hostile project | A downloaded project can ship its own `.playermind/config.json`, so test commands only run after the creator approves the exact argv list and folder, shown with their timeout and a plain statement of what they can do. The approval hash is stored outside the project (user config folder) and is invalidated when the commands or folder change. Commands run as argv arrays (no shell), in a folder whose real path is inside the project, with a timeout that kills the whole process tree (`taskkill /T` on Windows), and with a minimal environment (no API keys or tokens from the parent shell). They are also stopped when PlayerMind exits or is interrupted, when Claude Code cancels the request, and when it closes the MCP server. The plugin doesn't pre-approve the tools that run or approve them |
 | A hostile `.git/config` (fsmonitor, filters, hooks, pagers) | Only object-reading git plumbing is used (`rev-parse`, `ls-tree`, `cat-file`, `diff-index` without refresh), always with `core.fsmonitor=false`, hooks pointed at an empty path, no pager, no external diff or textconv, and `GIT_DIR`-style overrides removed from the environment |
-| A `.playermind/` folder that's a symlink | Refused before any read or write, as are linked sub-folders; PlayerMind's JSON files are never read through a symlink, and JSON errors never echo file content |
+| A `.playermind/` folder that's a symlink | Refused before any read or write, as are linked sub-folders; PlayerMind's JSON files (custom profiles and scan history included) are never read through a symlink, and JSON errors never echo file content |
 | Hostile ignore files (catastrophic regex backtracking, invalid patterns) | Gitignore patterns are matched by a linear-time state machine, not regular expressions; ignore files over 1 MB are skipped |
 | Huge or deep projects | At most 25,000 source files, 512 MB of source (counted the same way on cold and warm runs) and 64 folder levels are scanned; the rest is reported as excluded, and the analysis says it's partial |
 | Terminal escape sequences in file names or game strings | CLI text output, MCP tool text and Markdown reports have ANSI/OSC escapes and control characters stripped, so a hostile project can't rewrite your terminal or hide lines |
@@ -27,6 +28,15 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 | Oversized inputs | File size limit (`maxFileBytes`), observation size limit (20 KB), string length limits in tool schemas |
 | Tool argument abuse | Every MCP tool has a strict schema (`additionalProperties: false`, own properties only, so names like `constructor` can't slip through) validated before the handler runs. Malformed or oversized messages get an error reply and never stop the server |
 | Supply chain | No runtime dependencies. Dev dependencies are TypeScript and Node type definitions only |
+
+## Known limits
+
+Stated plainly so nobody relies on more than is there:
+
+- **Not a sandbox.** Approved test commands run as your user and can read and write anything you can. Approval is the only gate. There is no memory limit: Node has no portable way to cap a child process's memory.
+- **Races on the file system.** The inode check catches a file swapped between check and open on every platform, but not on file systems without stable inode numbers (FAT, some network drives report 0). A folder can still be swapped in the short window between its re-check and its listing. Node has no `openat`, so a fully race-free walk would need native code. Exploiting any of this needs a process already running on your machine as you.
+- **Hard links** look like ordinary files and can't be told apart. Git doesn't create them, so a cloned project can't ship one.
+- **Scan history** (`.playermind/history/`) stores finding ids, titles, rule names, severities, locations and per-file hashes, never source text or config values. `/playermind:history clear` deletes it.
 
 ## Game-integrity checks are not a security audit
 

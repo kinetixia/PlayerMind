@@ -122,6 +122,21 @@ What each one can and can't tell you:
 - **Swarm** agents don't play. Every line is tagged *code*, *calculated*, *hypothesis* or *live test needed*.
 - **Hunt** only runs destructive tests in a throwaway test place, never in a published game or against real DataStores.
 
+## 9. Player agents and scan history (0.6.0)
+
+```
+/playermind:agents              # six rule-based players go through your economy; each decision logged with its reason
+/playermind:agents 40           # show up to 40 decisions per agent
+/playermind:history             # list stored scans and what changed since the previous one
+/playermind:history 1 -1        # oldest vs latest
+/playermind:history clear       # delete the stored scans
+```
+
+- **Agents** follow fixed rules (the beginner always saves for the cheapest thing and gives up past 3x its patience; the competitive player buys the best income per coin; the explorer tries every shop section; the grinder buys what pays back fastest). They show where a rule leads with your numbers, not what real players do. When the economy was read with low or medium confidence, or the game isn't a simulator or tycoon, problems are withheld and the report says why.
+- **History** stores a snapshot only when the result changes. "Came back" means a finding an earlier scan had, a later one didn't, and the latest has again: a fix that was undone.
+- **Test status** in every run: PASS / FAIL only when your test commands or a live Studio run executed; BLOCKED when they couldn't; NOT_VERIFIED for a code reading or a calculation, with what it said.
+- **`maxCallDepth`** in `.playermind/config.json` (default 6, up to 32): how many function calls deep a client value is followed. When a search stops at the limit, the analysis says so instead of treating the value as checked.
+
 ## Profiles
 
 ```

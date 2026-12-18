@@ -12,6 +12,7 @@ import { writeTextAtomic, readJson, exists } from "./util/fsSafe.js";
 import { isGitRepo } from "./compare/sources.js";
 import { isTrusted, testsHash, trustTests, describeCommands, trustFilePath } from "./checks/trust.js";
 import { ENGINE_VERSION } from "./version.js";
+import { listSnapshots, diffStored, clearHistory, diffMarkdown } from "./history/index.js";
 export async function opInit(root) {
     const e = new Engine(root);
     const { created } = await e.ws.init();
@@ -31,8 +32,14 @@ export async function opAnalyze(root, opts = {}) {
     const e = new Engine(root);
     const r = await e.analyze(opts);
     const top = r.findings.slice(0, 8).map((f) => `- ${findingLine(f)}`);
+    let since = "";
+    if (r.recorded) {
+        const d = await diffStored(e.ws).catch(() => null);
+        if (d)
+            since = `\n\nSince the previous different scan (${d.from.at.slice(0, 16).replace("T", " ")} UTC): ${d.introduced.length} new finding(s)${d.returned.length ? `, ${d.returned.length} of them back after a fix` : ""}, ${d.fixed.length} gone; ${d.files.added.length} file(s) added, ${d.files.removed.length} removed, ${d.files.changed.length} changed. Details: /playermind:history.`;
+    }
     return {
-        text: `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}`,
+        text: `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}${since}`,
         data: { gameType: r.index.gameType, mechanics: r.index.mechanics.length, findings: r.findings.length, journeys: r.journeys.map((j) => j.id) },
     };
 }
@@ -274,4 +281,24 @@ export function parseOverrides(pairs) {
 }
 export function isMetric(m) {
     return METRICS.includes(m);
+}
+/** Stored scans: list them, compare two, or delete them all. */
+export async function opHistory(root, o = {}) {
+    const e = new Engine(root);
+    await e.requireInit();
+    if (o.clear) {
+        const n = await clearHistory(e.ws);
+        return { text: `Deleted ${n} stored scan(s) from .playermind/history/. The next analysis starts a new history.`, data: { deleted: n } };
+    }
+    await e.analyze();
+    const all = await listSnapshots(e.ws);
+    if (o.from || o.to) {
+        const d = await diffStored(e.ws, o.from, o.to);
+        return d ? { text: diffMarkdown(d), data: d } : { text: "Need two stored scans to compare.", data: null };
+    }
+    if (all.length < 2)
+        return { text: `${all.length} scan stored so far. A new one is kept each time an analysis gives a different result (files or findings changed); compare them here once there are two.`, data: { scans: all.length } };
+    const d = await diffStored(e.ws);
+    const list = all.slice(-10).map((s, i, arr) => `${all.length - arr.length + i + 1}. ${s.id} | ${s.at.slice(0, 16).replace("T", " ")} UTC${s.revision ? ` | ${s.revision}` : ""} | ${s.findings.length} finding(s), ${Object.keys(s.files).length} source file(s)`);
+    return { text: `${all.length} stored scan(s) (latest 10; at most 50 are kept):\n${list.join("\n")}\n\n${d ? diffMarkdown(d) : ""}`, data: { scans: all.map((s) => ({ id: s.id, at: s.at, revision: s.revision, findings: s.findings.length })), diff: d } };
 }

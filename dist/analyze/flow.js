@@ -6,8 +6,13 @@
 // the same file, and only then by a table name (Service.f) that is unique in the
 // whole project. A bare call f() never leaves its file.
 // Nothing is executed; a chain is a reading of the code, not a run.
+/** default depth of a call chain; configurable with maxCallDepth in .playermind/config.json */
 export const MAX_HOPS = 6;
-export function buildFlow(pa) {
+/** functions visited per search: bounds the cost on large, densely connected projects */
+export const MAX_VISITS = 5_000;
+export function buildFlow(pa, opts = {}) {
+    const maxHops = opts.maxHops ?? MAX_HOPS;
+    const maxVisits = opts.maxVisits ?? MAX_VISITS;
     const byFile = new Map();
     const byName = new Map();
     for (const a of pa.analyses) {
@@ -79,11 +84,22 @@ export function buildFlow(pa) {
         return cands.length === 1 ? cands[0] : null;
     };
     const memo = new Map();
-    const reach = (sink, arg, depth = 0, seen = new Set()) => {
+    const cut = [];
+    const cutSeen = new Set();
+    // per top-level search: did it stop at a limit somewhere, and how much work has it done
+    let hitDepth = false;
+    let visits = 0;
+    const step = (sink, arg, depth, seen) => {
         const key = `${sink.path}|${sink.line}|${arg}`;
         if (memo.has(key))
             return memo.get(key);
-        if (depth > MAX_HOPS || seen.has(key))
+        if (seen.has(key))
+            return null; // a cycle: the same function and argument again adds nothing
+        if (depth > maxHops) {
+            hitDepth = true;
+            return null;
+        }
+        if (++visits > maxVisits)
             return null;
         seen.add(key);
         const name = `${sink.qual ? `${moduleLabel(sink.path, sink.qual)}.` : ""}${sink.fn}`;
@@ -98,7 +114,7 @@ export function buildFlow(pa) {
                 const next = resolve(sink.path, f.fn, f.qual);
                 if (!next)
                     continue;
-                const rest = reach(next, f.arg, depth + 1, seen);
+                const rest = step(next, f.arg, depth + 1, seen);
                 if (rest) {
                     out = [{ file: sink.path, line: sink.line, label: `${name}()` }, ...rest];
                     break;
@@ -106,8 +122,22 @@ export function buildFlow(pa) {
             }
         }
         seen.delete(key);
-        if (depth === 0 || out)
+        // a dead end is only remembered when nothing below it was cut short
+        if (out || (depth === 0 && !hitDepth && visits <= maxVisits))
             memo.set(key, out);
+        return out;
+    };
+    const reach = (sink, arg) => {
+        hitDepth = false;
+        visits = 0;
+        const out = step(sink, arg, 0, new Set());
+        if (!out && (hitDepth || visits > maxVisits)) {
+            const k = `${sink.path}|${sink.line}|${arg}`;
+            if (!cutSeen.has(k)) {
+                cutSeen.add(k);
+                cut.push({ file: sink.path, line: sink.line, fn: sink.fn, reason: visits > maxVisits ? "budget" : "depth" });
+            }
+        }
         return out;
     };
     return {
@@ -115,6 +145,7 @@ export function buildFlow(pa) {
         reach,
         requiredBy: (file) => [...(rdeps.get(file) ?? [])].sort(),
         requires: (file) => [...(deps.get(file) ?? [])].sort(),
+        incomplete: () => [...cut],
     };
 }
 /** Show `Inventory.add` rather than `M.add` when a module calls its own table M, module or self. */

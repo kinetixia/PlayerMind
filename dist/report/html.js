@@ -5,7 +5,7 @@
 // plate. Its length says how far it was tested (A = 1 stud, B = 2, C = 3)
 // and its solidity says how sure we are: hypotheses render as ghost parts
 // (Transparency 0.6), the way Studio shows things that aren't really there.
-import { verdictOf, basisOf } from "./verdict.js";
+import { basisOf, certaintyOf, checkedBy, verificationOf, CERTAINTY_MEANING } from "./verdict.js";
 import { createHash } from "node:crypto";
 import { simulateEconomy, THRESHOLDS } from "../economy/simulate.js";
 // The page's only script (filters). The CSP allows exactly this script by
@@ -36,7 +36,7 @@ export function esc(s) {
 const SEV_LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" };
 const LEVEL_STUDS = { "A-static": 1, "B-deterministic": 2, "C-live": 3 };
 const LEVEL_NAME = { "A-static": "Read the code", "B-deterministic": "Checked by numbers or tests", "C-live": "Seen in a Studio playtest" };
-const VERDICT_NAME = { confirmed: "Confirmed", suspected: "Suspected", informational: "Worth a look" };
+const CERTAINTY_NAME = { CONFIRMED: "Confirmed", LIKELY: "Likely", POTENTIAL: "Potential", NOT_VERIFIED: "Not verified" };
 const STATUS_NAME = { observed: "Observed", confirmed: "Confirmed", inferred: "Inferred", hypothetical: "Hypothesis" };
 function studs(n) {
     return `<span class="brick" style="--n:${n}" aria-hidden="true">${"<i></i>".repeat(n)}</span>`;
@@ -53,7 +53,7 @@ function findingHtml(f) {
   <div class="part-face">
     <header>
       <h3>${esc(f.title)}</h3>
-      <p class="meta"><span class="sev">${SEV_LABEL[f.severity]}</span>${studs(LEVEL_STUDS[f.level] ?? 1)}<span>${LEVEL_NAME[f.level]}</span><span class="status" title="${esc(STATUS_NAME[f.provenance.status] ?? "")}, ${esc(f.provenance.confidence)} confidence">${esc(VERDICT_NAME[verdictOf(f)])}: ${esc(basisOf(f))}</span></p>
+      <p class="meta"><span class="sev">${SEV_LABEL[f.severity]}</span>${studs(LEVEL_STUDS[f.level] ?? 1)}<span>${LEVEL_NAME[f.level]}</span><span class="status" title="${esc(CERTAINTY_MEANING[certaintyOf(f)])}. ${esc(STATUS_NAME[f.provenance.status] ?? "")}, ${esc(f.provenance.confidence)} confidence">${esc(CERTAINTY_NAME[certaintyOf(f)])}: ${esc(basisOf(f))}${checkedBy(f) === "live playtest" ? "" : ", not reproduced in Studio"}</span></p>
     </header>
     <p class="evidence">${esc(f.evidence)}</p>
     <dl>
@@ -146,7 +146,7 @@ function journeysHtml(journeys, runs, stale) {
       <h3>${esc(j.title)} <span class="jid">${esc(j.id)}</span></h3>
       <p class="why">${esc(j.rationale)}</p>
       <ol class="stages">${j.steps.map((s) => `<li class="${s.evidence.length ? "" : "no-ev"}"><b>${esc(s.intent)}</b><span>${esc(s.expect)}</span>${s.evidence.length ? "" : `<em>No code evidence for this stage</em>`}</li>`).join("")}</ol>
-      <p class="runline">${r && stale.has(r.id) ? `Last run is stale: it was <strong class="out-inconclusive">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, but the code or settings changed since. Rerun it.` : r ? `Last run: <strong class="out-${esc(r.outcome)}">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, ${esc(LEVEL_NAME[r.level] ?? r.level).toLowerCase()} (${esc(r.createdAt.slice(0, 10))})` : "Not run yet."} Profiles: ${j.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")}</p>
+      <p class="runline">${r && stale.has(r.id) ? `Last run is stale: it was <strong class="out-inconclusive">${esc(r.outcome)}</strong> as ${esc(r.profileId)}, but the code or settings changed since. Rerun it.` : r ? `Last run: <strong class="out-${esc(verificationOf(r).status.toLowerCase())}" title="${esc(verificationOf(r).basis)}">${esc(verificationOf(r).status.replace("_", " ").toLowerCase())}</strong> (${esc(verificationOf(r).basis)}) as ${esc(r.profileId)}, ${esc(LEVEL_NAME[r.level] ?? r.level).toLowerCase()} (${esc(r.createdAt.slice(0, 10))})` : "Not run yet."} Profiles: ${j.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")}</p>
     </div>`;
     })
         .join("")}
@@ -292,7 +292,7 @@ dd{margin:0;max-width:70ch}
 .stages span{display:block;color:var(--ink-2)}
 .stages em{display:block;color:var(--red);font-style:normal;font-size:13px;margin-top:4px}
 .runline{font-size:14px;color:var(--ink-2)}
-.out-pass{color:var(--green)} .out-fail{color:var(--red)} .out-inconclusive{color:var(--ink-2)}
+.out-pass{color:var(--green)} .out-fail{color:var(--red)} .out-inconclusive,.out-not_verified,.out-blocked{color:var(--ink-2)}
 .stairs{width:100%;height:auto;max-width:760px}
 .stairs .axis{stroke:var(--ink-2);stroke-width:2}
 .stairs .step rect{fill:var(--blue)}

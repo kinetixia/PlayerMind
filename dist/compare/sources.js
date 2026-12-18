@@ -9,7 +9,7 @@ import { classify } from "../scan/scanner.js";
 import { IgnoreMatcher } from "../util/ignore.js";
 import { SENSITIVE_PATTERNS, ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { sha256 } from "../util/hash.js";
-import { isInside } from "../util/fsSafe.js";
+import { isInside, readFileNoFollow } from "../util/fsSafe.js";
 const execFileP = promisify(execFile);
 export class SourceError extends Error {
 }
@@ -81,6 +81,11 @@ export async function sourcesFromGit(root, ref, exclude, maxFileBytes) {
     const listing = await git(root, ["ls-tree", "-r", "-z", "--full-tree", "-l", commit]);
     const sensitive = new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS);
     const user = new IgnoreMatcher().addPatterns(exclude);
+    // the working tree's .playermindignore applies to old revisions too, so a folder the creator
+    // keeps out of PlayerMind isn't read back through git history
+    const own = await readFileNoFollow(path.join(root, ".playermindignore"), 1_000_000).catch(() => null);
+    if (own)
+        user.add(own.toString("utf8"));
     const wanted = [];
     for (const entry of listing.split("\0")) {
         if (!entry)

@@ -2,11 +2,10 @@
 // groups of people. Numbers in `params` are assumptions, chosen to be easy
 // to read and change, and every report repeats that.
 
-import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { Profile } from "../types.js";
 import { Workspace, assertSafeId, ConfigError } from "../workspace.js";
-import { writeJsonAtomic } from "../util/fsSafe.js";
+import { writeJsonAtomic, readJson } from "../util/fsSafe.js";
 import { sha256, stableStringify } from "../util/hash.js";
 
 const COMMON_LIMITS = [
@@ -215,7 +214,10 @@ export async function loadProfiles(ws: Workspace): Promise<{ profiles: Profile[]
   for (const name of await ws.listJson("profiles")) {
     const file = ws.p("profiles", name);
     try {
-      const raw = JSON.parse(await fs.readFile(file, "utf8"));
+      // readJson refuses links (a hostile project could point a profile at a private file) and never
+      // echoes file content in its errors (JSON.parse messages quote the start of the input)
+      const raw = await readJson<unknown>(file, 1_000_000);
+      if (raw === null) continue;
       const p = validateProfile(raw, `profiles/${name}`);
       map.set(p.id, p);
     } catch (e) {

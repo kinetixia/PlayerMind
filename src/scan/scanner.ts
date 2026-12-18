@@ -1,8 +1,8 @@
-import { promises as fs, constants as fsc } from "node:fs";
+import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { IgnoreMatcher } from "../util/ignore.js";
 import { SENSITIVE_PATTERNS, ALWAYS_SKIP_DIRS } from "../util/redact.js";
-import { relPosix } from "../util/fsSafe.js";
+import { relPosix, isInside, readFileNoFollow } from "../util/fsSafe.js";
 import { sha256 } from "../util/hash.js";
 import type { FileRecord } from "../types.js";
 import { isRojoDataFile } from "./rojo.js";
@@ -66,33 +66,18 @@ const MAX_DEPTH = 64;
 /** total bytes read per scan; past this the scan stops and says so */
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 
-/** Read a small text file (ignore files). Missing, oversized or odd files read as "". */
+/** Read a small text file (ignore files). Missing, oversized, linked or odd files read as "". */
 async function readSmall(file: string): Promise<string> {
   try {
-    const st = await fs.lstat(file);
-    if (!st.isFile() || st.size > MAX_IGNORE_FILE_BYTES) return "";
-    return await fs.readFile(file, "utf8");
+    return (await readFileNoFollow(file, MAX_IGNORE_FILE_BYTES)).toString("utf8");
   } catch {
     return "";
   }
 }
 
-/** Read a file without following a symlink swapped in after listing, and never more than max bytes. */
-async function readNoFollow(file: string, max: number): Promise<Buffer> {
-  const flags = fsc.O_RDONLY | (process.platform === "win32" ? 0 : fsc.O_NOFOLLOW ?? 0);
-  const h = await fs.open(file, flags);
-  try {
-    const st = await h.stat();
-    if (!st.isFile()) throw Object.assign(new Error("not a regular file"), { code: "ENOTFILE" });
-    if (st.size > max) throw Object.assign(new Error("grew past maxFileBytes"), { code: "EFBIG" });
-    return await h.readFile();
-  } finally {
-    await h.close();
-  }
-}
-
 export async function scanProject(root: string, opts: ScanOptions): Promise<ScanResult> {
   const absRoot = path.resolve(root);
+  const realRoot = await fs.realpath(absRoot);
   const matcher = new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS);
   const userExcludes = new IgnoreMatcher().addPatterns(opts.exclude);
   const files: ScannedFile[] = [];
@@ -113,6 +98,16 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
     if (depth > MAX_DEPTH) {
       excluded.push({ path: relDir, reason: `nested deeper than ${MAX_DEPTH} folders (not scanned)` });
       return;
+    }
+    // A folder can be swapped for a link (or a Windows junction) after its parent was listed.
+    // Re-check it right before listing: still a real folder, still inside the project.
+    if (depth > 0) {
+      const dst = await fs.lstat(dirAbs).catch(() => null);
+      const real = dst && dst.isDirectory() && !dst.isSymbolicLink() ? await fs.realpath(dirAbs).catch(() => null) : null;
+      if (!real || !isInside(realRoot, real)) {
+        excluded.push({ path: relDir, reason: "changed into a link or moved while scanning (not followed)" });
+        return;
+      }
     }
     // pick up nested .gitignore before listing children
     const gi = await readSmall(path.join(dirAbs, ".gitignore"));
@@ -194,7 +189,7 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
       }
       let buf: Buffer;
       try {
-        buf = await readNoFollow(abs, opts.maxFileBytes);
+        buf = await readFileNoFollow(abs, opts.maxFileBytes);
       } catch (e) {
         excluded.push({ path: rel, reason: `unreadable: ${(e as NodeJS.ErrnoException).code ?? "error"}` });
         continue;

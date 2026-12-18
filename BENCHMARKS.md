@@ -2,6 +2,42 @@
 
 Everything here is measured offline with `npm run bench` over the fixtures in `test/fixtures/`. Token counts are **estimates** (about 4 characters per token). They are not counted by a model's tokenizer.
 
+## 0.6.0, run on 18 December 2026 (Node v22.23.5, same machine)
+
+### Reproduction of set 6
+
+Set 6 (25 games, held out for 0.5.0) was cloned again from GitHub and analysed with 0.5.0 (`898cd57`) and the version before it (`d42875d`). Result: 18 findings against 13, 6 added and 1 removed, the same as below. The commits are now pinned with every expected finding in `bench/set6.json`:
+
+```
+npm run build
+node scripts/repro.mjs bench/set6.json            # 25 of 25 games match
+```
+
+It fetches each game by commit (hooks off, nothing built or run), analyses a copy without `.git`, and lists any finding that is missing or new. 0.6.0 gives exactly the same findings as 0.5.0 on all 25 games.
+
+Of the 6 findings 0.5.0 added on set 6, 4 were checked again by hand for this release (Codenames-Roblox price and equipped tag, StoneAcademyObby receipt, currents `Unblock`); the verdicts below hold. The other headline numbers (set 5, planted bugs) weren't rerun: their games aren't pinned, and the planted-bug run takes about 1.5 minutes per game.
+
+### Speed
+
+Cold analysis of the 25 set-6 games, two alternating runs per version:
+
+| | total, run 1 / run 2 | median game |
+|---|---|---|
+| 0.5.0 | 4.54 s / 4.32 s | 109 ms |
+| 0.6.0 | 4.52 s / 4.65 s | 116 ms |
+
+Within run-to-run noise in total; the median game is about 7 ms slower (the history snapshot and the inode check on every file read). Warm re-analysis of all 25: 0.94 s.
+
+### Player agents on real games
+
+Before shipping, the agents ran on the 25 held-out games. 13 games had an economy model; the agents reported **39 problems in 8 games**. Each of the 8 economy models was checked by hand, and **in all 8 the prices or earnings behind the problems were misread**: crafting costs, ability energy costs, tycoon pad numbers and a rebirth constant read as shop prices; coin pick-ups in an obby read as clicks per minute; a catalogue read as a shop. No problem held up.
+
+So problems are only shown when the economy was read with high confidence in a simulator or tycoon; otherwise they're kept as leads in the JSON output and the report says why. With that gate: **2 problems in 1 game** (kanbara brainrot: the same catalogue-as-shop misreading as 0.5.0's wrong `content-runs-out`), both wrong. On the simulator fixture, where the economy is known, the agents' timelines were checked by hand against the config.
+
+The agents are a tool for reasoning about your own config (what happens to a player who always buys the cheapest thing, or one who optimises), not a detector of problems in games PlayerMind reads with low confidence. The economy reading is the part to improve.
+
+A check for "one item with several prices" was tried in the exploit tester and removed: 23 hits on 4 games, all wrong (level numbers, crafting recipes).
+
 ## 0.5.0, run on 18 December 2026 (Node v22.23.5, Intel Xeon 2.1 GHz, 4 cores)
 
 89 open-source games in three groups. All were read as untrusted data and never executed.

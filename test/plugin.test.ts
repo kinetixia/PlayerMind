@@ -80,7 +80,9 @@ test("MCP handler: initialize, list, call, errors", async () => {
   const initRes = await call("playermind_init");
   assert.ok(!initRes.result.isError);
   const exp = await call("playermind_experiment", { journey_id: "J-first-upgrade", profile_id: "first-time" });
-  assert.match(exp.result.content[0]!.text, /PASS/);
+  // a calculation is not a test that ran: it must not be shown as PASS (0.6.0)
+  assert.match(exp.result.content[0]!.text, /test status \*\*NOT_VERIFIED\*\* \(nothing was executed; the economy calculation says pass\)/);
+  assert.doesNotMatch(exp.result.content[0]!.text, /\bPASS\b/);
   const bad = await call("playermind_experiment", { journey_id: "J-first-upgrade" });
   assert.equal(bad.result.isError, true);
   const err = await call("playermind_experiment", { journey_id: "J-nope", profile_id: "first-time" });

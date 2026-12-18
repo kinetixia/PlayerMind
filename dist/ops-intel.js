@@ -9,7 +9,8 @@ import { snapshot } from "./compare/index.js";
 import { economyIntel, economyIntelMarkdown, economyIntelFindings } from "./economy/intel.js";
 import { simulateEconomy } from "./economy/simulate.js";
 import { loadProfiles } from "./profiles/index.js";
-import { verdictOf } from "./report/verdict.js";
+import { certaintyOf } from "./report/verdict.js";
+import { runAgents, agentsMarkdown } from "./agents/index.js";
 import { where } from "./report/markdown.js";
 const SECURITY_RULE = /^(integrity\/|monetization\/receipt|economy\/sell-loop)/;
 function findingBlock(f) {
@@ -20,7 +21,7 @@ function findingBlock(f) {
         L.push(`  path: ${f.chain.map((c) => `${c.label} (${c.file}:${c.line})`).join(" -> ")}`);
     if (f.attack)
         L.push(`  attacker needs: ${f.attack.preconditions.join(" ")}`, `  impact: ${f.attack.impact}`);
-    L.push(`  confidence: ${f.provenance.confidence} (${f.provenance.status}, rule ${f.rule})`);
+    L.push(`  certainty: ${certaintyOf(f)}, ${f.level === "C-live" ? "seen in a live playtest" : "static reading, not reproduced in Studio"} (confidence ${f.provenance.confidence}, ${f.provenance.status}, rule ${f.rule})`);
     L.push(`  fix: ${f.suggestedFix}`);
     return L;
 }
@@ -31,7 +32,7 @@ export async function opSecurity(root) {
     const { findings, index } = await e.frictionFindings();
     const sec = findings.filter((f) => SECURITY_RULE.test(f.rule) || (f.level === "C-live" && f.scenario === "adversarial"));
     const live = sec.filter((f) => f.level === "C-live" && f.provenance.status === "observed");
-    const confirmed = sec.filter((f) => !live.includes(f) && verdictOf(f) === "confirmed");
+    const confirmed = sec.filter((f) => !live.includes(f) && certaintyOf(f) === "CONFIRMED");
     const possible = sec.filter((f) => !live.includes(f) && !confirmed.includes(f));
     const c = index.contracts?.remotes;
     const L = ["# Security report"];
@@ -311,7 +312,7 @@ export async function opSwarm(root) {
         const tagOf = (f) => (f.level === "C-live" ? "seen live" : f.provenance.status === "hypothetical" ? "hypothesis" : f.level === "B-deterministic" ? "calculated" : "code");
         const addFindings = (list, n = 4) => {
             for (const f of list.slice(0, n))
-                r.conclusions.push({ tag: tagOf(f), text: `${f.title} [${verdictOf(f)}]`, evidence: where(f.provenance.sources[0]) });
+                r.conclusions.push({ tag: tagOf(f), text: `${f.title} [${certaintyOf(f)}]`, evidence: where(f.provenance.sources[0]) });
         };
         if (a.profile === "first-time" || a.profile === "casual") {
             if (econ?.secondsToFirstReward != null)
@@ -343,7 +344,7 @@ export async function opSwarm(root) {
             const c = index.contracts?.remotes;
             if (c)
                 r.conclusions.push({ tag: "code", text: `${c.handlers} server handler(s): ${c.allChecked} check every argument, ${c.followed - c.allChecked} don't, ${c.unfollowed.length} couldn't be followed.` });
-            r.conclusions.push({ tag: "code", text: `${sec.filter((f) => verdictOf(f) === "confirmed").length} confirmed and ${sec.filter((f) => verdictOf(f) !== "confirmed").length} possible security problem(s). None reproduced unless a live run says so.` });
+            r.conclusions.push({ tag: "code", text: `${sec.filter((f) => certaintyOf(f) === "CONFIRMED").length} confirmed and ${sec.filter((f) => certaintyOf(f) !== "CONFIRMED").length} possible security problem(s). None reproduced unless a live run says so.` });
             addFindings(sec, 5);
             for (const f of sec.slice(0, 3))
                 r.liveTests.push(`In a test place: ${f.retest}`);
@@ -391,4 +392,13 @@ export async function opSwarm(root) {
         L.push("");
     }
     return { text: L.join("\n"), data: reports };
+}
+/** Player agents with explicit decision rules, played through the economy model (not the game). */
+export async function opAgents(root, o = {}) {
+    const e = new Engine(root);
+    await e.requireInit();
+    const { index } = await e.current();
+    const { profiles } = await loadProfiles(e.ws);
+    const r = runAgents(index.economy, profiles, { gameType: index.gameType.type });
+    return { text: agentsMarkdown(r, o.decisions !== undefined ? { decisions: o.decisions } : {}), data: r };
 }

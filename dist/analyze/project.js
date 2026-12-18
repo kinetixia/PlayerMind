@@ -71,6 +71,7 @@ export async function analyzeProject(root, files, opts = {}) {
     }
     const records = [];
     const analyses = [];
+    const failed = [];
     const cache = opts.cache;
     for (const f of files) {
         const rec = { path: f.path, size: f.size, sha256: f.sha256, kind: f.kind };
@@ -84,16 +85,24 @@ export async function analyzeProject(root, files, opts = {}) {
                 const key = cacheKey(f, ip, st);
                 let a = cache?.get(key);
                 if (!a) {
-                    let text = f.text;
-                    if (text === undefined) {
-                        if (!opts.loadText)
-                            throw new Error(`internal: missing text for ${f.path}`);
-                        text = await opts.loadText(f.path);
+                    // One file must never stop the whole scan: a file that vanished or was swapped since the
+                    // scan, or input the analyser can't handle, is reported as not analysed and skipped.
+                    try {
+                        let text = f.text;
+                        if (text === undefined) {
+                            if (!opts.loadText)
+                                throw new Error(`internal: missing text for ${f.path}`);
+                            text = await opts.loadText(f.path);
+                        }
+                        a = analyzeLuauFile(f.path, text, st, ip);
+                        cache?.set(key, a);
                     }
-                    a = analyzeLuauFile(f.path, text, st, ip);
-                    cache?.set(key, a);
+                    catch (e) {
+                        failed.push(`${f.path}: ${e instanceof Error ? e.name : "error"}${e?.code ? ` ${e.code}` : ""}`);
+                    }
                 }
-                analyses.push(a);
+                if (a)
+                    analyses.push(a);
             }
         }
         records.push(rec);
@@ -182,6 +191,8 @@ export async function analyzeProject(root, files, opts = {}) {
         const roots = [...new Set(external.map((r) => (r.resolvedTo ?? "").split(".").slice(0, 2).join(".")))].slice(0, 5);
         unknowns.push(`${external.length} require() call(s) point into folders that aren't in this checkout (packages, submodules or Studio-only content: ${roots.join(", ")}); they weren't checked.`);
     }
+    if (failed.length)
+        unknowns.push(`Partial analysis: ${failed.length} script(s) could not be analysed and are missing from every result below (${failed.slice(0, 5).join("; ")}${failed.length > 5 ? "; ..." : ""}).`);
     const mechanics = mergeMechanics(analyses.flatMap((a) => a.mechanics));
     const economy = buildEconomy(analyses, mechanics);
     const candidates = guessGameTypes(mechanics, analyses.length);
@@ -204,7 +215,7 @@ export async function analyzeProject(root, files, opts = {}) {
         economy,
         excluded: opts.excluded ?? [],
         unknowns,
-        stats: { filesScanned: records.length, filesReused: opts.reused ?? 0, luauFiles: analyses.length, bytesRead: opts.bytesRead ?? 0 },
+        stats: { filesScanned: records.length, filesReused: opts.reused ?? 0, luauFiles: analyses.length, bytesRead: opts.bytesRead ?? 0, ...(failed.length ? { analysisFailed: failed.length } : {}) },
     };
     if (opts.revision)
         index.revision = opts.revision;

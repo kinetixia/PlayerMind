@@ -4,9 +4,10 @@
 // allowExec AND the exact commands were approved (see trust.ts). The child
 // gets a minimal environment, never the caller's secrets.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { realpathSync } from "node:fs";
 import type { TestCommand } from "../workspace.js";
-import { resolveInside } from "../util/fsSafe.js";
+import { resolveInside, isInside, PathSafetyError } from "../util/fsSafe.js";
 import { redact } from "../util/redact.js";
 
 export interface TestResult {
@@ -34,17 +35,103 @@ export function childEnv(parent: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   return env;
 }
 
-export async function runTestCommand(root: string, t: TestCommand): Promise<TestResult> {
-  const cwd = t.cwd ? resolveInside(root, t.cwd) : root;
-  const timeoutMs = (t.timeoutSec ?? 300) * 1000;
+// ---- stopping test processes ----
+//
+// Test commands run in their own process group (POSIX) so a timeout can stop grandchildren too.
+// The flip side: Ctrl+C or Claude Code closing the MCP server doesn't reach that group, and the
+// timeout timer dies with PlayerMind. So every running test is tracked here and killed when
+// PlayerMind exits, is interrupted, or the caller cancels the request.
+
+const running = new Set<ChildProcess>();
+let hooked = false;
+
+function killTree(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  try {
+    if (process.platform === "win32") {
+      // taskkill /T stops the whole tree (npm -> node -> ...); child.kill() would stop only the first process
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 10_000 });
+    } else {
+      process.kill(-child.pid, "SIGKILL");
+    }
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+/** Stop every test command PlayerMind started. Returns how many were running. */
+export function stopAllTests(): number {
+  const n = running.size;
+  for (const c of running) killTree(c);
+  return n;
+}
+
+function onSignal(sig: NodeJS.Signals): void {
+  stopAllTests();
+  // keep the default behaviour of the signal once our children are gone
+  process.removeListener("SIGINT", onSignal);
+  process.removeListener("SIGTERM", onSignal);
+  process.removeListener("SIGHUP", onSignal);
+  process.kill(process.pid, sig);
+}
+
+function hookExit(): void {
+  if (hooked) return;
+  hooked = true;
+  process.on("exit", stopAllTests);
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  if (process.platform !== "win32") process.on("SIGHUP", onSignal);
+}
+
+function unhookExit(): void {
+  if (!hooked || running.size > 0) return;
+  hooked = false;
+  process.removeListener("exit", stopAllTests);
+  process.removeListener("SIGINT", onSignal);
+  process.removeListener("SIGTERM", onSignal);
+  process.removeListener("SIGHUP", onSignal);
+}
+
+/** Working folder for a test command: inside the project, and not a link that leads out of it. */
+export function testCwd(root: string, cwd?: string): string {
+  if (!cwd) return root;
+  const abs = resolveInside(root, cwd);
+  let real: string;
+  try {
+    real = realpathSync(abs);
+  } catch {
+    throw new PathSafetyError(`test folder does not exist: ${cwd}`);
+  }
+  if (!isInside(realpathSync(root), real)) throw new PathSafetyError(`test folder leads outside the project (a link?): ${cwd}`);
+  return real;
+}
+
+export const DEFAULT_TEST_TIMEOUT_SEC = 300;
+
+export async function runTestCommand(root: string, t: TestCommand, signal?: AbortSignal): Promise<TestResult> {
   const started = Date.now();
+  let cwd: string;
+  try {
+    cwd = testCwd(root, t.cwd);
+  } catch (e) {
+    return { name: t.name, command: t.command, exitCode: null, timedOut: false, durationMs: 0, outputTail: `[playermind] not started: ${(e as Error).message}`, passed: false };
+  }
+  const timeoutMs = (t.timeoutSec ?? DEFAULT_TEST_TIMEOUT_SEC) * 1000;
   return new Promise((resolve) => {
     const [cmd, ...args] = t.command;
     let out = "";
     let timedOut = false;
+    let cancelled = false;
     const posix = process.platform !== "win32";
+    hookExit();
     // Own process group on POSIX so a timeout also stops grandchildren (npm -> node -> ...).
     const child = spawn(cmd!, args, { cwd, shell: false, windowsHide: true, detached: posix, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
+    running.add(child);
     const keep = (c: Buffer) => {
       out += c.toString("utf8");
       if (out.length > 64_000) out = out.slice(-32_000);
@@ -53,19 +140,32 @@ export async function runTestCommand(root: string, t: TestCommand): Promise<Test
     child.stderr?.on("data", keep);
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        if (posix && child.pid) process.kill(-child.pid, "SIGKILL");
-        else child.kill("SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
+      killTree(child);
     }, timeoutMs);
-    const finish = (exitCode: number | null, extra = "") => {
-      clearTimeout(timer);
-      const tail = redact((out + extra).split(/\r?\n/).slice(-40).join("\n")).slice(-4000);
-      resolve({ name: t.name, command: t.command, exitCode, timedOut, durationMs: Date.now() - started, outputTail: tail, passed: exitCode === 0 && !timedOut });
+    const onAbort = () => {
+      cancelled = true;
+      killTree(child);
     };
-    child.on("error", (e) => finish(null, `\n[playermind] could not start: ${e.message}`));
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    let done = false;
+    const finish = (exitCode: number | null, extra = "") => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      running.delete(child);
+      unhookExit();
+      if (cancelled) extra += "\n[playermind] stopped: the request was cancelled";
+      const tail = redact((out + extra).split(/\r?\n/).slice(-40).join("\n")).slice(-4000);
+      resolve({ name: t.name, command: t.command, exitCode, timedOut, durationMs: Date.now() - started, outputTail: tail, passed: exitCode === 0 && !timedOut && !cancelled });
+    };
+    child.on("error", (e) => {
+      const hint = process.platform === "win32" && /EINVAL|ENOENT/.test((e as NodeJS.ErrnoException).code ?? "") && !/\.exe$/i.test(cmd!)
+        ? " (on Windows, .cmd and .bat scripts such as npm can't run without a shell; point the command at the .exe, e.g. [\"node\", \"path/to/script.js\"])"
+        : "";
+      finish(null, `\n[playermind] could not start: ${e.message}${hint}`);
+    });
     child.on("close", (code) => finish(code));
   });
 }

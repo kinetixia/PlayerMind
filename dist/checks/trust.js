@@ -55,6 +55,13 @@ export async function trustTests(root, tests, hash) {
     data[key] = current;
     await writeJsonAtomic(file, data);
 }
+/**
+ * What the creator is asked to approve: each command exactly as it will run, where it runs, and
+ * under which limits. The approval hash covers name, argv and folder; the timeout is shown but a
+ * change to it alone doesn't need a new approval (it limits a run, it grants nothing).
+ */
 export function describeCommands(tests) {
-    return tests.map((t) => `- ${t.name}: ${JSON.stringify(t.command)}${t.cwd ? ` (in ${t.cwd})` : ""}`).join("\n");
+    const lines = tests.map((t) => `- ${t.name}: ${JSON.stringify(t.command)} in ${t.cwd ? JSON.stringify(t.cwd) : "the project folder"}, stopped after ${t.timeoutSec ?? 300} s`);
+    lines.push("  Runs as your user, without a shell, with a minimal environment (PATH, HOME, TEMP and similar; no API keys or tokens). Output is cut to the last 40 lines and credentials in it are redacted. It is NOT a sandbox: the command can read and write anything your user can.");
+    return lines.join("\n");
 }

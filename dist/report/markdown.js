@@ -1,6 +1,6 @@
 // Compact text renderings meant for Claude's context and the terminal.
 // Short by design: ids and file:line pointers instead of pasted source.
-import { verdictOf, basisOf } from "./verdict.js";
+import { basisOf, certaintyOf, checkedBy, verificationOf } from "./verdict.js";
 export const LEVEL_LEGEND = "Levels: A = static inspection of files | B = deterministic checks/models (no game running) | C = live Studio playtest. Status: observed > confirmed > inferred > hypothetical.";
 export const HONESTY = "Profiles are test configurations, not real players. Nothing here predicts how real people will behave.";
 export function where(s) {
@@ -71,7 +71,7 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
     lines.push("");
     for (const f of findings) {
         lines.push(`## [${f.severity.toUpperCase()}] ${f.title}`);
-        lines.push(`- Verdict: **${verdictOf(f)}**, ${basisOf(f)} | Level ${f.level} | ${f.provenance.status} | confidence ${f.provenance.confidence} | rule \`${f.rule}\``);
+        lines.push(`- Certainty: **${certaintyOf(f)}** (${checkedBy(f)}${checkedBy(f) === "live playtest" ? "" : ", not reproduced in Studio"}), ${basisOf(f)} | Level ${f.level} | ${f.provenance.status} | confidence ${f.provenance.confidence} | rule \`${f.rule}\``);
         lines.push(`- Profiles: ${f.profiles.join(", ")} | Scenario: ${f.scenario}`);
         lines.push(`- Where: ${f.provenance.sources.map(where).join(", ") || "n/a"}`);
         lines.push(`- Evidence: ${f.evidence}`);
@@ -97,7 +97,8 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
 export function runMarkdown(r, reused = false) {
     const lines = [];
     lines.push(`# Run ${r.id}${reused ? " (reused: inputs unchanged since this run)" : ""}`);
-    lines.push(`${r.journeyId} as ${r.profileId} | level ${r.level} | outcome **${r.outcome.toUpperCase()}** | status ${r.status} | confidence ${r.confidence}`);
+    const v = verificationOf(r);
+    lines.push(`${r.journeyId} as ${r.profileId} | level ${r.level} | test status **${v.status}** (${v.basis}) | outcome ${r.outcome} | status ${r.status} | confidence ${r.confidence}`);
     const metrics = Object.entries(r.metrics).filter(([, v]) => v !== null && v !== undefined);
     if (metrics.length)
         lines.push(`Metrics: ${metrics.map(([k, v]) => `${k}=${v}`).join(", ")}`);
