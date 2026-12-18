@@ -95,8 +95,6 @@ export function economyIntel(input, profiles) {
             if (fx.kind === "multiplier") {
                 if (fx.value <= mult)
                     useless = `its x${fx.value} multiplier is not higher than the x${mult} from a cheaper item, and multipliers are assumed not to stack`;
-                else if (!refActive)
-                    useless = "it multiplies the per-action reward, but no per-action reward was found";
                 gain = fx.value > mult && refActive ? refActive * (fx.value - mult) : 0;
                 if (fx.value > mult)
                     mult = fx.value;
@@ -119,7 +117,10 @@ export function economyIntel(input, profiles) {
     for (const a of items) {
         if (!a.effect)
             continue;
-        const b = items.find((x) => x !== a && x.effect && x.effect.kind === a.effect.kind && x.cost <= a.cost && x.effect.value >= a.effect.value && (x.cost < a.cost || x.effect.value > a.effect.value));
+        // only flat income: multipliers often stack or apply to different things, which a config alone doesn't show
+        if (a.effect.kind !== "income")
+            continue;
+        const b = items.find((x) => x !== a && x.name !== a.name && x.effect && x.effect.kind === a.effect.kind && x.cost <= a.cost && x.effect.value >= a.effect.value && (x.cost < a.cost || x.effect.value > a.effect.value));
         if (b)
             a.dominatedBy = b.name;
     }
@@ -207,6 +208,7 @@ export function economyIntel(input, profiles) {
         freeVsPaid,
         assumptions: INTEL_ASSUMPTIONS,
         notes: [...input.notes, ...notes],
+        confidence: input.confidence,
     };
 }
 const dur = (s) => {
@@ -294,22 +296,9 @@ export function economyIntelFindings(x) {
             retest: "Run /playermind:economy again; the loop disappears from the list.",
         }));
     }
-    const useless = x.items.filter((i) => i.useless && i.effect?.kind === "multiplier");
-    if (useless.length) {
-        out.push(mk("economy/upgrade-adds-nothing", useless.map((u) => u.path).join(","), {
-            title: `${useless.length === 1 ? `"${useless[0].name}" adds` : `${useless.length} upgrades add`} nothing under the game's multiplier rules`,
-            category: "confusing-economy",
-            severity: "low",
-            profiles: ["progression", "competitive"],
-            scenario: "progression",
-            evidence: useless.slice(0, 4).map((u) => `${u.name} (${u.cost}): ${u.useless}`).join("; ") + ". If your code multiplies them together instead, this doesn't apply.",
-            sources: useless.slice(0, 3).map((u) => u.source),
-            status: "inferred",
-            confidence: "low",
-            suggestedFix: "Give later upgrades a higher multiplier than earlier ones, or make them stack, so every purchase is a visible step up.",
-            retest: "Run /playermind:economy again.",
-        }));
-    }
+    // "adds nothing" and "dominant strategy" depend on how multipliers combine in code, which a config
+    // doesn't show: 0 of 7 were right on games PlayerMind hadn't seen (BENCHMARKS.md), so they stay in
+    // /playermind:economy as calculations and are not reported as findings.
     const dominated = x.items.filter((i) => i.dominatedBy && !i.useless);
     if (dominated.length) {
         out.push(mk("economy/dominated-upgrade", dominated.map((u) => u.path).join(","), {
@@ -327,23 +316,8 @@ export function economyIntelFindings(x) {
         }));
     }
     const prog = x.profiles.find((p) => p.profileId === "progression");
-    const [shop, best] = prog?.strategies ?? [];
-    if (shop?.secondsToAllUpgrades && best?.secondsToAllUpgrades && shop.secondsToAllUpgrades >= best.secondsToAllUpgrades * 1.5 && shop.secondsToAllUpgrades - best.secondsToAllUpgrades > 120) {
-        out.push(mk("economy/dominant-strategy", "best-payback", {
-            title: `Buying by payback is ${round(shop.secondsToAllUpgrades / best.secondsToAllUpgrades)}x faster than buying in shop order`,
-            category: "inconsistent-progression",
-            severity: "low",
-            profiles: ["competitive", "casual"],
-            scenario: "progression",
-            evidence: `At the progression profile's pace, owning every upgrade takes ${dur(shop.secondsToAllUpgrades)} buying the cheapest first and ${dur(best.secondsToAllUpgrades)} buying the best gain per price first (${best.order.slice(0, 5).join(", ")}...). Players who find the second order progress much faster; players who follow the shop's order fall behind.`,
-            sources: x.items.filter((i) => i.effect).slice(0, 2).map((i) => i.source),
-            status: "inferred",
-            confidence: "low",
-            suggestedFix: "Price upgrades so their payback grows with price (later items should take longer to earn back, not less), or sort the shop by value.",
-            retest: "Run /playermind:economy again and compare the two columns.",
-        }));
-    }
-    if (prog?.allItemsAt !== null && prog?.allItemsAt !== undefined && prog.allItemsAt < prog.sessionSeconds * 0.25 && x.items.length >= 3) {
+    const effectItems = x.items.filter((i) => i.effect && i.effect.value > 0).length;
+    if (prog?.allItemsAt !== null && prog?.allItemsAt !== undefined && prog.allItemsAt < prog.sessionSeconds * 0.25 && effectItems >= 3 && x.confidence === "high") {
         out.push(mk("economy/content-runs-out", "all-items", {
             title: `Everything in the shop is bought within ${dur(prog.allItemsAt)} at a steady pace`,
             category: "dead-end",

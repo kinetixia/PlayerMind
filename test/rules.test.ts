@@ -222,3 +222,81 @@ test("Knit service Client methods are read as remote handlers", async () => {
   const quiet = await findingsFor(svc('  if typeof(amount) ~= "number" or amount ~= amount or amount < 1 or amount > 10 then return end\n  player.leaderstats.Coins.Value += amount'));
   assert.ok(!quiet.some((f) => f.rule === "integrity/unvalidated-remote-write"));
 });
+
+// Each case below is a false alarm (or a lost finding) seen on real games during the 0.5.0 benchmark,
+// reduced to a few lines. They must stay quiet (or keep firing) from now on.
+test("0.5.0 benchmark regressions: lookups, settings, admin gates and same-name functions", async () => {
+  const data = "local Data = {}\ngame.Players.PlayerAdded:Connect(function(p) Data[p] = { Garage = {}, Settings = {} } end)\n";
+  const quietCases: Record<string, Files> = {
+    // local def = Config.VEHICLES[id]; if not def then return end
+    "lookup tested before use": { "src/server/Garage.server.luau": REMOTE + data + "local VEHICLES = { Scooter = {} }\nRemote.OnServerEvent:Connect(function(player, vehicleId)\n  local v = VEHICLES[vehicleId]\n  if not v then return end\n  Data[player].Garage.Active = vehicleId\nend)\n" },
+    // if Owns(player, id) then data.Active = id end
+    "ownership call in the condition": { "src/server/Garage.server.luau": REMOTE + data + "local function owns(p, id) return false end\nRemote.OnServerEvent:Connect(function(player, vehicleId)\n  if owns(player, vehicleId) then\n    Data[player].Garage.Active = vehicleId\n  end\nend)\n" },
+    // table.find(ALLOWED, amount) with a dotted list name (validator window)
+    "allow-list with table.find": { "src/server/Donate.server.luau": REMOTE + data + "local Config = { Amounts = { 10, 50 } }\nRemote.OnServerEvent:Connect(function(player, amount)\n  if not table.find(Config.Amounts, amount) then return end\n  Data[player].Garage.Donated = amount\nend)\n" },
+    // key == "Red": compared with a fixed value
+    "equality with a constant": { "src/server/Paint.server.luau": REMOTE + data + "Remote.OnServerEvent:Connect(function(player, color)\n  if color == \"Red\" or color == \"Blue\" then\n    Data[player].Garage.Color = color\n  end\nend)\n" },
+    // the player's own settings
+    "settings the player picks": { "src/server/Settings.server.luau": REMOTE + data + "Remote.OnServerEvent:Connect(function(player, on)\n  Data[player].Settings.Music = on\nend)\n" },
+    // per-frame input: facing direction
+    "client input": { "src/server/Move.server.luau": REMOTE + "local state = {}\nRemote.OnServerEvent:Connect(function(player, facingDir)\n  state[player] = state[player] or {}\n  local data = state[player]\n  data.Stats = data.Stats or {}\n  data.Stats.Facing = facingDir\nend)\n" },
+    // only admins get past the first check
+    "admin-gated handler": { "src/server/Admin.server.luau": REMOTE + data + "local function isAdmin(p) return p.UserId == 1 end\nRemote.OnServerEvent:Connect(function(player, amount)\n  if not isAdmin(player) then return end\n  Data[player].Garage.Coins = amount\nend)\n" },
+  };
+  for (const [name, files] of Object.entries(quietCases)) {
+    const f = await findingsFor(files);
+    assert.ok(!f.some((x) => x.rule === "integrity/unvalidated-remote-write"), `${name}: ${JSON.stringify(f.map((x) => x.title))}`);
+  }
+  // a member compared with something is not a check of the client's value: Slot.Value == itemFolder.Name
+  const member = await findingsFor({ "src/server/Equip.server.luau": REMOTE + "Remote.OnServerEvent:Connect(function(player, itemFolder)\n  local slot = player.Equipment.Weapon\n  if slot.Value == itemFolder.Name then return end\n  slot.Value = itemFolder\nend)\n" });
+  assert.ok(member.some((x) => x.rule === "integrity/unvalidated-remote-write"), JSON.stringify(member.map((x) => x.title)));
+  // one finding per parameter, not one per write
+  const twice = await findingsFor({ "src/server/Garage.server.luau": REMOTE + data + "Remote.OnServerEvent:Connect(function(player, vehicleId)\n  Data[player].Garage.Active = vehicleId\n  Data[player].Garage.Last = vehicleId\nend)\n" });
+  assert.equal(twice.filter((x) => x.rule === "integrity/unvalidated-remote-write").length, 1);
+});
+
+test("0.5.0 benchmark regressions: calls resolve to the right function", async () => {
+  // a bare call to a local function of the same name as a module function elsewhere must not jump files
+  const local = await findingsFor({
+    "src/shared/Pets.luau": "local Pets = {}\nfunction Pets.placeEgg(data, egg)\n  data.Pets.Incubator = egg\nend\nreturn Pets\n",
+    "src/server/Incubator.server.luau": REMOTE + "local function placeEgg(player, payload)\n  print(player, payload)\nend\nRemote.OnServerEvent:Connect(function(player, payload)\n  placeEgg(player, payload)\nend)\n",
+  });
+  assert.ok(!local.some((x) => x.rule === "integrity/unvalidated-remote-write"), JSON.stringify(local.map((x) => x.title)));
+  // Service.settle defined in this file (not a sink) must not resolve to another file's settle
+  const own = await findingsFor({
+    "src/shared/Interrogation.luau": "local I = {}\nlocal sessions = {}\nfunction I.settle(player, id)\n  sessions[player] = { Data = {} }\n  sessions[player].Data.Target = id\nend\nreturn I\n",
+    "src/server/Retaliation.server.luau": REMOTE + "local Retaliation = {}\nfunction Retaliation.settle(player, id)\n  if type(id) ~= \"string\" then return end\n  print(id)\nend\nRemote.OnServerEvent:Connect(function(player, id)\n  Retaliation.settle(player, id)\nend)\n",
+  });
+  assert.ok(!own.some((x) => x.rule === "integrity/unvalidated-remote-write"), JSON.stringify(own.map((x) => x.title)));
+  // through a require alias, Module.f is the table member, not a global f() in that module
+  const alias = await findingsFor({
+    "src/server/Modules/Inv.luau": "local Inv = {}\nfunction Drop(item, quantity)\n  local drop = Instance.new(\"Folder\")\n  local q = Instance.new(\"IntValue\")\n  q.Value = quantity\nend\nfunction Inv.Drop(player, item, quantity)\n  Drop(item, quantity)\nend\nreturn Inv\n",
+    "src/server/Main.server.luau": REMOTE + "local Inv = require(script.Parent.Modules.Inv)\nRemote.OnServerEvent:Connect(function(player, item, quantity)\n  Inv.Drop(player, item, quantity)\nend)\n",
+  });
+  const hit = alias.find((x) => x.rule === "integrity/unvalidated-remote-write");
+  assert.ok(hit && /quantity/.test(hit.title) && /Inv\.Drop\(\)/.test(hit.title), JSON.stringify(alias.map((x) => x.title)));
+});
+
+test("0.5.0 benchmark regressions: receipts, limiters, InvokeClient grouping and admin checks", async () => {
+  const mps = 'local MPS = game:GetService("MarketplaceService")\n';
+  // PurchaseId inside an interpolated string still counts
+  const interp = await rulesFor({ "src/server/R.server.luau": mps + "local seen = {}\nMPS.ProcessReceipt = function(info)\n  local key = `{info.PlayerId}_{info.PurchaseId}`\n  if seen[key] then return Enum.ProductPurchaseDecision.PurchaseGranted end\n  seen[key] = true\n  return Enum.ProductPurchaseDecision.PurchaseGranted\nend\n" });
+  assert.ok(!interp.includes("monetization/receipt-not-idempotent"));
+  // the whole receipt handed to a helper: the helper may deduplicate
+  const delegated = await rulesFor({ "src/server/R.server.luau": mps + "local function complete(info) end\nMPS.ProcessReceipt = function(receiptInfo)\n  complete(receiptInfo)\n  return Enum.ProductPurchaseDecision.PurchaseGranted\nend\n" });
+  assert.ok(!delegated.includes("monetization/receipt-not-idempotent"));
+  // a callback that never grants anything
+  const never = await rulesFor({ "src/server/R.server.luau": mps + "MPS.ProcessReceipt = function(info)\n  return Enum.ProductPurchaseDecision.NotProcessedYet\nend\n" });
+  assert.ok(!never.includes("monetization/receipt-not-idempotent"));
+  // limiter:allow(player) / sellLimiter:check(player) count as rate limits
+  const limited = await rulesFor({ "src/server/S.server.luau": REMOTE + "local limiter = { allow = function() return true end }\nRemote.OnServerEvent:Connect(function(player)\n  if not limiter:allow(player) then return end\n  player.leaderstats.Coins.Value += 5\nend)\n" });
+  assert.ok(!limited.includes("integrity/reward-remote-no-cooldown"));
+  // several InvokeClient calls in one file: one finding
+  const rf = 'local rf = game:GetService("ReplicatedStorage"):WaitForChild("Ask")\n';
+  const many = await rulesFor({ "src/server/Ask.server.luau": rf + "game.Players.PlayerAdded:Connect(function(p)\n  rf:InvokeClient(p)\n  rf:InvokeClient(p)\n  rf:InvokeClient(p)\nend)\n" });
+  assert.equal(many.filter((r) => r === "integrity/server-invokes-client").length, 1);
+  // canAcceptDeveloperCommand(player) is a permission check
+  const admin = 'local Remote = game:GetService("ReplicatedStorage"):WaitForChild("DevCommand")\n';
+  const checked = await rulesFor({ "src/server/Dev.server.luau": admin + "local function canAcceptDeveloperCommand(p) return p.UserId == 1 end\nRemote.OnServerEvent:Connect(function(player, cmd)\n  if not canAcceptDeveloperCommand(player) then return end\n  print(cmd)\nend)\n" });
+  assert.ok(!checked.includes("integrity/admin-remote-without-permission-check"));
+});

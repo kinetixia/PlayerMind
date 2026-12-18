@@ -39,7 +39,8 @@ test("economy intel: payback, useless and dominated upgrades, loops, odds and fr
   assert.equal(gloves.paybackSeconds, 13.33);
   const belt = x.items.find((i) => i.name === "Belt")!;
   assert.match(belt.useless ?? "", /not higher than the x2/);
-  assert.equal(belt.dominatedBy, "Gloves");
+  // multipliers may stack or apply to different things: no "dominated" verdict for them
+  assert.equal(belt.dominatedBy, undefined);
   assert.equal(x.items.find((i) => i.name === "Dropper")!.paybackSeconds, 200);
   assert.equal(x.items.find((i) => i.name === "Crown")!.paybackSeconds, 666.67);
   assert.deepEqual(x.loops.map((l) => [l.name, l.cost, l.sell]), [["Sword", 100, 120]]);
@@ -56,8 +57,23 @@ test("economy intel: payback, useless and dominated upgrades, loops, odds and fr
   const p = x.profiles.find((q) => q.profileId === "progression")!;
   assert.equal(p.allItemsAt, 350);
   const rules = economyIntelFindings(x).map((f) => f.rule).sort();
-  // everything is owned after 350 s, under a quarter of the 30 min progression session
-  assert.deepEqual(rules, ["economy/content-runs-out", "economy/sell-loop", "economy/upgrade-adds-nothing"]);
+  // everything is owned after 350 s, under a quarter of the 30 min progression session;
+  // "adds nothing" stays a calculation in the report, not a finding (0 of 6 right on unseen games)
+  assert.deepEqual(rules, ["economy/content-runs-out", "economy/sell-loop"]);
+});
+
+test("economy intel: dominated only for flat income with different names; low-confidence configs don't claim content runs out", () => {
+  const items = [
+    { path: "D[1].Price", name: "Dropper", cost: 1000, effect: { kind: "income" as const, value: 5, key: "Income" }, source: src(5) },
+    { path: "D[2].Price", name: "Rusty Dropper", cost: 1200, effect: { kind: "income" as const, value: 4, key: "Income" }, source: src(6) },
+    { path: "D[3].Price", name: "Dropper", cost: 1500, effect: { kind: "income" as const, value: 5, key: "Income" }, source: src(7) },
+  ];
+  const x = economyIntel({ ...MODEL, items, extras: undefined }, BUILTIN_PROFILES);
+  assert.equal(x.items[1]!.dominatedBy, "Dropper");
+  // two levels of the same item aren't "a cheaper option"
+  assert.equal(x.items[2]!.dominatedBy, undefined);
+  const low = economyIntel({ ...MODEL, confidence: "medium" }, BUILTIN_PROFILES);
+  assert.ok(!economyIntelFindings(low).some((f) => f.rule === "economy/content-runs-out"));
 });
 
 test("economy intel: Robux prices stay out of the timeline; sell values, odds and passes are read from config", async () => {
@@ -69,6 +85,10 @@ test("economy intel: Robux prices stay out of the timeline; sell values, odds an
   Upgrades = {
     { Name = "Gloves", Price = 100, Multiplier = 2 },
     { Name = "Crown", Price = 5000, Multiplier = 3 },
+    { Name = "Coolant", Price = 300, DrainPerSecond = 2 },
+  },
+  Boosts = {
+    { Name = "Lucky Hour", Price = 99 },
   },
   Swords = {
     { Name = "Sword", Price = 100, SellPrice = 150 },
@@ -96,7 +116,10 @@ test("economy intel: Robux prices stay out of the timeline; sell values, odds an
   await fs.rm(root, { recursive: true, force: true });
   const eco = index.economy!;
   assert.ok(!eco.items.some((i) => i.name === "2x Coins" || i.name === "VIP"), JSON.stringify(eco.items.map((i) => i.name)));
-  assert.deepEqual(eco.extras!.paid.map((p) => [p.name, p.robux]).sort(), [["2x Coins", 199], ["VIP", 499]]);
+  // a plain Price under Boosts/GamePasses/Products is Robux, not in-game currency
+  assert.deepEqual(eco.extras!.paid.map((p) => [p.name, p.robux]).sort(), [["2x Coins", 199], ["Lucky Hour", 99], ["VIP", 499]]);
+  // a drain per second is not income
+  assert.equal(eco.items.find((i) => i.name === "Coolant")?.effect, undefined);
   assert.deepEqual(eco.extras!.sells.map((s) => [s.name, s.sell, s.cost]), [["Sword", 150, 100]]);
   const egg = eco.extras!.odds[0]!;
   assert.equal(egg.price, 50);

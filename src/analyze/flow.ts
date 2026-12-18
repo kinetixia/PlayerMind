@@ -3,7 +3,8 @@
 // functions). Here they are joined into chains such as
 //   remote Give -> Inventory.add (Inventory.luau:3) -> Inventory.store (:6) -> write :8
 // Calls are resolved through `local X = require(...)` aliases first, then within
-// the same file, and only then by a name that is unique in the whole project.
+// the same file, and only then by a table name (Service.f) that is unique in the
+// whole project. A bare call f() never leaves its file.
 // Nothing is executed; a chain is a reading of the code, not a run.
 
 import type { ProjectAnalysis } from "./project.js";
@@ -58,30 +59,37 @@ export function buildFlow(pa: ProjectAnalysis): Flow {
     rdeps.get(r.resolvedTo)!.add(r.from);
   }
 
-  const pickIn = (list: SinkRef[] | undefined, fn: string, qual?: string): SinkRef | null => {
+  const definedIn = new Map<string, Set<string>>();
+  for (const a of pa.analyses) if (a.facts.definedFns) definedIn.set(a.path, new Set(a.facts.definedFns));
+
+  const pickIn = (list: SinkRef[] | undefined, fn: string, qual?: string, preferMember = false): SinkRef | null => {
     const named = (list ?? []).filter((s) => s.fn === fn);
     if (named.length === 0) return null;
-    if (named.length === 1) return named[0]!;
-    const q = named.filter((s) => s.qual === qual);
+    // Module.f through a require alias names a table member, never a bare local/global function of the same name
+    const pool = preferMember ? named.filter((s) => s.qual !== undefined) : named;
+    if (pool.length === 1) return pool[0]!;
+    if (pool.length === 0) return null;
+    const q = pool.filter((s) => s.qual === qual);
     if (q.length === 1) return q[0]!;
     // Knit: self.Server:Buy() from a Client method means the service's own Buy, not the Client one
-    const server = named.filter((s) => s.qual !== "Client");
+    const server = pool.filter((s) => s.qual !== "Client");
     return server.length === 1 ? server[0]! : null;
   };
 
   const resolve = (fromFile: string, fn: string, qual?: string): SinkRef | null => {
     // through a require alias: the module file is known exactly
     const target = qual ? aliasTarget.get(fromFile)?.get(qual) : undefined;
-    if (target) return pickIn(byFile.get(target), fn);
-    // the same file: local function f / function M.f / self:f
+    if (target) return pickIn(byFile.get(target), fn, undefined, true);
+    // a bare call f(...) can only mean a function of this file (or a global it sets)
+    if (!qual) return pickIn((byFile.get(fromFile) ?? []).filter((s) => s.qual === undefined), fn);
+    // the same file: function M.f / self:f
     const own = pickIn(byFile.get(fromFile), fn, qual);
     if (own) return own;
-    // a name used only once in the project; anything ambiguous stays unresolved on purpose
-    let cands = byName.get(fn) ?? [];
-    if (qual) {
-      const q = cands.filter((c) => c.qual === qual);
-      if (q.length) cands = q;
-    }
+    // defined here but not a sink: the call stays in this file, don't guess another file's function
+    const here = definedIn.get(fromFile);
+    if (here && (here.has(`${qual}.${fn}`) || (/^(self|this)$/.test(qual) && [...here].some((d) => d.endsWith(`.${fn}`))))) return null;
+    // Service.f elsewhere: the same table name (or the module file named like it), and only if that is unique
+    const cands = (byName.get(fn) ?? []).filter((c) => c.qual !== undefined && (c.qual === qual || moduleLabel(c.path, c.qual) === qual));
     return cands.length === 1 ? cands[0]! : null;
   };
 

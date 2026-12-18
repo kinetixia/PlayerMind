@@ -255,7 +255,8 @@ function pick(cands: FiledCandidate[]): FiledCandidate | undefined {
 export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): EconomyModel | null {
   const all: FiledCandidate[] = analyses.flatMap((a) => a.economy.map((e) => ({ ...e, file: a.path })));
   if (all.length === 0) return null;
-  const costs = all.filter((e) => e.role === "cost" && e.value > 0);
+  // a "cost" below 1 (CostMultiplier = 0.03, a discount rate) is a rate, not a price anyone pays
+  const costs = all.filter((e) => e.role === "cost" && e.value >= 1);
   // purchases and gamepasses grant currency too; those aren't what a player earns per action
   const paidFiles = new Set(analyses.filter((a) => a.mechanics.some((m) => m.kind === "monetization")).map((a) => a.path));
   const rewards = all.filter((e) => e.role === "reward" && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));

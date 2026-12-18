@@ -25,20 +25,20 @@ interface Make {
 
 /** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
 const RULE_LIMITS: Record<string, string> = {
-  "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and one hop into module functions. Arguments forwarded with ... and method handlers (Shop:onBuy) aren't followed, and validation done in a wrapper, middleware or framework isn't seen.",
+  "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and module functions up to 6 calls deep (through require aliases, the same file, or a Service.f name that is unique in the project; a bare f() call never leaves its file). Arguments forwarded with ... aren't followed, and validation done in a wrapper, middleware or framework isn't seen. Writes into the player's settings (music, theme, camera, keybinds), per-frame input (facing direction, mouse, aim) and handlers gated by an admin/staff check aren't reported.",
   "integrity/client-number-out-of-range": "Bounds count when they come from comparisons, math.clamp/min/max/abs or a validator function in a condition before the use. NaN is only treated as handled by an explicit x ~= x test (math.clamp passes NaN through in Luau). Guard objects and schema libraries aren't followed.",
   "integrity/client-chosen-target": "Only checks that come before the write or destroy in the same handler count. Ownership checks in other functions aren't followed.",
   "integrity/nan-passes-guard": "Only reported when a client number is bounded on both sides by guard clauses that return early, has no x ~= x test, and then changes server state. What NaN does to an IntValue or a DataStore save depends on the value type and hasn't been confirmed in Studio.",
   "integrity/check-then-spend-race": "Looks for a balance read in a condition, a yield (task.wait, wait, any ...Async call, InvokeClient) and a spend of the same value in one handler. Yields inside functions the handler calls, and locks kept in another module, aren't seen.",
-  "integrity/reward-remote-no-cooldown": "Looks for time checks and names like cooldown or debounce inside the handler. Rate limits in a shared networking layer aren't seen.",
+  "integrity/reward-remote-no-cooldown": "Looks for time checks, names like cooldown, debounce, throttle or limiter, and allow(player, ...) helpers inside the handler. Rate limits in a shared networking layer aren't seen.",
   "integrity/client-decides-trusted-value": "Fires on client argument names that say the client makes the decision (price, cost, isAdmin, damage, reward). A parameter with a neutral name that carries the same thing isn't recognised.",
   "integrity/admin-remote-without-permission-check": "Recognises admin remotes by name (admin, kick, ban, give/set cash, command) and looks for UserId, group rank, admin lists or permission calls in the handler. A check done in a wrapper or middleware isn't seen.",
-  "integrity/server-invokes-client": "Every server-side InvokeClient call is reported; a project may already wrap it with a timeout PlayerMind doesn't follow.",
+  "integrity/server-invokes-client": "Every server-side InvokeClient call is reported, one finding per file; a project may already wrap it with a timeout PlayerMind doesn't follow.",
   "logic/handler-first-param-not-player": "Fires only when the first parameter has a name like amount or itemId and isn't used like a Player (UserId, Character, leaderstats, passed on).",
   "logic/fireserver-sends-local-player": "Recognises Players.LocalPlayer and locals assigned from it.",
   "logic/client-writes-leaderstats": "Looks for .Value writes on a path through leaderstats in client scripts, or on a local assigned from one on a single line.",
   "monetization/receipt-grants-missing-player": "Recognises an if-not-player branch that returns PurchaseGranted inside the ProcessReceipt callback in the same file.",
-  "monetization/receipt-not-idempotent": "Looks for PurchaseId anywhere in the callback. Deduplication done in a helper the callback calls isn't followed.",
+  "monetization/receipt-not-idempotent": "Looks for PurchaseId anywhere in the callback (also inside strings). Only callbacks that return PurchaseGranted themselves are checked; one that hands the whole receipt to a helper is skipped, because the helper may deduplicate.",
   "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
   "data/unprotected-datastore-call": "pcall is followed in the same file and through functions handed to pcall anywhere. Callers several steps away aren't, which is why calls inside named functions are only inferred.",
   "data/loaded-never-saved": "Session libraries are recognised by name (ProfileStore, ProfileService, DataStore2 and others). Saving through an unrecognised wrapper isn't seen.",
@@ -88,7 +88,11 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
   // --- integrity (adversarial profile) ---
   for (const { path, f } of facts) {
     for (const h of f.remoteHandlers) {
-      const reported = new Set(h.unvalidatedWrites.map((w) => w.param));
+      // only admins or staff get past the first check: a player can't reach the writes below it
+      if (h.permissionGate) continue;
+      // a client price, damage or reward gets the more specific trusted-value finding below
+      const trusted = new Set((h.trustedParams ?? []).map((t) => t.param));
+      const reported = new Set([...h.unvalidatedWrites.map((w) => w.param), ...trusted]);
       for (const fw of h.forwards ?? []) {
         if (reported.has(fw.param)) continue;
         const sink = flow.resolve(path, fw.fn, fw.qual);
@@ -115,7 +119,10 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           attack: { preconditions: [remoteAttack(h.remote)], impact: `The client decides the value written into ${last.label.replace(/^writes /, "") || "server state"}: unlimited currency or items, or negative amounts that wipe a balance. It is saved with the player's data if that field is saved.` },
         }));
       }
+      const seenWrite = new Set<string>();
       for (const w of h.unvalidatedWrites) {
+        if (seenWrite.has(w.param) || trusted.has(w.param)) continue;
+        seenWrite.add(w.param);
         out.push(finding({
           rule: "integrity/unvalidated-remote-write",
           title: `Client-supplied "${w.param}" is written into server state by ${h.remote}`,
@@ -133,6 +140,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
         }));
       }
       for (const u of h.unboundedNumbers ?? []) {
+        if (trusted.has(u.param)) continue;
         const gap = u.noFloor ? `a negative${u.nanOpen ? " or NaN" : ""} value` : `a huge${u.nanOpen ? " or NaN" : ""} value`;
         out.push(finding({
           rule: "integrity/client-number-out-of-range",
@@ -229,9 +237,8 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
   const ADMIN_REMOTE = /admin|^kick|kick(player|user)|^ban|ban(player|user)|give(cash|coins|money|gems|currency|item|all)|set(stat|cash|coins|money|level|currency)|command|^cmd|godmode|shutdown|announce|teleportall|killall|resetdata|wipedata/i;
   for (const { path, f } of facts) {
     for (const h of f.remoteHandlers) {
-      const reported = new Set([...h.unvalidatedWrites.map((w) => w.param), ...(h.unboundedNumbers ?? []).map((u) => u.param)]);
+      if (h.permissionGate) continue;
       for (const tp of h.trustedParams ?? []) {
-        if (reported.has(tp.param)) continue;
         const kind = /price|cost/i.test(tp.param) ? "price" : /damage|dmg/i.test(tp.param) ? "damage" : /reward|payout|multiplier/i.test(tp.param) ? "reward" : "permission";
         out.push(finding({
           rule: "integrity/client-decides-trusted-value",
@@ -283,16 +290,17 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
         }));
       }
     }
-    for (const line of f.invokeClient ?? []) {
+    if ((f.invokeClient ?? []).length) {
+      const lines = f.invokeClient!;
       out.push(finding({
         rule: "integrity/server-invokes-client",
-        title: "The server waits on a client with InvokeClient",
+        title: lines.length === 1 ? "The server waits on a client with InvokeClient" : `The server waits on a client with InvokeClient (${lines.length} calls in this file)`,
         category: "integrity",
         severity: "medium",
         profiles: ["adversarial"],
         scenario: "adversarial",
-        evidence: `Line ${line} calls RemoteFunction:InvokeClient. The server thread waits until that client answers: a cheater can never answer (the thread hangs forever), throw an error, or return any value. Roblox's own documentation warns against it.`,
-        sources: [ref(path, line)],
+        evidence: `${lines.length === 1 ? `Line ${lines[0]} calls` : `Lines ${lines.slice(0, 6).join(", ")}${lines.length > 6 ? ", …" : ""} call`} RemoteFunction:InvokeClient. The server thread waits until that client answers: a cheater can never answer (the thread hangs forever), throw an error, or return any value. Roblox's own documentation warns against it.`,
+        sources: lines.slice(0, 3).map((l) => ref(path, l)),
         confidence: "high",
         status: "confirmed",
         fix: "Use a RemoteEvent to ask the client and another RemoteEvent for the answer, with a timeout on the server, and validate the answer like any client input.",
@@ -350,7 +358,8 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
         retest: "Run /playermind:verify; the rule clears when that branch returns NotProcessedYet.",
       }));
     }
-    if (rc && !rc.readsPurchaseId) {
+    // only a callback that grants by itself; a wrapper handing the receipt to a helper may deduplicate there
+    if (rc && !rc.readsPurchaseId && rc.grants && !rc.delegated) {
       out.push(finding({
         rule: "monetization/receipt-not-idempotent",
         title: "ProcessReceipt doesn't remember which purchases it already granted",
