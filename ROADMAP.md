@@ -77,7 +77,7 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 
 ## Results for 0.5.0
 
-Measured on 89 games, see [BENCHMARKS.md](BENCHMARKS.md#050-run-on-18-december-2026-node-v22235-intel-xeon-21-ghz-4-cores). On 25 games held out until the code was frozen, 3 of 6 new findings were correct (security 3 of 4, economy 0 of 2). Planted bugs for the new rules: 596 of 596 found, 0 of 716 false alarms. The first run on set 5 showed many false alarms (16 of 41 correct); the fixes are listed in the benchmark, and set 5 can no longer be used as a clean test.
+Measured on 89 games, see [BENCHMARKS.md](BENCHMARKS.md#050-run-on-18-december-2026-node-v22235-intel-xeon-21-ghz-4-cores). On 25 games held out until the code was frozen, 3 of 6 new findings were correct (security 3 of 4, economy 0 of 2). Planted bugs: 1,486 of 1,486 found on 64 games (596 for the new rules), 0 of 1,546 false alarms. The first run on set 5 showed many false alarms (16 of 41 correct); the fixes are listed in the benchmark, and set 5 can no longer be used as a clean test.
 
 ## Measuring it
 

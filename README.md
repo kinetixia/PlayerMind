@@ -30,7 +30,8 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 From [BENCHMARKS.md](BENCHMARKS.md), version 0.5.0 on 89 games:
 
 - On 25 games cloned after the code was frozen, **3 of the 6** findings 0.5.0 adds were correct: 3 of 4 security findings (a Knit shop that takes the price from the client, among them), 0 of 2 economy findings.
-- **596 of 596** planted bugs for the new rules found, with **0** false alarms on 716 correct versions of the same code.
+- **1,486 of 1,486** planted bugs found on 64 games (596 of them for the new rules), with **0** false alarms on 1,546 correct versions of the same code.
+- About 6 to 12% slower than before in total; the median game still takes about **0.13 s**.
 - The new economy, map, impact and swarm reports are calculations and readings of the code, not measurements of players.
 
 Version 0.4.0, on 61 games:

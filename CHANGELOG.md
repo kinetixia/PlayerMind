@@ -29,7 +29,7 @@ Economy:
 - Robux prices (`RobuxPrice`, a game pass or product id next to a price, prices under GamePasses/Products/Boosts or in a monetization file) are kept apart from in-game prices. Drains per second aren't income, and price-growth constants (`COST_SCALE`) or values below 1 aren't prices.
 - "Adds nothing" and "dominant strategy" were tried as findings. "Adds nothing" was wrong 8 times out of 8 on real games, and "dominant strategy" (4 times) couldn't be checked without knowing how the game combines multipliers. Both stay as calculations in `/playermind:economy`, where the assumption (multipliers don't stack) is shown.
 
-Measured (details in BENCHMARKS.md): on 25 games cloned after the code freeze, 3 of the 6 findings 0.5.0 adds are correct (3 of 4 security, 0 of 2 economy). Planted bugs for the new rules: 596 of 596 found, 0 of 716 false alarms. 108 tests pass.
+Measured (details in BENCHMARKS.md): on 25 games cloned after the code freeze, 3 of the 6 findings 0.5.0 adds are correct (3 of 4 security, 0 of 2 economy). Planted bugs: 1,486 of 1,486 found on 64 games (596 for the new rules), 0 of 1,546 false alarms. Analysis is 6 to 12% slower in total. 108 tests pass.
 
 Also in 0.5.0, from the hardening pass after 0.4.0:
 

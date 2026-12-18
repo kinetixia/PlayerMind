@@ -24,8 +24,8 @@ Every finding that 0.5.0 adds or removes compared with 0.4.x (commit d42875d) wa
 | of which security | **16 of 29 (55%)**, but 14 of the 16 are one pattern in one game (`InvokeClient`) |
 | Planted bugs for the new rules detected (22 cases, 64 games) | **596 of 596** |
 | False alarms on the correct version of the same code | **0 of 716** |
-| Planted bugs, all rules (old and new) | {{ALL_BUG}} |
-| False alarms, all rules | {{ALL_CTRL}} |
+| Planted bugs, all rules (old cases on the same 64 games + new ones) | **1,486 of 1,486** (890 + 596) |
+| False alarms, all rules | **0 of 1,546** (0 of 830 + 0 of 716) |
 | Tests | 108 of 108 pass |
 
 ### First contact on set 5, and what was fixed
@@ -77,7 +77,15 @@ These cases were written by the same person as the rules, so they show the rules
 
 ### Speed
 
-{{SPEED}}
+Cold analysis on all 89 games, both versions on the same machine, two alternating runs each (median of the per-game times; total for all games):
+
+| | old (d42875d) | 0.5.0 |
+|---|---|---|
+| Median per game, run 1 / run 2 | 133 ms / 127 ms | 131 ms / 135 ms |
+| Slowest game, run 1 / run 2 | 1.53 s / 1.64 s | 1.68 s / 1.77 s |
+| All 89 games, run 1 / run 2 | 18.0 s / 17.5 s | 19.0 s / 19.7 s |
+
+0.5.0 is about 6 to 12% slower in total, from the per-function summaries and the extra rules. The median game is within noise. Function summaries are cached with the rest of each file's analysis, so warm runs don't redo them.
 
 ### Games in sets 5 and 6
 
