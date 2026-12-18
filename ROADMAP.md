@@ -1,0 +1,81 @@
+# Roadmap
+
+Written on 18 December 2026 after a full read of the code base at 0.4.0 plus unreleased work (commit d42875d). It is ordered by what makes PlayerMind more trustworthy for a creator, not by what sounds most impressive. Each item says what exists, what's missing and how it will be measured.
+
+## Where PlayerMind stands
+
+**Solid and worth keeping**
+
+- The evidence model: every mechanic and finding carries `file:line`, a method, a confidence and an epistemic status (observed / confirmed / inferred / hypothetical), and reports turn that into plain verdicts. Nothing below changes that contract.
+- A real Luau lexer and a constant-table reader that never executes project code. Hostile-input hardening (ANSI/OSC stripping, size and depth caps, symlink refusal, git without hooks or filters) is already in place.
+- Incremental analysis with a content-hash cache: 0.25 s median on 61 real games, 8.7 s warm at 25,000 scripts.
+- Remote-handler checks with low noise: 14 of 14 security findings correct on 61 games, 830 of 830 planted bugs found with 0 of 774 false alarms.
+- Honest benchmarks with held-out sets, and the A/B harness for Claude with and without the plugin.
+
+**Incomplete**
+
+| Area | What the code does today | Gap found in the audit |
+|---|---|---|
+| Server state | A write counts when it hits `.Value`, `Health`/`WalkSpeed` or a stat attribute | Writes into data tables (`profile.Data.Coins += amount`, `data.Items[id] = ... + count`) are invisible. Most modern games keep state there (ProfileStore, custom data modules), so a client amount written into a profile isn't reported. Reproduced on a 3-file project. |
+| Cross-module flow | One hop from a handler into a function that writes, matched by a name that must be unique in the project | Two hops (`Remote -> Inventory.add -> Inventory.store -> write`) are missed, and common names (`add`, `give`) defined twice are skipped. The chain is not shown in findings. |
+| Frameworks | `OnServerEvent`, `OnServerInvoke` | Knit `Service.Client` methods are remotes but aren't read as such. |
+| Security findings | Severity, evidence, fix, retest, limits | No explicit attack preconditions or impact, and no separate "confirmed in code" vs "possible" view of security. |
+| Security coverage | Unchecked writes, ranges, NaN, client-chosen targets, check-then-spend race, missing cooldown, secrets | Nothing on purchase receipts (granting when the player left, no `PurchaseId` tracking), `InvokeClient` on the server, client-sent prices or permissions, admin remotes without a permission check. |
+| Logic bugs | Missing requires, unhandled remotes | Common Roblox mistakes that break mechanics: a handler whose first parameter isn't the player, `FireServer(LocalPlayer, ...)`, a LocalScript writing leaderstats (never reaches the server). |
+| Economy | One timeline, cheapest item first, multipliers applied | No payback per upgrade, no detection of useless or dominated upgrades, no strategy comparison, no sell-back loops, no egg/drop odds, and Robux prices (`RobuxPrice`) are read as in-game prices. |
+| Architecture view | `require` edges and mechanics in the index | No tool answers "what does this remote reach?" or "what depends on this module?". |
+| Update impact | `compare` (metrics between two snapshots) and `verify` (findings resolved/new) | No list of systems an update touches through dependencies, and no single before/after report of security, economy and broken references. |
+| Player profiles | 8 editable profiles driving the economy model and journeys | No free-to-play or advanced profile, and no way to ask all profiles at once what they would run into, each with its own strategy and evidence. |
+| Retention | Nothing (deliberately) | No import of real metrics. |
+
+**Unreliable today**
+
+- `data/unprotected-datastore-call` is still the weakest rule (calls through callbacks stay `inferred`).
+- Mechanic detection beyond the parsed APIs is keyword based and labelled `inferred`; first-contact precision on unseen games was 50% (14 of 28), carried mostly by the experience hypotheses.
+- Live (level C) runs depend on Roblox's Studio MCP and on someone with Studio; none have been recorded by the maintainers.
+
+## Priorities
+
+Status: **done** = in this release with tests, **next** = planned, **later** = needs data or an environment PlayerMind doesn't have yet.
+
+### P0: core reliability
+
+| Item | Status | How it's measured |
+|---|---|---|
+| Data-table writes count as server state (profile/data fields, inventory keys) | done (0.5.0) | catalogue tests (fires + quiet), planted bugs |
+| Multi-hop data flow across modules, resolved through `require` aliases, with the chain in the finding | done (0.5.0) | planted 2-hop and 3-hop bugs, quiet when a middle hop validates |
+| Knit `Client` methods read as remote handlers | done (0.5.0) | catalogue test |
+| Attack preconditions and impact on every security finding; security report split into confirmed in code / possible / reproduced live | done (0.5.0) | tests; "reproduced" only from live observations |
+| New precise rules: receipts, `InvokeClient`, client-sent price or permission, admin remotes, handler parameter mistakes, client-side stat writes | done (0.5.0) | fires/quiet pair per rule, planted bugs, first-contact precision on new real games |
+
+### P1: intelligence
+
+| Item | Status | How it's measured |
+|---|---|---|
+| Economy intelligence: payback per upgrade, dominated and useless upgrades, strategy comparison per profile, sell-back loops, egg/drop odds, Robux prices kept apart | done (0.5.0) | unit tests with hand-computed numbers |
+| System map: remote -> handler -> functions -> state written, module dependents | done (0.5.0) | tests on fixtures |
+| Update impact: changed files, systems affected through dependencies, security/economy/reference diff against a git revision | done (0.5.0) | tests with a git baseline |
+| Reduce `unprotected-datastore-call` noise (follow callbacks registered in tables) | next | 61-game re-run |
+| Read `.rbxmx` place/model XML for UI and parts (bounded, no execution) | next | onboarding hypotheses that become checkable |
+
+### P2: advanced
+
+| Item | Status | Notes |
+|---|---|---|
+| Player swarm: six agents (new, casual, competitive, exploit hunter, free-to-play, advanced), each with its own strategy over the same evidence | done (0.5.0), offline part | Every conclusion links to a finding, a calculation or a journey result. Agents don't "play"; anything that needs a running game is listed as a live test to run |
+| Bug hunter workflow: rank suspects, generate scenarios, run live probes when Studio is connected, collect evidence, propose a fix and a regression check, stop for approval before sensitive changes | next | Builds on the live protocol and `verify`. Destructive scenarios only in a throwaway place, never against real DataStores |
+| Reusable live test scenarios (shop, inventory, rewards, progression) | next | Needs a tester with Studio to validate the probes |
+
+### P3: long term
+
+| Item | Status | Notes |
+|---|---|---|
+| Retention import: D1/D7/D30, session length, funnel step drop-off from a CSV the creator exports | later | Opt-in, local only, never invented. Linked to journey milestones by name |
+| Analytics connectors | later | Only after the import format is proven |
+| Monte Carlo runs for random rewards and variable income | later | The closed-form odds maths ships first |
+
+## Measuring it
+
+- Every new rule gets a firing and a quiet project in `test/rules.test.ts`, and planted-bug cases in `scripts/inject.mjs`.
+- New rules are scored on first contact against real games that are not in BENCHMARKS.md, and every finding is checked by hand. The numbers go into BENCHMARKS.md whatever they are.
+- Speed and summary size are re-measured on the same games.

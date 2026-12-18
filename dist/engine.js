@@ -12,6 +12,7 @@ import { proposeJourneys } from "./journeys/index.js";
 import { loadProfiles, profileHash } from "./profiles/index.js";
 import { simulateEconomy, applyOverrides, FORMULAS, THRESHOLDS } from "./economy/simulate.js";
 import { buildLivePlan } from "./experiments/live.js";
+import { economyIntel, economyIntelFindings } from "./economy/intel.js";
 import { currentRevision } from "./compare/sources.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
@@ -481,6 +482,8 @@ export class Engine {
         const out = [...findings];
         if (index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond))
             out.push(...economyFindings(index, profiles));
+        if (index.economy)
+            out.push(...economyIntelFindings(economyIntel(index.economy, profiles)));
         // failed live runs become findings with observed status
         const runs = await this.listRuns();
         // a run whose inputs changed no longer says anything about the current game

@@ -39,7 +39,7 @@ export interface CompareOptions {
   profiles?: string[];
 }
 
-async function snapshot(engine: Engine, spec: string): Promise<{ label: string; pa: ProjectAnalysis; files: SourceFile[] }> {
+export async function snapshot(engine: Engine, spec: string): Promise<{ label: string; pa: ProjectAnalysis; files: SourceFile[] }> {
   const config = await engine.ws.config();
   let files: SourceFile[];
   let label: string;

@@ -4,6 +4,7 @@
 import type { Finding, SourceRef, Confidence, EpistemicStatus, Severity, FrictionCategory, CodeContracts } from "../types.js";
 import type { ProjectAnalysis } from "../analyze/project.js";
 import { shortId } from "../util/hash.js";
+import { buildFlow } from "../analyze/flow.js";
 
 interface Make {
   rule: string;
@@ -18,6 +19,8 @@ interface Make {
   status: EpistemicStatus;
   fix: string;
   retest: string;
+  attack?: Finding["attack"];
+  chain?: Finding["chain"];
 }
 
 /** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
@@ -28,6 +31,14 @@ const RULE_LIMITS: Record<string, string> = {
   "integrity/nan-passes-guard": "Only reported when a client number is bounded on both sides by guard clauses that return early, has no x ~= x test, and then changes server state. What NaN does to an IntValue or a DataStore save depends on the value type and hasn't been confirmed in Studio.",
   "integrity/check-then-spend-race": "Looks for a balance read in a condition, a yield (task.wait, wait, any ...Async call, InvokeClient) and a spend of the same value in one handler. Yields inside functions the handler calls, and locks kept in another module, aren't seen.",
   "integrity/reward-remote-no-cooldown": "Looks for time checks and names like cooldown or debounce inside the handler. Rate limits in a shared networking layer aren't seen.",
+  "integrity/client-decides-trusted-value": "Fires on client argument names that say the client makes the decision (price, cost, isAdmin, damage, reward). A parameter with a neutral name that carries the same thing isn't recognised.",
+  "integrity/admin-remote-without-permission-check": "Recognises admin remotes by name (admin, kick, ban, give/set cash, command) and looks for UserId, group rank, admin lists or permission calls in the handler. A check done in a wrapper or middleware isn't seen.",
+  "integrity/server-invokes-client": "Every server-side InvokeClient call is reported; a project may already wrap it with a timeout PlayerMind doesn't follow.",
+  "logic/handler-first-param-not-player": "Fires only when the first parameter has a name like amount or itemId and isn't used like a Player (UserId, Character, leaderstats, passed on).",
+  "logic/fireserver-sends-local-player": "Recognises Players.LocalPlayer and locals assigned from it.",
+  "logic/client-writes-leaderstats": "Looks for .Value writes on a path through leaderstats in client scripts, or on a local assigned from one on a single line.",
+  "monetization/receipt-grants-missing-player": "Recognises an if-not-player branch that returns PurchaseGranted inside the ProcessReceipt callback in the same file.",
+  "monetization/receipt-not-idempotent": "Looks for PurchaseId anywhere in the callback. Deduplication done in a helper the callback calls isn't followed.",
   "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
   "data/unprotected-datastore-call": "pcall is followed in the same file and through functions handed to pcall anywhere. Callers several steps away aren't, which is why calls inside named functions are only inferred.",
   "data/loaded-never-saved": "Session libraries are recognised by name (ProfileStore, ProfileService, DataStore2 and others). Saving through an unrecognised wrapper isn't seen.",
@@ -57,6 +68,8 @@ function finding(m: Make): Finding {
     level: "A-static",
     suggestedFix: m.fix,
     retest: m.retest,
+    ...(m.attack ? { attack: m.attack } : {}),
+    ...(m.chain ? { chain: m.chain } : {}),
   };
 }
 
@@ -69,13 +82,8 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
   const kinds = new Set(index.mechanics.map((m) => m.kind));
   const fileByPath = new Map(index.files.map((f) => [f.path, f]));
 
-  // functions anywhere in the project whose arguments reach a write unchecked
-  const sinksByName = new Map<string, { path: string; qual?: string; line: number; args: number[] }[]>();
-  for (const { path, f } of facts) for (const sk of f.functionSinks ?? []) {
-    const list = sinksByName.get(sk.fn) ?? [];
-    list.push({ path, ...(sk.qual ? { qual: sk.qual } : {}), line: sk.line, args: sk.args });
-    sinksByName.set(sk.fn, list);
-  }
+  const flow = buildFlow(pa);
+  const remoteAttack = (remote: string): string => `Any player running an exploit client can fire ${remote} with arguments of their choosing, as often as they like.`;
 
   // --- integrity (adversarial profile) ---
   for (const { path, f } of facts) {
@@ -83,28 +91,28 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
       const reported = new Set(h.unvalidatedWrites.map((w) => w.param));
       for (const fw of h.forwards ?? []) {
         if (reported.has(fw.param)) continue;
-        let cands = sinksByName.get(fw.fn) ?? [];
-        if (fw.qual) {
-          const q = cands.filter((c) => c.qual === fw.qual);
-          if (q.length) cands = q;
-        }
-        // a common name defined in several places can't be resolved without types: stay quiet
-        if (cands.length !== 1 || !cands[0]!.args.includes(fw.arg)) continue;
-        const sink = cands[0]!;
+        const sink = flow.resolve(path, fw.fn, fw.qual);
+        const chain = sink ? flow.reach(sink, fw.arg) : null;
+        if (!sink || !chain) continue;
         reported.add(fw.param);
+        const last = chain[chain.length - 1]!;
+        const hops = chain.filter((c) => c.label.endsWith("()"));
+        const route = hops.map((c) => c.label).join(" -> ");
         out.push(finding({
           rule: "integrity/unvalidated-remote-write",
-          title: `Client-supplied "${fw.param}" reaches server state through ${fw.qual ? `${fw.qual}.` : ""}${fw.fn}() from ${h.remote}`,
+          title: `Client-supplied "${fw.param}" reaches server state through ${route} from ${h.remote}`,
           category: "integrity",
           severity: "high",
           profiles: ["adversarial"],
           scenario: "adversarial",
-          evidence: `The ${h.remote} handler passes "${fw.param}" (sent by the client) unchecked to ${fw.fn}() on line ${fw.line}. In ${sink.path}:${sink.line}, ${fw.fn}() writes that argument into a .Value or attribute with no type or range check.`,
-          sources: [ref(path, h.line, h.endLine), ref(sink.path, sink.line)],
+          evidence: `The ${h.remote} handler passes "${fw.param}" (sent by the client) unchecked to ${fw.qual ? `${fw.qual}.` : ""}${fw.fn}() on line ${fw.line}. ${hops.length > 1 ? `It is handed on through ${route} (${hops.length} functions, none of which checks it) and ` : "It "}${last.label === "writes server state" ? "is written into a .Value or attribute" : last.label.replace(/^writes /, "is written into ")} at ${last.file}:${last.line} with no type or range check.`,
+          sources: [ref(path, h.line, h.endLine), ...hops.map((c) => ref(c.file, c.line)), ref(last.file, last.line)],
           confidence: "medium",
           status: "inferred",
           fix: `Check "${fw.param}" in the ${h.remote} handler (type, NaN, range) before calling ${fw.fn}(), or make ${fw.fn}() validate its own input.`,
           retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} with a huge or negative "${fw.param}" and confirm server state does not change.`,
+          chain: [{ file: path, line: fw.line, label: `${h.remote} handler` }, ...chain],
+          attack: { preconditions: [remoteAttack(h.remote)], impact: `The client decides the value written into ${last.label.replace(/^writes /, "") || "server state"}: unlimited currency or items, or negative amounts that wipe a balance. It is saved with the player's data if that field is saved.` },
         }));
       }
       for (const w of h.unvalidatedWrites) {
@@ -115,12 +123,13 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           severity: "high",
           profiles: ["adversarial"],
           scenario: "adversarial",
-          evidence: `In the ${h.remote} server handler, parameter "${w.param}" (sent by the client) reaches a .Value write on line ${w.line} with no type or range check before it.`,
+          evidence: `In the ${h.remote} server handler, parameter "${w.param}" (sent by the client) reaches ${w.target ? `a write into ${w.target}` : "a .Value write"} on line ${w.line} with no type or range check before it.`,
           sources: [ref(path, h.line, h.endLine)],
           confidence: "medium",
           status: "inferred",
           fix: `Treat "${w.param}" as untrusted: check typeof/range, or compute the amount on the server from your config instead of accepting it from the client.`,
           retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} from a client with a huge or negative "${w.param}" and confirm server state does not change.`,
+          attack: { preconditions: [remoteAttack(h.remote)], impact: `The client decides the value written${w.target ? ` into ${w.target}` : ""}: unlimited currency, stats or items, or negative amounts that wipe a balance.` },
         }));
       }
       for (const u of h.unboundedNumbers ?? []) {
@@ -138,6 +147,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: `Reject anything outside the allowed range before using it: if typeof(${u.param}) ~= "number" or ${u.param} ~= ${u.param} or ${u.param} < MIN or ${u.param} > MAX then return end. Where you can, compute the amount on the server instead.`,
           retest: `Run /playermind:verify, then (with Studio) fire ${h.remote} with ${u.param} = -1000, 1e308 and 0/0 (NaN), and confirm server state does not change.`,
+          attack: { preconditions: [remoteAttack(h.remote), `The check on "${u.param}" ${u.noFloor ? "has no lower bound" : "has no upper bound"}${u.nanOpen ? " and no NaN test" : ""}.`], impact: u.noFloor && u.spend ? `A negative "${u.param}" turns a cost into a gain: free currency on every call.` : u.noFloor ? `A negative "${u.param}" lowers server values (for example another stat or a shared total).` : `A huge "${u.param}" adds as much as the client wants.` },
         }));
       }
       for (const u of h.nanOpenNumbers ?? []) {
@@ -154,6 +164,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: `Add the NaN test to the guard: if ${u.param} ~= ${u.param} or ${u.param} < MIN or ${u.param} > MAX then return end.`,
           retest: `With Studio: fire ${h.remote} with ${u.param} = 0/0 and confirm server state doesn't change.`,
+          attack: { preconditions: [remoteAttack(h.remote), "The client sends 0/0 (NaN), which fails every comparison."], impact: "NaN lands in server state. Saved NaN values can break leaderboards, sorting and every later calculation for that player." },
         }));
       }
       if (h.raceWindow) {
@@ -171,6 +182,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: `Spend before the yield (subtract first, refund if the later step fails), or keep a per-player lock: if busy[player] then return end; busy[player] = true ... busy[player] = nil.`,
           retest: `With Studio: fire ${h.remote} twice in the same frame with just enough ${r.target} for one purchase, and confirm only one succeeds and ${r.target} never goes below 0.`,
+          attack: { preconditions: [remoteAttack(h.remote), `The player has enough ${r.target} for one purchase and fires twice before the first call resumes from ${r.yieldCall}().`], impact: "Two purchases for the price of one (item duplication), and the balance can go negative." },
         }));
       }
       for (const t of h.clientTargets ?? []) {
@@ -189,6 +201,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: `Check "${t.param}" against an allow-list before using it (if not ALLOWED[${t.param}] then return end), and never let the client name another player's objects. Use the player argument the server gives you instead.`,
           retest: `With Studio: fire ${h.remote} with "${t.param}" set to a stat or player it shouldn't reach, and confirm nothing changes.`,
+          attack: { preconditions: [remoteAttack(h.remote)], impact: t.ownScope ? `The player can write any value under their own data, including items or stats the game never offers.` : `The client picks another player's stat, another player or any instance to change or delete.` },
         }));
       }
       if (h.grantsReward && !h.hasCooldown) {
@@ -205,8 +218,153 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
           status: "inferred",
           fix: "Track the last accepted request time per player on the server and ignore requests that arrive faster than gameplay allows.",
           retest: `With Studio: fire ${h.remote} 100 times in one frame from a client and check the currency only increases by the allowed amount.`,
+          attack: { preconditions: [remoteAttack(h.remote), "The reward doesn't depend on anything the server checks first (time, position, a finished task)."], impact: "Currency on demand: a loop firing the remote earns as much as the server can process." },
         }));
       }
+    }
+  }
+
+  // --- trust, permissions and RemoteFunction misuse ---
+  const NOT_PLAYER = /^(amount|amt|value|val|item|itemId|itemName|id|data|args|price|cost|count|qty|quantity|name|target|choice|option|index|idx|slot|key|message|msg|text|action|request|req|info|payload|num|number|level|stage|tool|toolName|pet|petId|petName|upgrade|upgradeName|egg|eggName|direction|position|pos|cframe|mode|state|enabled|bool)$/i;
+  const ADMIN_REMOTE = /admin|^kick|kick(player|user)|^ban|ban(player|user)|give(cash|coins|money|gems|currency|item|all)|set(stat|cash|coins|money|level|currency)|command|^cmd|godmode|shutdown|announce|teleportall|killall|resetdata|wipedata/i;
+  for (const { path, f } of facts) {
+    for (const h of f.remoteHandlers) {
+      const reported = new Set([...h.unvalidatedWrites.map((w) => w.param), ...(h.unboundedNumbers ?? []).map((u) => u.param)]);
+      for (const tp of h.trustedParams ?? []) {
+        if (reported.has(tp.param)) continue;
+        const kind = /price|cost/i.test(tp.param) ? "price" : /damage|dmg/i.test(tp.param) ? "damage" : /reward|payout|multiplier/i.test(tp.param) ? "reward" : "permission";
+        out.push(finding({
+          rule: "integrity/client-decides-trusted-value",
+          title: `${h.remote} lets the client send its own ${kind === "permission" ? `"${tp.param}"` : kind} ("${tp.param}")`,
+          category: "integrity",
+          severity: "high",
+          profiles: ["adversarial"],
+          scenario: "adversarial",
+          evidence: `The ${h.remote} handler takes "${tp.param}" from the client and uses it on line ${tp.line}. ${kind === "price" ? "The client decides what the purchase costs." : kind === "damage" ? "The client decides how much damage is dealt." : kind === "reward" ? "The client decides how much it is paid." : "The client decides its own permission or ownership."} A type or range check doesn't help here: any value inside the range is still the client's choice.`,
+          sources: [ref(path, h.line, h.endLine), ref(path, tp.line)],
+          confidence: "medium",
+          status: "inferred",
+          fix: kind === "price" ? `Drop "${tp.param}" from the remote and look the price up on the server (Config.Items[itemId].Price).` : kind === "damage" ? `Send only what was hit; compute damage on the server from the weapon's config and check range and cooldown.` : kind === "reward" ? `Compute the reward on the server from what the player actually did.` : `Drop "${tp.param}" from the remote and decide it on the server (UserId, group rank, owned game passes via MarketplaceService).`,
+          retest: `With Studio: fire ${h.remote} with "${tp.param}" set to ${kind === "price" ? "0" : kind === "permission" ? "true" : "a huge number"} and confirm the server ignores it.`,
+          attack: { preconditions: [remoteAttack(h.remote)], impact: kind === "price" ? "Everything in the shop for free (or for a negative price)." : kind === "damage" ? "One-hit kills on any player or boss in range of the remote." : kind === "reward" ? "Any payout the client asks for." : "Admin-only or paid actions for anyone." },
+        }));
+      }
+      if (h.followed !== false && h.framework !== "knit" && h.firstParam && NOT_PLAYER.test(h.firstParam) && h.firstParamUse === "other") {
+        out.push(finding({
+          rule: "logic/handler-first-param-not-player",
+          title: `${h.remote}: the first parameter "${h.firstParam}" is actually the Player`,
+          category: "broken-mechanic",
+          severity: "medium",
+          profiles: ["first-time", "casual"],
+          scenario: "shop",
+          evidence: `Roblox always passes the Player who fired the remote as the first argument of OnServerEvent/OnServerInvoke. This handler names it "${h.firstParam}" and uses it like ${/amount|count|qty|price|cost|num|number|value|val/i.test(h.firstParam) ? "a number" : "a value the client sent"}, so every argument is shifted by one: "${h.firstParam}" is a Player object, and what the client sent is in the next parameter.`,
+          sources: [ref(path, h.line, h.endLine)],
+          confidence: "medium",
+          status: "inferred",
+          fix: `Add the player as the first parameter: function(player, ${h.firstParam}, ...)`,
+          retest: `Run /playermind:verify. With Studio: trigger the action and check the server output for errors from ${h.remote}.`,
+        }));
+      }
+      if (ADMIN_REMOTE.test(h.remote) && h.followed !== false && !h.checksPermission) {
+        out.push(finding({
+          rule: "integrity/admin-remote-without-permission-check",
+          title: `${h.remote} looks like an admin action, but the server never checks who sent it`,
+          category: "integrity",
+          severity: "high",
+          profiles: ["adversarial"],
+          scenario: "adversarial",
+          evidence: `The remote's name suggests an admin or moderation action, and its server handler doesn't look at the sender (no UserId, group rank, admin list or permission check in the handler). Hiding the button on the client doesn't stop anyone from firing the remote.`,
+          sources: [ref(path, h.line, h.endLine)],
+          confidence: "medium",
+          status: "inferred",
+          fix: `Check the sender on the server first: if not ADMINS[player.UserId] then return end (or a group rank check). Never trust a flag the client sends.`,
+          retest: `With Studio: fire ${h.remote} from a non-admin test player and confirm nothing happens.`,
+          attack: { preconditions: [remoteAttack(h.remote)], impact: "Anyone gets the admin action: kicking or banning players, giving currency, or changing stats." },
+        }));
+      }
+    }
+    for (const line of f.invokeClient ?? []) {
+      out.push(finding({
+        rule: "integrity/server-invokes-client",
+        title: "The server waits on a client with InvokeClient",
+        category: "integrity",
+        severity: "medium",
+        profiles: ["adversarial"],
+        scenario: "adversarial",
+        evidence: `Line ${line} calls RemoteFunction:InvokeClient. The server thread waits until that client answers: a cheater can never answer (the thread hangs forever), throw an error, or return any value. Roblox's own documentation warns against it.`,
+        sources: [ref(path, line)],
+        confidence: "high",
+        status: "confirmed",
+        fix: "Use a RemoteEvent to ask the client and another RemoteEvent for the answer, with a timeout on the server, and validate the answer like any client input.",
+        retest: "Run /playermind:verify; the rule clears when InvokeClient is gone.",
+        attack: { preconditions: ["The client is in the server when InvokeClient is called and runs an exploit that never returns."], impact: "The server code after the call never runs (stuck rounds, trades or saves), or it acts on whatever the client returned." },
+      }));
+    }
+    for (const fp of f.fireServerWithPlayer ?? []) {
+      out.push(finding({
+        rule: "logic/fireserver-sends-local-player",
+        title: `FireServer on "${fp.remote}" sends the local player as an argument`,
+        category: "broken-mechanic",
+        severity: "medium",
+        profiles: ["first-time", "casual"],
+        scenario: "shop",
+        evidence: `Line ${fp.line} passes LocalPlayer as the first FireServer argument. The server already receives the player first, so the handler gets (player, player, ...) and every value after it lands in the wrong parameter.`,
+        sources: [ref(path, fp.line)],
+        confidence: "high",
+        status: "confirmed",
+        fix: `Remove the player argument: ${fp.remote}:FireServer(...) without LocalPlayer.`,
+        retest: "Run /playermind:verify. With Studio: trigger it and check the server handler receives the right values.",
+      }));
+    }
+    if ((f.clientStatWrites ?? []).length) {
+      const lines = f.clientStatWrites!;
+      out.push(finding({
+        rule: "logic/client-writes-leaderstats",
+        title: "A LocalScript changes leaderstats, which the server never sees",
+        category: "broken-mechanic",
+        severity: "medium",
+        profiles: ["first-time", "casual", "progression"],
+        scenario: "first-reward",
+        evidence: `${lines.length === 1 ? `Line ${lines[0]}` : `Lines ${lines.slice(0, 5).join(", ")}`} set${lines.length === 1 ? "s" : ""} a leaderstats value from client code. Changes made on a client don't replicate: the player sees the new number, but the server, other players and the save all keep the old one.`,
+        sources: lines.slice(0, 3).map((l) => ref(path, l)),
+        confidence: "high",
+        status: "confirmed",
+        fix: "Fire a RemoteEvent and let the server change the value after checking that the action is allowed.",
+        retest: "With Studio: earn the reward on the client, then check the value in the server view (or rejoin).",
+      }));
+    }
+    const rc = f.receipt;
+    if (rc?.grantsMissingPlayer !== undefined) {
+      out.push(finding({
+        rule: "monetization/receipt-grants-missing-player",
+        title: "ProcessReceipt marks a purchase as granted when the buyer isn't in the server",
+        category: "integrity",
+        severity: "high",
+        profiles: ["collector", "progression"],
+        scenario: "shop",
+        evidence: `On line ${rc.grantsMissingPlayer}, the receipt callback returns PurchaseGranted when the player can't be found. Roblox then treats the purchase as delivered and never retries it, so a player who left (or crashed) right after paying loses the Robux and gets nothing.`,
+        sources: [ref(path, rc.line, rc.endLine), ref(path, rc.grantsMissingPlayer)],
+        confidence: "high",
+        status: "confirmed",
+        fix: "Return Enum.ProductPurchaseDecision.NotProcessedYet when the player isn't in the server; Roblox calls ProcessReceipt again when they rejoin.",
+        retest: "Run /playermind:verify; the rule clears when that branch returns NotProcessedYet.",
+      }));
+    }
+    if (rc && !rc.readsPurchaseId) {
+      out.push(finding({
+        rule: "monetization/receipt-not-idempotent",
+        title: "ProcessReceipt doesn't remember which purchases it already granted",
+        category: "integrity",
+        severity: "low",
+        profiles: ["collector"],
+        scenario: "shop",
+        evidence: "The receipt callback never reads receipt.PurchaseId. Roblox can call ProcessReceipt more than once for the same purchase (after an error, a timeout or a server shutdown before PurchaseGranted is returned), and nothing here stops the same purchase from being granted twice.",
+        sources: [ref(path, rc.line, rc.endLine)],
+        confidence: "medium",
+        status: "inferred",
+        fix: "Record each PurchaseId with the player's data (UpdateAsync) before returning PurchaseGranted, and skip ids already recorded.",
+        retest: "Run /playermind:verify.",
+      }));
     }
   }
 
@@ -231,6 +389,7 @@ export function runStaticChecks(pa: ProjectAnalysis): Finding[] {
         status: "confirmed",
         fix: "Revoke and replace the credential now, then load it on the server only, e.g. with HttpService:GetSecret() (Secrets Store), and never send it to clients.",
         retest: "Run /playermind:verify and confirm this finding is resolved. Also check git history: a removed secret is still in old commits until it is revoked.",
+        attack: { preconditions: replicated ? ["Anyone in a server can read client-side scripts with an exploit tool."] : ["Someone with access to the place file or this repository."], impact: `Whoever reads the ${s.kind} can use it as you: post to the webhook, call the API, or act as the account.` },
       }));
     }
   }

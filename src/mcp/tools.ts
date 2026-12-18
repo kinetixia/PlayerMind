@@ -5,6 +5,7 @@ import {
   opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, OpResult, isMetric,
 } from "../ops.js";
 import { METRICS } from "../compare/index.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm } from "../ops-intel.js";
 import type { LevelRequest } from "../engine.js";
 import type { Outcome } from "../types.js";
 
@@ -222,6 +223,46 @@ export const TOOLS: ToolDef[] = [
     inputSchema: obj(),
     annotations: readOnly,
     run: (root) => opDoctor(root),
+  },
+  {
+    name: "playermind_security",
+    title: "Security report",
+    description: "Security findings split into reproduced in a live playtest, confirmed in code, and possible (pattern matches). Each has file:line, the path the client value takes across modules, what an attacker needs, the impact, a confidence and a fix. Static unless a live run says otherwise.",
+    inputSchema: obj(),
+    annotations: local,
+    run: (root) => opSecurity(root),
+  },
+  {
+    name: "playermind_economy",
+    title: "Economy intelligence",
+    description: "Calculated from the game's config (level B): time to progress per profile, payback per upgrade, useless or dominated upgrades, shop order vs best buying order, sell-back loops, drop odds and their cost, Robux items and free-to-play vs paid. Lists its assumptions.",
+    inputSchema: obj(),
+    annotations: local,
+    run: (root) => opEconomy(root),
+  },
+  {
+    name: "playermind_map",
+    title: "System map",
+    description: "Architecture overview: every remote with where the client fires it, where the server handles it, whether arguments are checked and what state it reaches; the most depended-on modules; saved-data and Robux code. With file=..., one file's requires, dependents and what a change there can reach.",
+    inputSchema: obj({ file: s("Project-relative file path to inspect"), remote: s("Only remotes whose name contains this") }),
+    annotations: local,
+    run: (root, a) => opMap(root, { ...(typeof a.file === "string" ? { file: a.file } : {}), ...(typeof a.remote === "string" ? { remote: a.remote } : {}) }),
+  },
+  {
+    name: "playermind_impact",
+    title: "Update impact",
+    description: "Compare two versions (default: last commit vs your current files): changed files, the systems they reach through requires and shared remotes, security and other findings resolved or introduced, broken requires, and economy changes. Reads git objects only; never checks out or edits files.",
+    inputSchema: obj({ base: s("Baseline: a git revision (default HEAD)"), head: s("Version to judge: WORKTREE (default) or a git revision") }),
+    annotations: local,
+    run: (root, a) => opImpact(root, { ...(typeof a.base === "string" ? { base: a.base } : {}), ...(typeof a.head === "string" ? { head: a.head } : {}) }),
+  },
+  {
+    name: "playermind_swarm",
+    title: "Player swarm",
+    description: "Six player agents (new, casual, competitive, exploit hunter, free-to-play, advanced) read the same evidence with their own goals and strategies. Every conclusion is tagged code, calculated or hypothesis, and anything that needs a running game is listed as a live test. Doesn't simulate real people.",
+    inputSchema: obj(),
+    annotations: local,
+    run: (root) => opSwarm(root),
   },
 ];
 

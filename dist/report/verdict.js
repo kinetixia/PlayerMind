@@ -24,7 +24,7 @@ export function basisOf(f) {
 }
 const SEV = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
 const VERDICT = { confirmed: 3, suspected: 2, informational: 1 };
-const CATEGORY = { integrity: 3, "data-loss-risk": 2, "broken-reference": 1 };
+const CATEGORY = { integrity: 3, "data-loss-risk": 2, "broken-reference": 1, "broken-mechanic": 1 };
 /** Order by real impact: hypotheses last, then severity, then how sure we are, then exploits before data loss before broken references. */
 export function byImpact(a, b) {
     const ia = verdictOf(a) === "informational" ? 1 : 0;

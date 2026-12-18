@@ -25,7 +25,7 @@ export function basisOf(f: Finding): string {
 
 const SEV: Record<Severity, number> = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
 const VERDICT: Record<Verdict, number> = { confirmed: 3, suspected: 2, informational: 1 };
-const CATEGORY: Partial<Record<Finding["category"], number>> = { integrity: 3, "data-loss-risk": 2, "broken-reference": 1 };
+const CATEGORY: Partial<Record<Finding["category"], number>> = { integrity: 3, "data-loss-risk": 2, "broken-reference": 1, "broken-mechanic": 1 };
 
 /** Order by real impact: hypotheses last, then severity, then how sure we are, then exploits before data loss before broken references. */
 export function byImpact(a: Finding, b: Finding): number {

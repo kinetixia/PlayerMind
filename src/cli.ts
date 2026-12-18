@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import {
   opInit, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
 } from "./ops.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm } from "./ops-intel.js";
 import type { LevelRequest } from "./engine.js";
 import type { Outcome } from "./types.js";
 import { ENGINE_VERSION } from "./version.js";
@@ -29,6 +30,11 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
   verify [--allow-exec]         recheck findings and rerun stale experiments
   trust-tests [HASH]            show the configured test commands; approve them with their HASH
+  security                      security report: confirmed in code / possible / reproduced live
+  economy                       payback, useless upgrades, buying strategies, loops, drop odds, free-to-play
+  map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
+  impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
+  swarm                         six player agents read the same evidence with different goals
   memory                        still-valid facts from earlier experiments
   status                        project, index and experiment status
   doctor                        diagnose setup
@@ -143,6 +149,19 @@ export async function main(argv: string[]): Promise<number> {
       case "friction": res = await opFriction(root, { html: !args.flags["no-html"] }); break;
       case "trust-tests": res = await opTrustTests(root, rest[0]); break;
       case "verify": res = await opVerify(root, { allowExec: !!args.flags["allow-exec"] }); break;
+      case "security": res = await opSecurity(root); break;
+      case "economy": res = await opEconomy(root); break;
+      case "map": {
+        const f = str(args, "file"), r = str(args, "remote");
+        res = await opMap(root, { ...(f ? { file: f } : {}), ...(r ? { remote: r } : {}) });
+        break;
+      }
+      case "impact": {
+        const b = str(args, "base"), h = str(args, "head");
+        res = await opImpact(root, { ...(b ? { base: b } : {}), ...(h ? { head: h } : {}) });
+        break;
+      }
+      case "swarm": res = await opSwarm(root); break;
       case "memory": res = await opMemory(root); break;
       case "status": res = await opStatus(root); break;
       case "doctor": res = await opDoctor(root); break;

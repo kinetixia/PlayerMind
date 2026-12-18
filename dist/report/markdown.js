@@ -75,6 +75,10 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
         lines.push(`- Profiles: ${f.profiles.join(", ")} | Scenario: ${f.scenario}`);
         lines.push(`- Where: ${f.provenance.sources.map(where).join(", ") || "n/a"}`);
         lines.push(`- Evidence: ${f.evidence}`);
+        if (f.chain?.length)
+            lines.push(`- Path: ${f.chain.map((c) => `${c.label} (${c.file}:${c.line})`).join(" -> ")}`);
+        if (f.attack)
+            lines.push(`- Attacker needs: ${f.attack.preconditions.join(" ")} | They get: ${f.attack.impact}`);
         lines.push(`- Fix: ${f.suggestedFix}`);
         lines.push(`- Retest: ${f.retest}`);
         if (f.provenance.limits)

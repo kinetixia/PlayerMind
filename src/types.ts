@@ -95,6 +95,8 @@ export interface RequireEdge {
   /** external: points into a folder that is not part of this checkout (Wally packages, a submodule, Studio-only content) */
   /** the require goes through WaitForChild (the target may be created at run time) */
   waits?: boolean;
+  /** local Name = require(...) */
+  alias?: string;
   status: "resolved" | "unresolved" | "dynamic" | "external";
 }
 
@@ -111,6 +113,7 @@ export type FrictionCategory =
   | "unclear-recovery"
   | "integrity"
   | "broken-reference"
+  | "broken-mechanic"
   | "data-loss-risk";
 
 export interface Finding {
@@ -126,6 +129,10 @@ export interface Finding {
   level: ExecutionLevel;
   suggestedFix: string;
   retest: string;
+  /** security findings: what an attacker needs, and what they get. Static unless a live run reproduced it. */
+  attack?: { preconditions: string[]; impact: string };
+  /** how data travels from where it enters to where it lands, one step per function */
+  chain?: { file: string; line: number; label: string }[];
 }
 
 export interface EconomyItem {
@@ -149,6 +156,17 @@ export interface EconomyModel {
   items: EconomyItem[];
   confidence: Confidence;
   notes: string[];
+  /** values that aren't part of the in-game price timeline but matter for balance */
+  extras?: EconomyExtras;
+}
+
+export interface EconomyExtras {
+  /** things sold for Robux (game passes, developer products), kept out of the in-game timeline */
+  paid: { path: string; name: string; robux: number; effect?: EconomyItem["effect"]; source: SourceRef }[];
+  /** sell-back values, with the buy price of the same entry when there is one */
+  sells: { path: string; name: string; sell: number; cost?: number; source: SourceRef }[];
+  /** drop tables: chances or weights that belong together (one egg, crate or spin) */
+  odds: { group: string; entries: { name: string; weight: number; path: string }[]; source: SourceRef; price?: number }[];
 }
 
 export interface ProjectIndex {

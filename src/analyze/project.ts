@@ -7,7 +7,7 @@ import { sha256 } from "../util/hash.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { EconomyModel, FileRecord, GameType, GameTypeGuess, Mechanic, ProjectIndex, RequireEdge, Confidence } from "../types.js";
+import type { EconomyExtras, EconomyModel, FileRecord, GameType, GameTypeGuess, Mechanic, ProjectIndex, RequireEdge, Confidence } from "../types.js";
 import { ENGINE_VERSION } from "../version.js";
 
 export interface SourceFile {
@@ -152,7 +152,7 @@ export async function analyzeProject(
   for (const a of analyses) {
     const selfPath = recordByPath.get(a.path)?.instancePath;
     for (const r of a.requires) {
-      const edge: RequireEdge = { from: a.path, expression: r.expression, line: r.line, status: "dynamic", ...(r.waits ? { waits: true } : {}) };
+      const edge: RequireEdge = { from: a.path, expression: r.expression, line: r.line, status: "dynamic", ...(r.waits ? { waits: true } : {}), ...(r.alias ? { alias: r.alias } : {}) };
       if (r.segments) {
         let segs: string[] | null = [];
         for (const s of r.segments) {
@@ -262,7 +262,7 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
   // income that comes with a purchasable item (a dropper's Income next to its Price) is an item effect, not the base income
   const passives = all.filter((e) => e.role === "passive" && e.value > 0 && !e.itemIncome);
   const starts = all.filter((e) => e.role === "start" && e.value >= 0);
-  if (costs.length === 0 && rewards.length === 0) return null;
+  if (costs.length === 0 && rewards.length === 0 && !all.some((e) => e.role === "odds" || e.role === "paid")) return null;
   const notes: string[] = [];
   const passive = pick(passives);
   let reward = pick(rewards);
@@ -293,6 +293,30 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
   };
   if (!start) notes.push("Starting balance not found; assuming 0.");
   if (currency) model.currency = currency;
+  const src = (c: FiledCandidate) => ({ file: c.file, lineStart: c.line, lineEnd: c.line });
+  const paid = all.filter((e) => e.role === "paid" && e.value > 0);
+  const sells = all.filter((e) => e.role === "sell" && e.value >= 0);
+  const oddsGroups = new Map<string, FiledCandidate[]>();
+  for (const o of all.filter((e) => e.role === "odds" && Number.isFinite(e.value) && e.value >= 0)) {
+    const k = `${o.file}|${o.group ?? ""}`;
+    oddsGroups.set(k, [...(oddsGroups.get(k) ?? []), o]);
+  }
+  const odds: EconomyExtras["odds"] = [];
+  for (const list of oddsGroups.values()) {
+    if (list.length < 2) continue;
+    const group = list[0]!.group ?? "";
+    // the price of what is opened: a cost key next to the drop table (Eggs.Basic.Price beside Eggs.Basic.Pets)
+    const parent = group.replace(/(\.[^.\[]+|\[[^\]]+\])$/, "");
+    const price = costs.find((c) => c.file === list[0]!.file && c.path.startsWith(parent) && c.path.slice(parent.length).replace(/^\./, "").split(/\.|\[/).length === 1);
+    odds.push({ group, entries: list.slice(0, 60).map((o) => ({ name: o.name, weight: o.value, path: o.path })), source: src(list[0]!), ...(price ? { price: price.value } : {}) });
+  }
+  if (paid.length || sells.length || odds.length) {
+    model.extras = {
+      paid: paid.slice(0, 50).map((p) => ({ path: p.path, name: p.name, robux: p.value, ...(p.effect ? { effect: p.effect } : {}), source: src(p) })),
+      sells: sells.slice(0, 100).map((x) => ({ path: x.path, name: x.name, sell: x.value, ...(x.pairedCost !== undefined ? { cost: x.pairedCost } : {}), source: src(x) })),
+      odds: odds.slice(0, 30),
+    };
+  }
   if (start) model.startingAmountSource = { file: start.file, lineStart: start.line, lineEnd: start.line };
   if (reward) {
     model.rewardPerAction = reward.value;

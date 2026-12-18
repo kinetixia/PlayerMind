@@ -334,6 +334,29 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     // local var -> remote instance name (Instance.new + .Name, or :WaitForChild("X"))
     const remoteVars = new Map();
     const remoteName = (n) => (n ? remoteVars.get(n) ?? n : n);
+    // client: locals holding the local player (local plr = Players.LocalPlayer) or a leaderstats folder/value
+    const localPlayerVars = new Set();
+    const leaderVars = new Set();
+    for (let i = 0; i + 3 < toks.length; i++) {
+        if (!(toks[i].type === "keyword" && toks[i].value === "local" && isName(toks[i + 1]) && isOp(toks[i + 2], "=")))
+            continue;
+        const line = toks[i].line;
+        let k = i + 3;
+        let lastName = "";
+        let mentionsStats = false;
+        while (k < toks.length && toks[k].line === line && !(toks[k].type === "keyword" && toks[k].value === "local")) {
+            const x = toks[k];
+            if (isName(x))
+                lastName = x.value;
+            if ((isName(x) && (x.value === "leaderstats" || leaderVars.has(x.value))) || (x.type === "string" && x.value === "leaderstats"))
+                mentionsStats = true;
+            k++;
+        }
+        if (lastName === "LocalPlayer" && isName(toks[k - 1], "LocalPlayer"))
+            localPlayerVars.add(toks[i + 1].value);
+        if (mentionsStats)
+            leaderVars.add(toks[i + 1].value);
+    }
     const keywordHits = new Map();
     const noteKeyword = (word, line) => {
         for (const k of KEYWORD_KINDS) {
@@ -515,7 +538,8 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 const closed = isOp(toks[p.next], ")");
                 // require(ref.Value) follows an ObjectValue: the target is only known at run time
                 const viaValue = p.segments !== null && p.segments[p.segments.length - 1] === "Value";
-                requires.push({ line: t.line, expression: `require(${p.text}${closed ? ")" : "...)"}`, segments: closed && !viaValue ? p.segments : null, relative: p.relative, ...(p.text.includes("WaitForChild") ? { waits: true } : {}) });
+                const alias = isOp(toks[i - 1], "=") && isName(toks[i - 2]) && toks[i - 3]?.type === "keyword" && toks[i - 3].value === "local" ? toks[i - 2].value : undefined;
+                requires.push({ line: t.line, expression: `require(${p.text}${closed ? ")" : "...)"}`, segments: closed && !viaValue ? p.segments : null, relative: p.relative, ...(p.text.includes("WaitForChild") ? { waits: true } : {}), ...(alias ? { alias } : {}) });
                 const last = p.segments?.[p.segments.length - 1];
                 if (last && /profileservice|profilestore|datastore2|suphisdatastore|lapis|documentservice/i.test(last))
                     facts.usesSessionLibrary = true;
@@ -545,6 +569,19 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
             const statName = statVars.get(t.value);
             if (v !== null && CURRENCY_NAME.test(statName))
                 economy.push({ role: "start", path: `leaderstats.${statName}`, name: statName, value: v, line: t.line, confidence: "high", method: "luau:leaderstat-initial-value" });
+        }
+        // a LocalScript setting a leaderstats value: only this client sees it, the server never does
+        if (scriptType === "client" && isOp(t, ".") && isName(toks[i + 1], "Value") && (isOp(toks[i + 2], "=") || isOp(toks[i + 2], "+=") || isOp(toks[i + 2], "-="))) {
+            let k = i - 1;
+            let hit = false;
+            while (k >= 0 && toks[k].line === t.line && (isName(toks[k]) || isOp(toks[k], ".") || isOp(toks[k], ":") || isOp(toks[k], "(") || isOp(toks[k], ")") || toks[k].type === "string")) {
+                const x = toks[k];
+                if ((isName(x) && (x.value === "leaderstats" || leaderVars.has(x.value))) || (x.type === "string" && x.value === "leaderstats"))
+                    hit = true;
+                k--;
+            }
+            if (hit && !(facts.clientStatWrites ?? []).includes(t.line))
+                (facts.clientStatWrites ??= []).push(t.line);
         }
         // X.Value = X.Value + N  |  X.Value += N   (reward per action, inferred)
         if (isName(t) && isOp(toks[i + 1], ".") && isName(toks[i + 2], "Value")) {
@@ -609,7 +646,18 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 const named = !!raw && (toks[i - 1]?.type !== "name" || remoteVars.has(raw));
                 if (p)
                     facts.remotesFiredFromClient.push({ name: p, line: t.line, named });
+                // FireServer(LocalPlayer, ...): the server already gets the player first, so every argument shifts by one
+                const a0 = toks[i + 3];
+                let k = i + 3;
+                while (isName(toks[k]) && isOp(toks[k + 1], ".") && isName(toks[k + 2]))
+                    k += 2;
+                const endsArg = isOp(toks[k + 1], ",") || isOp(toks[k + 1], ")");
+                if (scriptType === "client" && a0 && endsArg && ((isName(toks[k], "LocalPlayer") && k > i + 3) || (k === i + 3 && isName(a0) && localPlayerVars.has(a0.value)))) {
+                    (facts.fireServerWithPlayer ??= []).push({ remote: p ?? "remote", line: t.line });
+                }
             }
+            if (m === "InvokeClient" && scriptType !== "client" && !isMethodDefinition(toks, i))
+                (facts.invokeClient ??= []).push(t.line);
             if (m === "FireClient" || m === "FireAllClients") {
                 const p = remoteName(remoteNameBefore(toks, i));
                 if (p)
@@ -666,9 +714,38 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                     facts.remoteHandlers.push(h);
                 add(mech("remote", remote, file, instancePath, t.line, h?.endLine ?? t.line, `luau:${ev}`, "high", "confirmed", "server handler"));
             }
+            else if (isName(toks[i - 1], "Client") && isOp(toks[i + 2], ":") && isName(toks[i + 3], "Connect") && scriptType !== "client") {
+                // Knit RemoteSignal: self.Client.Buy:Connect(function(player, ...) ... end)
+                const remote = `${ev} (Knit signal)`;
+                facts.remotesHandledOnServer.push(ev);
+                const h = analyzeHandler(toks, i, remote, statVars);
+                if (h)
+                    facts.remoteHandlers.push({ ...h, framework: "knit" });
+                add(mech("remote", ev, file, instancePath, t.line, h?.endLine ?? t.line, "luau:knit-remote-signal", "high", "confirmed", "server handler (Knit)"));
+            }
             else if (ev === "Touched") {
                 const owner = toks[i - 1]?.type === "name" ? toks[i - 1].value : "part";
                 noteKeyword(owner, t.line);
+            }
+        }
+    }
+    if (scriptType !== "client") {
+        for (let i = 0; i + 2 < toks.length; i++) {
+            // Knit: function ShopService.Client:Buy(player, itemId) is a remote the client can call
+            if (toks[i].type === "keyword" && toks[i].value === "function" && isName(toks[i + 1]) && isOp(toks[i + 2], ".") && isName(toks[i + 3], "Client") && isOp(toks[i + 4], ":") && isName(toks[i + 5]) && isOp(toks[i + 6], "(")) {
+                const remote = `${toks[i + 1].value}.Client:${toks[i + 5].value}`;
+                facts.remotesHandledOnServer.push(toks[i + 5].value);
+                const h = analyzeFunction(toks, i, remote, statVars);
+                facts.remoteHandlers.push({ ...h, framework: "knit" });
+                add(mech("remote", remote, file, instancePath, toks[i].line, h.endLine, "luau:knit-client-method", "high", "confirmed", "server handler (Knit)"));
+            }
+            // MarketplaceService.ProcessReceipt = function(receipt) ... end   |   = processReceipt
+            if (isName(toks[i], "ProcessReceipt") && isOp(toks[i + 1], "=") && !facts.receipt) {
+                let fnIdx = i + 2;
+                if (isName(toks[i + 2]))
+                    fnIdx = findFunctionDef(toks, toks[i + 2].value);
+                if (fnIdx !== null && toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")
+                    facts.receipt = readReceipt(toks, fnIdx);
             }
         }
     }
@@ -737,9 +814,11 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 continue;
             const fa = analyzeFunction(toks, i, toks[k].value, statVars);
             budget -= Math.max(1, blockEnd(toks, i) - i);
-            const args = [...new Set(fa.unvalidatedWrites.map((w) => fa.params.indexOf(w.param)).filter((n) => n > 0))];
-            if (args.length)
-                sinks.push({ fn: toks[k].value, ...(qual ? { qual } : {}), line: toks[i].line, args });
+            const writes = fa.unvalidatedWrites.map((w) => ({ arg: fa.params.indexOf(w.param), line: w.line, ...(w.target ? { target: w.target } : {}) })).filter((w) => w.arg > 0);
+            const args = [...new Set(writes.map((w) => w.arg))];
+            const fwd = (fa.forwards ?? []).map((f) => ({ fn: f.fn, ...(f.qual ? { qual: f.qual } : {}), arg: f.arg, from: fa.params.indexOf(f.param), line: f.line })).filter((f) => f.from > 0).slice(0, 20);
+            if (args.length || fwd.length)
+                sinks.push({ fn: toks[k].value, ...(qual ? { qual } : {}), line: toks[i].line, args, ...(writes.length ? { writes: writes.slice(0, 20) } : {}), ...(fwd.length ? { forwards: fwd } : {}) });
         }
         if (sinks.length)
             facts.functionSinks = sinks;
@@ -756,6 +835,40 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
         for (const c of facts.dataStoreCalls)
             c.memory = true;
     return { path: file, scriptType, mechanics, requires, economy, facts, ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
+}
+/**
+ * Read a ProcessReceipt callback. Two known mistakes: granting (PurchaseGranted) when the player
+ * isn't in the server, which closes the purchase without delivering it, and never reading
+ * receipt.PurchaseId, so a callback Roblox calls again can grant the same purchase twice.
+ */
+function readReceipt(toks, fnIdx) {
+    const end = blockEnd(toks, fnIdx);
+    let readsPurchaseId = false;
+    let grantsMissingPlayer;
+    for (let k = fnIdx; k < end; k++) {
+        const t = toks[k];
+        if ((isName(t, "PurchaseId")) || (t.type === "string" && t.value === "PurchaseId"))
+            readsPurchaseId = true;
+        if (t.type === "keyword" && t.value === "if" && grantsMissingPlayer === undefined) {
+            // if not player then return Enum.ProductPurchaseDecision.PurchaseGranted end
+            let c = k + 1;
+            const cond = [];
+            while (c < end && !(toks[c].type === "keyword" && toks[c].value === "then") && cond.length < 12)
+                cond.push(toks[c++]);
+            const negatesPlayer = cond.length === 2 && cond[0].type === "keyword" && cond[0].value === "not" && isName(cond[1]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[1].value);
+            const eqNil = cond.length === 3 && isName(cond[0]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[0].value) && isOp(cond[1], "==") && cond[2].type === "keyword" && cond[2].value === "nil";
+            const r = toks[c + 1];
+            if ((negatesPlayer || eqNil) && r?.type === "keyword" && r.value === "return") {
+                for (let q = c + 2; q < Math.min(end, c + 9); q++) {
+                    if (isName(toks[q], "PurchaseGranted"))
+                        grantsMissingPlayer = toks[q].line;
+                    if (toks[q].type === "keyword" && toks[q].value === "end")
+                        break;
+                }
+            }
+        }
+    }
+    return { line: toks[fnIdx].line, endLine: toks[end]?.line ?? toks[fnIdx].line, readsPurchaseId, ...(grantsMissingPlayer !== undefined ? { grantsMissingPlayer } : {}) };
 }
 function findLine(toks, value) {
     return toks.find((t) => (t.type === "string" || t.type === "name") && t.value === value)?.line;
@@ -875,6 +988,52 @@ function isLowerBoundOperand(toks) {
         return true;
     return false;
 }
+/** Field names that mark a table as saved or per-player data. */
+const DATA_SEG = /^(data|profile|profiles|save|saves|saved|savedata|stats|playerdata|playerstats|inventory|inventories|items|pets|eggs|currency|currencies|wallet|wallets|balance|balances|session|sessions|leaderstats|replica|upgrades|tools|weapons|units)$/i;
+/** The assignment target before the operator at opIdx, when it is a path like a.b[c].d (at least one step). */
+function tableWriteTarget(body, opIdx) {
+    const line = body[opIdx].line;
+    const segs = [];
+    let j = opIdx - 1;
+    while (j >= 0 && segs.length < 16) {
+        const x = body[j];
+        if (isName(x) && isOp(body[j - 1], ".")) {
+            segs.unshift({ field: x.value });
+            j -= 2;
+            continue;
+        }
+        if (isOp(x, "]")) {
+            let depth = 0;
+            let k = j;
+            for (; k >= Math.max(0, j - 200); k--) {
+                if (isOp(body[k], "]"))
+                    depth++;
+                else if (isOp(body[k], "[") && --depth === 0)
+                    break;
+            }
+            if (k < 0 || !isOp(body[k], "["))
+                return null;
+            segs.unshift({ index: body.slice(k + 1, j) });
+            j = k - 1;
+            continue;
+        }
+        if (!isName(x) || segs.length === 0)
+            return null;
+        const before = body[j - 1];
+        // the root has to start the statement: a.b = 1, not f(a.b = ...) or local x.y
+        if (before && before.line === line) {
+            const startsStatement = (before.type === "keyword" && ["then", "do", "else", "end"].includes(before.value)) || isOp(before, ";") || isOp(before, ")");
+            if (!startsStatement)
+                return null;
+        }
+        return { root: x.value, segs };
+    }
+    return null;
+}
+const PLAYER_MEMBER = /^(UserId|Name|DisplayName|Character|CharacterAdded|leaderstats|Kick|Team|TeamColor|PlayerGui|Backpack|GetAttribute|SetAttribute|FindFirstChild|WaitForChild|IsA|AccountAge|MembershipType|LoadCharacter|DistanceFromCharacter|GetMouse|IsInGroup|GetRankInGroup|Parent|RespawnLocation|Neutral)$/;
+const PERMISSION_NAME = /^(UserId|GetRankInGroup|GetRoleInGroup|IsInGroup|IsInGroupAsync|CreatorId|isAdmin|IsAdmin|is_admin|admins?|Admins?|ADMINS?|whitelist|Whitelist|WHITELIST|whitelisted|isOwner|IsOwner|owners?|Owners?|OWNERS?|hasPermission|HasPermission|permissions?|Permissions?|PERMISSIONS|isMod|IsMod|isModerator|moderators?|Moderators?|isStaff|staff|Staff|getRank|GetRank|rank|Rank|canUse|CanUse|authorized|isAuthorized|IsAuthorized)$/;
+/** Client argument names that hand the client a decision the server must make: what something costs, who is an admin, how much damage. */
+const TRUSTED_PARAM = /^(price|cost|itemPrice|itemCost|isAdmin|admin|isOwner|isVip|isVIP|isPremium|rank|permission|role|multiplier|reward|rewardAmount|damage|dmg|payout|isValid|verified|owned|ownsPass|hasPass|hasGamepass)$/;
 const DANGEROUS_METHODS = /^(Destroy|Remove|ClearAllChildren|BreakJoints|PivotTo|SetPrimaryPartCFrame|TakeDamage|Kick)$/;
 const CUSTOM_VALIDATOR = /^(is[A-Z_]\w*|valid\w*|validate\w*|check\w*|verify\w*|sanit\w*|\w*(Valid|Allowed|Ok|OK)\w*)$/;
 const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "clamp", "IsA", "table"]);
@@ -979,9 +1138,41 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     const numericUses = [];
     const targetUses = [];
     const forwards = [];
+    // locals holding a table built here (a return value), locals holding the calling player's own data,
+    // and locals looked up with a client key (local item = Items[itemId]): testing those checks the key
+    const localTables = new Set();
+    const playerScoped = new Set();
+    const derivedFrom = new Map();
     let inCond = false;
     for (let b = 0; b < body.length; b++) {
         const t = body[b];
+        if (t.type === "keyword" && t.value === "local" && isName(body[b + 1])) {
+            let q = b + 2;
+            if (isOp(body[q], ":"))
+                while (q < body.length && body[q].line === t.line && !isOp(body[q], "="))
+                    q++;
+            if (isOp(body[q], "=")) {
+                const name = body[b + 1].value;
+                if (isOp(body[q + 1], "{"))
+                    localTables.add(name);
+                const from = [];
+                for (let c = q + 1; c < body.length && body[c].line === t.line; c++) {
+                    const x = body[c];
+                    if (!isName(x) || isOp(body[c - 1], ".") || isOp(body[c - 1], ":"))
+                        continue;
+                    if (params[0] && x.value === params[0])
+                        playerScoped.add(name);
+                    // a client value used as a key or an argument: Items[itemId], getItem(itemId), table.find(list, itemId)
+                    if (clientParams.has(x.value) && x.value !== name && (isOp(body[c - 1], "[") || isOp(body[c - 1], "(") || isOp(body[c - 1], ",")))
+                        from.push(x.value);
+                }
+                if (from.length && !clientParams.has(name))
+                    derivedFrom.set(name, from);
+            }
+        }
+        if (inCond && isName(t) && derivedFrom.has(t.value) && !isOp(body[b - 1], "."))
+            for (const p of derivedFrom.get(t.value))
+                condParams.add(p);
         // aliases keep the client's value: local n = amount / local n = amount :: number / local n = tonumber(amount)
         if (t.type === "keyword" && t.value === "local" && isName(body[b + 1]) && isOp(body[b + 2], "=") && !clientParams.has(body[b + 1].value)) {
             const q = b + 3;
@@ -1071,6 +1262,69 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                     lower.add(body[c].value);
                     upper.add(body[c].value);
                     nanSafe.add(body[c].value);
+                }
+            }
+        }
+        // table.insert(profile.Data.Items, itemName): the client decides what goes into saved data
+        if (isName(t, "table") && isOp(body[b + 1], ".") && isName(body[b + 2], "insert") && isOp(body[b + 3], "(") && isName(body[b + 4])) {
+            let c = b + 4;
+            const path = [];
+            while (c < body.length && (isName(body[c]) || isOp(body[c], ".")) && path.length < 12)
+                path.push(body[c++]);
+            const root = path[0].value;
+            if (isOp(body[c], ",") && path.length >= 3 && !localTables.has(root) && !clientParams.has(root) && path.some((x) => isName(x) && DATA_SEG.test(x.value))) {
+                let depth = 0;
+                for (let d = c + 1; d < body.length; d++) {
+                    const x = body[d];
+                    if (isOp(x, "(") || isOp(x, "{") || isOp(x, "["))
+                        depth++;
+                    else if (isOp(x, ")") || isOp(x, "}") || isOp(x, "]")) {
+                        if (depth-- === 0)
+                            break;
+                    }
+                    else if (depth === 0 && isName(x) && clientParams.has(x.value) && !validated.has(x.value) && !condParams.has(x.value) && !isOp(body[d - 1], ".")) {
+                        unvalidatedWrites.push({ param: x.value, line: x.line, target: path.map((p) => p.value).join("") });
+                    }
+                }
+            }
+        }
+        // writes into data tables: profile.Data.Coins += amount, data.Items[itemId] = (data.Items[itemId] or 0) + count
+        if (t.type === "op" && (t.value === "=" || t.value === "+=" || t.value === "-=" || t.value === "*=") && !inCond) {
+            const w = tableWriteTarget(body, b);
+            const last = w?.segs[w.segs.length - 1];
+            if (w && last && !(last.field && /^(Value|Health|WalkSpeed|JumpPower|JumpHeight|MaxHealth)$/.test(last.field)) && !localTables.has(w.root) && !clientParams.has(w.root) && !/^(game|workspace|script|_G|shared|self)$/.test(w.root)) {
+                const fields = w.segs.map((s) => s.field).filter((x) => !!x);
+                const lastField = last.field ?? "";
+                const moneyLike = CURRENCY_NAME.test(lastField) || PROGRESS_STAT.test(lastField) || /coins|cash|money|gems|points|xp|level|currency|balance/i.test(lastField);
+                const stateLike = moneyLike || /data|profile|stats|inventory|save|wallet|balance|session|replica/i.test(w.root) || fields.some((f) => DATA_SEG.test(f));
+                if (stateLike) {
+                    const stmtLine = t.line;
+                    const rhs = [];
+                    for (let c = b + 1; c < body.length && body[c].line === stmtLine; c++)
+                        rhs.push(body[c]);
+                    const isIncrease = t.value === "+=" || rhs.some((x) => isOp(x, "+"));
+                    if (isIncrease && moneyLike)
+                        grantsReward = true;
+                    const target = [w.root, ...w.segs.map((s) => (s.field ? `.${s.field}` : "[…]"))].join("");
+                    for (let r = 0; r < rhs.length; r++) {
+                        const x = rhs[r];
+                        if (!(isName(x) && clientParams.has(x.value)) || isOp(rhs[r - 1], ".") || isOp(rhs[r - 1], ":"))
+                            continue;
+                        // a client key used to read config on the right side (Prices[item]) isn't the value written
+                        if (isOp(rhs[r - 1], "["))
+                            continue;
+                        if (!validated.has(x.value))
+                            unvalidatedWrites.push({ param: x.value, line: x.line, target });
+                        const arith = t.value !== "=" || ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
+                        if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "("))
+                            numericUses.push({ param: x.value, line: x.line, spend: t.value === "-=" || isOp(rhs[r - 1], "-") });
+                    }
+                    const ownScope = playerScoped.has(w.root) || w.root === params[0] || (w.segs.find((s) => s.index)?.index?.length === 1 && w.segs.find((s) => s.index).index[0].value === params[0]);
+                    for (const s of w.segs)
+                        for (const x of s.index ?? []) {
+                            if (isName(x) && clientParams.has(x.value))
+                                targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value), ...(ownScope ? { ownScope } : {}) });
+                        }
                 }
             }
         }
@@ -1178,6 +1432,31 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         }
     }
     const used = new Set(body.filter((x) => isName(x) && clientParams.has(x.value)).map((x) => x.value));
+    let firstParamUse = "unused";
+    if (params[0])
+        for (let q = 0; q < body.length; q++) {
+            if (!isName(body[q], params[0]) || isOp(body[q - 1], ".") || isOp(body[q - 1], ":"))
+                continue;
+            if ((isOp(body[q + 1], ".") || isOp(body[q + 1], ":")) && isName(body[q + 2]) && PLAYER_MEMBER.test(body[q + 2].value)) {
+                firstParamUse = "player";
+                break;
+            }
+            // handed on to another function (give(player, x)) or compared with something: can't tell, treat as a player
+            if (isOp(body[q - 1], "(") || isOp(body[q - 1], ",") || isOp(body[q + 1], ",") || isOp(body[q + 1], ")") || isOp(body[q - 1], "[") || isOp(body[q + 1], "==") || isOp(body[q + 1], "~=")) {
+                firstParamUse = "player";
+                break;
+            }
+            firstParamUse = "other";
+        }
+    const checksPermission = body.some((x) => (isName(x) && PERMISSION_NAME.test(x.value)) || (x.type === "string" && /^(admin|admins|owner|mod|moderator|staff)$/i.test(x.value)));
+    const trustedParams = [];
+    for (const p of params.slice(1)) {
+        if (!TRUSTED_PARAM.test(p))
+            continue;
+        const use = body.find((x) => isName(x, p) && !isOp(body[body.indexOf(x) - 1], ".") && !isOp(body[body.indexOf(x) + 1], "="));
+        if (use)
+            trustedParams.push({ param: p, line: use.line });
+    }
     const allChecked = [...used].every((p) => validated.has(p) || condParams.has(p) || lower.has(p));
     const seenNum = new Set();
     // a missing floor matters everywhere (negative amounts flip costs); a missing ceiling matters when the number is added
@@ -1207,6 +1486,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         ...(clientTargets.length ? { clientTargets } : {}),
         ...(nanOpenNumbers.length ? { nanOpenNumbers } : {}),
         grantsReward,
+        ...(params[0] ? { firstParam: params[0], firstParamUse } : {}),
+        ...(checksPermission ? { checksPermission } : {}),
+        ...(trustedParams.length ? { trustedParams } : {}),
         hasCooldown,
         validatesTypes: validated.size > 0,
         followed: !varargs,
@@ -1287,6 +1569,10 @@ const REWARD_KEY = /^(reward|coinsperclick|perclick|clickreward|clickvalue|coinr
 const PASSIVE_KEY = /persecond|per_second|ratepersecond|income|droppervalue|dropvalue|generationrate/i;
 const START_KEY = /^start(ing)?_?(coins|cash|money|gems|balance|currency|amount)$/i;
 const NAME_KEYS = ["Name", "name", "DisplayName", "Id", "id"];
+const ROBUX_KEY = /robux|^r\$|^rprice$/i;
+const PASS_ID_KEY = /^(gamepassid|gamepass|passid|productid|devproductid|developerproductid)$/i;
+const SELL_KEY = /^(sell|sellprice|sellvalue|sellfor|sellamount|sellworth|resale|resaleprice|resalevalue|refund|refundamount)$/i;
+const ODDS_KEY = /^(chance|chances|weight|odds|probability|prob|dropchance|droprate|rarityweight|percent|percentage)$/i;
 export function economyFromTable(t, basePath = "") {
     const out = [];
     const leaves = flatten(t, basePath);
@@ -1335,8 +1621,23 @@ export function economyFromTable(t, basePath = "") {
         const own = parentSegs[parentSegs.length - 1];
         const group = parentSegs[parentSegs.length - 2];
         const itemName = siblingName(strings, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
+        const siblings = numbersByParent.get(parentPath) ?? [];
         if (START_KEY.test(key))
             out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
+        else if (SELL_KEY.test(key)) {
+            const cost = siblings.find((x) => COST_KEY.test(x.key) && !SELL_KEY.test(x.key) && !ROBUX_KEY.test(x.key));
+            out.push({ role: "sell", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:sell-key", ...(cost ? { pairedCost: cost.value } : {}) });
+        }
+        else if (/^(chances|odds|weights|probabilities|rates|droprates|rarities)$/i.test(own ?? "") && !COST_KEY.test(key)) {
+            out.push({ role: "odds", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "medium", method: "config:odds-table", group: parentPath });
+        }
+        else if (ODDS_KEY.test(key)) {
+            out.push({ role: "odds", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:odds-key", group: parentOf(parentPath).parent });
+        }
+        else if (ROBUX_KEY.test(key) || (COST_KEY.test(key) && siblings.some((x) => PASS_ID_KEY.test(x.key)))) {
+            const effect = parentPath ? effectOf(parentPath) : undefined;
+            out.push({ role: "paid", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:robux-price", ...(effect ? { effect } : {}) });
+        }
         // a cost per second (SprintCostPerSecond) is an ongoing drain: neither a price nor income
         else if (COST_KEY.test(key) && /per_?sec/i.test(key))
             continue;

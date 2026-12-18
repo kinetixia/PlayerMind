@@ -21,7 +21,7 @@ export const METRICS = [
     "findingsTotal",
     "mechanicsCount",
 ];
-async function snapshot(engine, spec) {
+export async function snapshot(engine, spec) {
     const config = await engine.ws.config();
     let files;
     let label;

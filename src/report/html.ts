@@ -80,6 +80,8 @@ function findingHtml(f: Finding): string {
     <dl>
       <div><dt>Where</dt><dd>${where(f) || "No single source location"}</dd></div>
       <div><dt>Who hits it</dt><dd>${f.profiles.map((p) => `<span class="chip">${esc(p)}</span>`).join(" ")} in the ${esc(f.scenario)} journey</dd></div>
+      ${f.chain?.length ? `<div><dt>Path</dt><dd><ol class="chain">${f.chain.map((c) => `<li><code>${esc(c.file)}:${c.line}</code> ${esc(c.label)}</li>`).join("")}</ol></dd></div>` : ""}
+      ${f.attack ? `<div><dt>Attacker needs</dt><dd>${f.attack.preconditions.map(esc).join(" ")}</dd></div><div><dt>They get</dt><dd>${esc(f.attack.impact)}</dd></div>` : ""}
       <div><dt>Fix</dt><dd>${esc(f.suggestedFix)}</dd></div>
       <div><dt>Retest</dt><dd><span class="retest">${esc(f.retest)}</span></dd></div>
       ${f.provenance.limits ? `<div><dt>Limits</dt><dd>${esc(f.provenance.limits)}</dd></div>` : ""}
@@ -290,6 +292,10 @@ dd{margin:0;max-width:70ch}
 .ip{font-size:13px;color:var(--ink-2)}
 .chip{display:inline-block;font-size:13px;padding:0 8px;border-radius:10px;border:2px solid var(--line);line-height:20px}
 .retest{font-family:var(--mono);font-size:13px}
+.chain{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 0;font-size:13px}
+.chain li{display:inline-flex;align-items:center;gap:6px}
+.chain li + li::before{content:"→";margin:0 8px;color:var(--ink-2)}
+.chain code{font-family:var(--mono);background:color-mix(in srgb,var(--sheet) 85%,var(--c));padding:0 5px;border-radius:3px}
 .rule{margin:12px 0 0;font-size:12px;color:var(--ink-2)}
 
 /* sheets */
