@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Minimal MCP server over stdio (newline-delimited JSON-RPC 2.0).
 // No network listeners, no dependencies. Logs go to stderr only.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { launch } from "../updates/manager.js";
 import { stripControl } from "../util/redact.js";
 import * as path from "node:path";
-import { TOOLS, validate } from "./tools.js";
+import { TOOLS, validate, setUpdateManager } from "./tools.js";
 import { ENGINE_VERSION } from "../version.js";
 const MAX_MESSAGE_CHARS = 4_000_000;
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -72,6 +75,8 @@ export function serve(root, input = process.stdin, output = process.stdout) {
         let chain = Promise.resolve();
         let buffer = "";
         let oversized = false;
+        let queued = 0;
+        let queuedChars = 0;
         const pending = new Map();
         const executing = new Set();
         const send = (message) => output.write(JSON.stringify(message) + "\n");
@@ -98,6 +103,15 @@ export function serve(root, input = process.stdin, output = process.stdout) {
                 error(-32600, "duplicate pending request id");
                 return;
             }
+            if (req?.jsonrpc === "2.0" && req.id === undefined && typeof req.method === "string")
+                return;
+            if (queued >= 128 || queuedChars + line.length > 8_000_000) {
+                send({ jsonrpc: "2.0", id, error: { code: -32000, message: "request queue full, retry later" } });
+                return;
+            }
+            queued++;
+            const chars = line.length;
+            queuedChars += chars;
             const controller = new AbortController();
             if (id !== null)
                 pending.set(id, controller);
@@ -115,6 +129,8 @@ export function serve(root, input = process.stdin, output = process.stdout) {
                     error(-32603, "internal error");
                 }
                 finally {
+                    queued--;
+                    queuedChars -= chars;
                     executing.delete(controller);
                     if (id !== null)
                         pending.delete(id);
@@ -165,9 +181,14 @@ export function serve(root, input = process.stdin, output = process.stdout) {
         input.once("close", close);
     });
 }
-const isMain = process.argv[1] && path.basename(process.argv[1]) === "server.js" && process.argv[1].includes("mcp");
-if (isMain) {
+export async function startServer(root, manager) {
+    setUpdateManager(manager);
+    process.stderr.write(`[playermind] MCP server ${ENGINE_VERSION} for ${stripControl(root)}\n`);
+    return serve(root);
+}
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = projectRoot(process.argv.slice(2), process.env);
-    process.stderr.write(`[playermind] MCP server ${ENGINE_VERSION} for ${root}\n`);
-    serve(root).then(() => process.exit(0));
+    const { runtime, check, manager } = await launch(root, "mcp/server", true);
+    await (runtime?.startServer ?? startServer)(root, manager);
+    await check;
 }

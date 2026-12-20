@@ -2,10 +2,12 @@
 
 ```
 Claude Code
- ├─ skills/                     20 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 24 tools, no network listener
+ ├─ skills/                     22 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 26 tools, no network listener
         │
         ▼
+   updates/                 original CLI or MCP launcher → verified runtime or fallback
+        │
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
                             ops-intel: security, economy, map, impact, swarm
         │
@@ -27,7 +29,9 @@ Claude Code
    ├─ economy/intel.ts      payback per item, buying strategies per profile, sell-back loops,
                             drop odds, Robux products kept apart, free-to-play vs paid
    ├─ economy/forecast.ts   paired simulations, milestones and independent drop draws
-   ├─ metrics.ts            aggregate CSV validation, eligible cohorts and ordered funnel
+   ├─ metrics.ts            aggregate CSV validation, eligible cohorts, ordered funnel and deltas
+   ├─ report/metrics.ts     offline cohort HTML using aggregate results only
+   ├─ gate.ts               evaluate current findings, test coverage and observed results
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes

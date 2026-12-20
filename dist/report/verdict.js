@@ -61,6 +61,8 @@ export function verificationOf(r) {
             return { status: "NOT_VERIFIED", basis: "live run started, no result recorded yet" };
         if (r.outcome === "not-run")
             return { status: "BLOCKED", basis: "the live run could not be carried out" };
+        if (!r.observations.some((o) => o.status === "observed"))
+            return { status: "NOT_VERIFIED", basis: "no live observations recorded" };
         if (r.outcome === "pass")
             return { status: "PASS", basis: "live playtest in Roblox Studio" };
         if (r.outcome === "fail")

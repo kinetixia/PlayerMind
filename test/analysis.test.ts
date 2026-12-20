@@ -24,6 +24,15 @@ test("rojo mapping: services, init files, script suffixes", () => {
   assert.ok(bad.errors.some((e) => e.includes("escapes")));
 });
 
+test("currency evidence cites the stat assignment even when the store has the same name", async (t) => {
+  for (const [game, currency, line] of [["tycoon", "Cash", 14], ["broken", "Gems", 17]] as const) {
+    const { root, index } = await analyzed(game);
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const item = index.mechanics.find((m) => m.name === currency && m.kind === "currency");
+    assert.equal(item?.provenance.sources[0]?.lineStart, line);
+  }
+});
+
 test("simulator: game type, mechanics with provenance, economy", async () => {
   const { index, journeys } = await analyzed("simulator");
   assert.equal(index.gameType.type, "simulator");

@@ -6,6 +6,7 @@
 // the creator, and only runs once that hash is recorded in a trust file kept
 // OUTSIDE the project (the user's config directory). If the commands change,
 // the hash changes and approval is needed again.
+import { setTimeout as wait } from "node:timers/promises";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,15 +24,32 @@ export function trustFilePath(env = process.env) {
 }
 export async function testsHash(root, tests) {
     const realRoot = await fs.realpath(root);
-    return sha256(stableStringify({ root: realRoot, tests: tests.map((t) => ({ name: t.name, command: t.command, cwd: t.cwd ?? null })) })).slice(0, 16);
+    return sha256(stableStringify({ root: realRoot, tests: tests.map((t) => ({ name: t.name, command: t.command, cwd: t.cwd ?? null, covers: t.covers ?? [], timeoutSec: t.timeoutSec ?? 300 })) })).slice(0, 16);
 }
 async function store(root) {
     const file = trustFilePath();
     const key = await fs.realpath(root);
     if (isInside(key, file))
         throw new TrustError("the trust file must live outside the project");
-    const raw = await readJson(file).catch(() => null);
-    const data = {};
+    // Resolve the closest existing parent before reading or creating anything.
+    let parent = path.dirname(file);
+    while (true) {
+        try {
+            const resolved = await fs.realpath(parent);
+            if (isInside(key, path.resolve(resolved, path.relative(parent, file))))
+                throw new TrustError("the trust file must live outside the project");
+            break;
+        }
+        catch (e) {
+            if (e.code !== "ENOENT" || parent === path.dirname(parent))
+                throw e;
+            parent = path.dirname(parent);
+        }
+    }
+    const raw = await readJson(file, 4_000_000);
+    if (raw !== null && (typeof raw !== "object" || Array.isArray(raw)))
+        throw new TrustError("Invalid approvals file.");
+    const data = Object.create(null);
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
         for (const [k, v] of Object.entries(raw))
             if (typeof v === "string")
@@ -51,17 +69,47 @@ export async function trustTests(root, tests, hash) {
     const current = await testsHash(root, tests);
     if (hash !== current)
         throw new TrustError(`approval hash does not match the current test commands (current: ${current}). The config may have changed: show the commands to the creator again.`);
-    const { file, data, key } = await store(root);
-    data[key] = current;
-    await writeJsonAtomic(file, data);
+    await changeApproval(root, current);
+}
+export async function revokeTests(root) {
+    return changeApproval(root, null);
+}
+async function changeApproval(root, value) {
+    const { file } = await store(root);
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    const lock = file + ".lock";
+    for (let attempt = 0;; attempt++) {
+        try {
+            await fs.writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+            break;
+        }
+        catch (e) {
+            if (e.code !== "EEXIST" || attempt >= 60)
+                throw new TrustError("Cannot lock local approvals file. Check other PlayerMind processes.");
+            await wait(25);
+        }
+    }
+    try {
+        const { data, key } = await store(root);
+        const existed = Object.hasOwn(data, key);
+        if (value)
+            data[key] = value;
+        else
+            delete data[key];
+        if (value || existed)
+            await writeJsonAtomic(file, data);
+        return existed;
+    }
+    finally {
+        await fs.unlink(lock);
+    }
 }
 /**
  * What the creator is asked to approve: each command exactly as it will run, where it runs, and
- * under which limits. The approval hash covers name, argv and folder; the timeout is shown but a
- * change to it alone doesn't need a new approval (it limits a run, it grants nothing).
+ * under which limits. The approval hash covers name, argv and folder; including journey coverage and the time limit.
  */
 export function describeCommands(tests) {
-    const lines = tests.map((t) => `- ${t.name}: ${JSON.stringify(t.command)} in ${t.cwd ? JSON.stringify(t.cwd) : "the project folder"}, stopped after ${t.timeoutSec ?? 300} s`);
+    const lines = tests.map((t) => `- ${t.name}: ${JSON.stringify(t.command)} in ${t.cwd ? JSON.stringify(t.cwd) : "the project folder"}, stopped after ${t.timeoutSec ?? 300} s. Scenarios: ${JSON.stringify(t.covers ?? [])}`);
     lines.push("  Runs as your user, without a shell, with a minimal environment (PATH, HOME, TEMP and similar; no API keys or tokens). Output is cut to the last 40 lines and credentials in it are redacted. It is NOT a sandbox: the command can read and write anything your user can.");
     return lines.join("\n");
 }

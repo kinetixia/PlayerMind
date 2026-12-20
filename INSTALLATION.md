@@ -4,7 +4,7 @@
 
 | Need | For | Notes |
 |---|---|---|
-| Claude Code | everything | CLI, desktop app or IDE extension |
+| Claude Code | slash commands | CLI, desktop app or IDE extension |
 | Node.js 20 or newer | everything | PlayerMind's MCP server is plain Node with no runtime dependencies |
 | A Roblox project with scripts on disk | analysis | Rojo projects work best. Studio-only places need their scripts exported (for example with Rojo) |
 | Git | `/playermind:compare` against revisions | optional |
@@ -44,6 +44,48 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 - `/mcp` lists the `playermind` server as connected.
 - `/playermind:doctor` runs a setup check.
 
+## Automatic updates
+
+### Claude Code Marketplace
+
+For the standard marketplace install, open `/plugin`, select the PlayerMind marketplace under Marketplaces and enable automatic updates in Claude Code if your client offers that option. Reload the plugin or restart Claude Code after an update. This keeps the plugin cache, slash commands and engine together. The Marketplace owns its own schedule. PlayerMind never edits Claude settings or a Marketplace checkout.
+
+### Standalone Node CLI and MCP
+
+Use the original trusted installation as your launcher. The updater is available starting with 0.8.0. Older versions require one manual upgrade. Run these commands **from the plugin folder**.
+
+```sh
+node dist/cli.js updates enable
+node dist/cli.js updates status
+```
+
+Enabling is local. On the next project command the CLI checks for a newer stable release and uses a successful installation immediately. The MCP server checks in the background. Restart the server to load a downloaded version. Checks happen on launch, with a 24-hour cooldown after success or failure. No daemon or scheduled job runs while the program is closed. Automatic checks start disabled.
+
+| Command after `node dist/cli.js` | Effect |
+|---|---|
+| `updates status` | Read local state, selected version, bundled version and previous check result |
+| `updates check` | Contact the stable channel immediately without installing |
+| `updates apply` | Check and install a newer stable version now, leaving automatic checks on their current setting |
+| `updates disable` | Pause checks and keep the selected runtime |
+| `updates rollback` | Return to the previous verified version or the original installation and pause checks |
+| `updates path` | Perform a due automatic check and print the verified plugin folder for local loading |
+
+Always keep launching the original CLI or server. For a full local plugin including updated skills, resolve the folder on every launch. In a POSIX shell, run this from your game directory after setting `PLUGIN` to the absolute path of the original PlayerMind folder.
+
+```sh
+claude --plugin-dir "$(node "$PLUGIN/dist/cli.js" updates path)"
+```
+
+In PowerShell use `claude --plugin-dir (node "$PLUGIN/dist/cli.js" updates path)`. If you use a fixed `--plugin-dir` instead, that folder still supplies the skill text. The standalone engine can update independently. Use `/playermind:updates` to see which version is running.
+
+Set `PLAYERMIND_OFFLINE=1` to prevent all standalone update requests, including manual checks, while keeping the verified runtime. A failed transfer leaves the prior version selected. If validation of a stored copy fails, the launcher tries the previous copy then the original. If the current stable copy was damaged, `updates apply` can reinstall it. A successful repair moves the damaged copy into a `.damaged-` directory for inspection. You can remove these backups after checking them. If local state itself is damaged, close PlayerMind, move the affected directory under `~/.playermind-updates/` aside and restart the original installation.
+
+### Release channel and trust
+
+The client only reads the official `kinetixia/PlayerMind` repository on `raw.githubusercontent.com` over HTTPS. The manifest `updates/stable.json` is generated locally by `npm run build`. A maintainer publishes it in the same commit as the compiled runtime, skills, plugin manifests, package metadata, licence and icon. The client verifies SHA-256 digests, sizes, required paths, static imports and version consistency before activating a staged copy. No package manager, Git operation or install script is run on the client.
+
+This design trusts the official repository and the HTTPS connection. Checksums cannot protect against an attacker who controls both the manifest and the code. There is no separate publisher signature. Keep the channel disabled in environments requiring independent signatures. See [privacy](PRIVACY.md#optional-update-checks).
+
 ## Connect Roblox Studio (optional, for live runs)
 
 PlayerMind doesn't ship its own Studio bridge. It uses Roblox's official Studio MCP server:
@@ -68,4 +110,4 @@ To use the MCP server in another MCP client, see `.mcp.json.example`.
 
 ## Uninstall
 
-`/plugin uninstall playermind`. PlayerMind's data lives only in each project's `.playermind/` folder. Delete that folder to remove it.
+`/plugin uninstall playermind`. Project data lives in each project’s `.playermind/` folder. Standalone versions live under `~/.playermind-updates/`. Test command approvals are stored separately. See [storage and removal](PRIVACY.md#what-playermind-stores).

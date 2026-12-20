@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.0 (20 December 2026)
+
+### Installation and recovery
+
+- Standalone CLI and MCP installations can opt into a daily stable channel. `updates status` reads the local state. `check` previews a release, `apply` installs or repairs it, `disable` pauses automatic checks, and `rollback` restores an earlier verified copy and pauses checks. The original installation and game files stay intact. The status tool is also available as `/playermind:updates`.
+- A local build writes `updates/stable.json` alongside the compiled runtime. The launcher checks version metadata, import targets, sizes and SHA-256 digests before activating a copy. The channel trusts the official repository over HTTPS. There is no independent signature. `PLAYERMIND_OFFLINE=1` blocks update requests.
+- Marketplace users can enable Claude Code's own automatic updates. Standalone users on earlier releases need one manual upgrade. See [installation](INSTALLATION.md#automatic-updates).
+
+### Release checks and player metrics
+
+- `/playermind:gate` and the CLI report `CLEAR` or `HOLD` with reasons and retests. Choose a severity threshold and optionally require current test or Studio coverage. The default decision appears in both friction reports. Live runs require observations to pass. Inconclusive retries no longer hide earlier observed failures.
+- `metrics` compares two aggregate exports, detects overlapping dates and incompatible funnels, and adds retention intervals, session changes and drop-off deltas. `--report` saves an offline HTML summary without individual CSV rows.
+- Shops with constant income gains reuse a ranking and compare alternatives in cost order. Multipliers keep their dynamic evaluation. See [local benchmarks](BENCHMARKS.md).
+
+### Benchmarks and evidence
+
+- The default benchmark now compares first-use and already-loaded MCP responses against both full and selective reads without the plugin. `npm run bench:tokens` runs only the offline context comparison. The separate Claude Code harness reports matched usage and cost differences by task.
+- Currency and progress stat references now point to the name assignment even when an earlier DataStore name uses the same string.
+
+### Compatibility and reliability
+
+- **Review existing test approvals again after upgrading.** Command approval now includes timeouts and journey coverage. Command names must be distinct. `trust-tests --revoke` removes one project's approval. Concurrent approval writes are serialised.
+- The MCP server limits queued requests. The setup check verifies workspace safety and checks for a final blanket ignore rule. The scanner excludes managed update storage.
+
 ## 0.7.0 (20 December 2026)
 
 ### Design and player journeys

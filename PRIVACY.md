@@ -1,13 +1,13 @@
 # Privacy policy
 
-_Applies to version 0.7.0_
+_Applies to version 0.8.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
 ## Short version
 
-- PlayerMind sends nothing anywhere. The engine has no telemetry, automatic data collection, crash reporting, accounts or update checks. Commands you explicitly approve run with your own permissions and can access the network.
-- Its data stays in your project's `.playermind/` folder, which is git-ignored by default.
+- Project analysis runs locally. The engine has no telemetry, crash reporting or accounts. Standalone update checks are optional. Commands you explicitly approve run with your own permissions and can access the network.
+- Reports and analysis data stay in your project's `.playermind/` folder, which is git-ignored by default. Command approvals and managed updates use separate locations.
 - Like any Claude Code tool, what PlayerMind returns to Claude becomes part of your Claude conversation. That's covered by your agreement with Anthropic, not by this policy.
 
 ## What PlayerMind reads
@@ -22,9 +22,15 @@ PlayerMind is local software. This policy explains what it touches and where dat
 
 Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
 
-There's one exception, outside the project: when you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
+When you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
 
-To delete everything, delete the `.playermind/` folder and, if you approved test commands, that file.
+Use `playermind trust-tests --revoke` to remove the current project's approval. To erase local project data, also remove its `.playermind/` folder. Save any original imports or custom profiles you wish to keep first.
+
+## Optional update checks
+
+Standalone automatic checks start disabled. Enabling them authorises a request when you launch the CLI or MCP server, normally at most once every 24 hours. Manual `updates check` and `updates apply` requests are immediate. The updater reads the public release manifest and any needed release files from `raw.githubusercontent.com` over HTTPS. The host can see the IP address, request time and requested paths. The updater sends no game files, project paths, analytics, credentials or installation identifiers. `updates status` reads only local state.
+
+An installation-specific directory under `~/.playermind-updates/` contains update state, including the last check time and result, and downloaded plugin versions. Close the program before removing this directory to clear all managed installations. The original copies remain intact. `updates disable` pauses automatic checks and `PLAYERMIND_OFFLINE=1` blocks even manual requests. Claude Code Marketplace updates and services used by approved commands are controlled separately. See [installation](INSTALLATION.md#automatic-updates).
 
 ## What goes to Claude
 
@@ -36,9 +42,9 @@ Live runs use Roblox's own Studio MCP server, which is covered by Roblox's priva
 
 ## Real player analytics
 
-The `metrics` command reads only the aggregate CSV filename you explicitly supply under `.playermind/imports/`. Use sufficiently large anonymous cohorts. Never include player identifiers or free text. The tool accepts dates and counts for retention, sessions and supported journey steps. It cannot verify that a number represents the intended count.
+The `metrics` command reads only the one or two aggregate CSV files you explicitly supply under `.playermind/imports/`. Use sufficiently large anonymous cohorts. Never include player identifiers or free text. The tool accepts dates and counts for retention, sessions and supported journey steps. It cannot verify that a number represents the intended count.
 
-The original file remains where you placed it. Delete it there to remove it. PlayerMind does not copy CSV rows into its cache, runs or history. The CLI can show per-cohort rates with `--json`. The MCP text response includes the date range, totals, rates and funnel results. As with other tool responses, this summary enters the conversation.
+Original files remain where you placed them. Remove them there. The optional `--report` flag saves an aggregate HTML summary in `.playermind/reports/`. Remove reports separately. PlayerMind does not copy CSV rows into its cache, runs or history. The CLI can show per-cohort rates with `--json`. The MCP text response includes the date range, totals, rates and funnel results. As with other tool responses, this summary enters the conversation.
 
 ## Children's data
 

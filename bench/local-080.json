@@ -1,0 +1,589 @@
+{
+  "environment": {
+    "dateUTC": "2026-12-20",
+    "os": "linux-x64",
+    "node": "v24.22.3",
+    "cpu": "Intel Xeon Platinum 8573C",
+    "visibleCPUs": 3,
+    "cpuQuota": 2
+  },
+  "baseline": "7bf95de0543293022b254119b78eea9749026d8d9b219215f67a78e281f16f3a",
+  "candidate": "0.8.0",
+  "method": "Alternating version order with fresh Node processes. See BENCHMARKS.md for fixtures and scope.",
+  "scale": [
+    {
+      "round": 1,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 915,
+          "warmMs": 205,
+          "maxRssMb": 158
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3744,
+          "warmMs": 1048,
+          "maxRssMb": 301
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 741,
+          "warmMs": 216,
+          "maxRssMb": 164
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2935,
+          "warmMs": 1045,
+          "maxRssMb": 323
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 834,
+          "warmMs": 161,
+          "maxRssMb": 135
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3233,
+          "warmMs": 670,
+          "maxRssMb": 372
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 732,
+          "warmMs": 209,
+          "maxRssMb": 144
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3351,
+          "warmMs": 931,
+          "maxRssMb": 359
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 825,
+          "warmMs": 160,
+          "maxRssMb": 141
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3205,
+          "warmMs": 1067,
+          "maxRssMb": 338
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1043,
+          "warmMs": 140,
+          "maxRssMb": 154
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2863,
+          "warmMs": 856,
+          "maxRssMb": 310
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 796,
+          "warmMs": 164,
+          "maxRssMb": 164
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3778,
+          "warmMs": 859,
+          "maxRssMb": 305
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 968,
+          "warmMs": 208,
+          "maxRssMb": 138
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3060,
+          "warmMs": 806,
+          "maxRssMb": 309
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 707,
+          "warmMs": 179,
+          "maxRssMb": 156
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3166,
+          "warmMs": 885,
+          "maxRssMb": 315
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 755,
+          "warmMs": 198,
+          "maxRssMb": 155
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3338,
+          "warmMs": 815,
+          "maxRssMb": 297
+        }
+      ]
+    }
+  ],
+  "verify": [
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 48
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 52
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 59
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 53
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 51
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 53
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 53
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 54
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 42
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 58
+    }
+  ],
+  "flatIncome": [
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.25,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 28.98,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 30.97,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 519.57,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 31.45,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 447.01,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 11.12,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 27.29,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.4,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 27.33,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 30.73,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 449.42,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 33.45,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 471.9,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.03,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 28.6,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.33,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 26.73,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 32.6,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 446.98,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 34.91,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 473.06,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 9.35,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 25.76,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 11.05,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 25.95,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 25.97,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 481.92,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    }
+  ],
+  "sessions": [
+    {
+      "project": "simulator",
+      "calls": 17,
+      "errors": 0,
+      "rerun": 8
+    },
+    {
+      "project": "tycoon",
+      "calls": 15,
+      "errors": 0,
+      "rerun": 6
+    },
+    {
+      "project": "obby",
+      "calls": 10,
+      "errors": 0,
+      "rerun": 2
+    },
+    {
+      "project": "rounds",
+      "calls": 12,
+      "errors": 0,
+      "rerun": 4
+    },
+    {
+      "project": "broken",
+      "calls": 13,
+      "errors": 0,
+      "rerun": 5
+    }
+  ]
+}

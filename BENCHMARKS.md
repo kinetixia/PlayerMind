@@ -1,5 +1,87 @@
 # Benchmarks
 
+## 0.8.0 local benchmarks (20 December 2026)
+
+Compared with 0.7.0 (`7bf95de`) on Linux x64, Node v24.22.3 and an Intel Xeon Platinum 8573C. The container could see three logical CPUs and had a two-CPU quota. Both versions ran locally on bundled fixtures and synthetic data. See [measurements for each run](bench/local-080.json).
+
+### With and without PlayerMind
+
+**The smallest projects can be cheaper to read directly.** On five small fixtures the rendered `analyze` replies used about 3,691 tokens in total, versus 3,653 for reading every source file and 3,492 for selective reads. The result changes when a project contains many relevant files. On the synthetic simulator with 150 upgrade modules the overview used about 998 tokens versus 5,925 for either reading strategy. This is a systems overview. It does not enumerate every individual price.
+
+These numbers estimate context from text lengths, rounded once per measurement at four UTF-16 code units per token. This is an offline retrieval benchmark. It measures neither billed Claude usage nor the accuracy of generated answers. See [raw text lengths and estimated tokens](bench/tokens-080.json). The two synthetic projects are separate from the five-fixture totals.
+
+| Project | No plugin, read all | No plugin, search then read | MCP analyze only | First use, 2 tools | First use, 26 tools |
+|---|---:|---:|---:|---:|---:|
+| Simulator | 1,460 | 1,460 | 987 | 1,438 | 5,629 |
+| Tycoon | 680 | 680 | 791 | 1,241 | 5,431 |
+| Obby | 498 | 417 | 422 | 872 | 5,062 |
+| Rounds | 597 | 597 | 656 | 1,108 | 5,298 |
+| Broken | 419 | 339 | 836 | 1,286 | 5,477 |
+| Five independent projects, total | 3,653 | 3,492 | 3,691 | 5,945 | 26,897 |
+| Simulator + 150 utility modules (synthetic) | 22,340 | 1,460 | 988 | 1,441 | 5,631 |
+| Simulator + 150 upgrade modules (synthetic) | 5,925 | 5,925 | 998 | 1,450 | 5,640 |
+
+- **No plugin.** The script independently reads the bundled Lua, Luau and Rojo project files, including their relative paths. The selective strategy reads the Rojo project plus files whose contents match a fixed vocabulary of game systems. It charges for each path and file once. It may miss relevant code. Neither strategy uses the plugin index to choose files.
+- **PlayerMind.** The benchmark uses the actual MCP handler, including the static findings in `analyze`. It checks all five game types and 26 expected mechanic names in the returned text. Older fixture tables measured only the shorter internal index summary. The overview and raw source contain different levels of detail.
+- **First use.** Both scenarios count `init`, `analyze`, server instructions and a serialised tool list once per project. Two selected schemas use about 246 tokens. All 26 use about 4,436. The client decides which tools to load and how to represent them. If both slash command files are also included verbatim, allow about 607 more tokens. An already-loaded server can reuse its context.
+- **Excluded.** Model prompts, common built-in tools, command arguments, protocol wrappers, model output, repeated context and cache pricing are outside this comparison. The simulator with extra helpers shows why a full-source baseline alone overstates the advantage. A targeted search skips every generated helper.
+
+#### Finding one named stat
+
+Locate the exact assignment of Coins, Cash, Stage, Wins or Gems in its respective fixture. Compare the output of a case-sensitive text search, a precise `.Name = "…"` search and one `playermind_query` on an indexed project. These are standalone lookup costs. If the evidence is already in context no additional call is necessary. The benchmark checks the file and line against the unique assignment found in the source.
+
+| Five searches | Literal name | Exact assignment | MCP query |
+|---|---:|---:|---:|
+| Estimated tokens across all five projects | 432 | 70 | 193 |
+
+A precise search is cheaper when the syntax is known. The query also supplies the mechanic type, confidence and source method. Results depend on formatting and on how many times a term occurs.
+
+#### Tracking version changes
+
+Across the same 67 scripted calls on five fixtures the 0.7.0 replies contained 96,519 characters and 0.8.0 contained 96,586 (about 24,130 and 24,147 tokens). The full MCP tool list grew from 24 to 26 tools, or 16,184 to 17,745 characters. Discovery is separate from those 67 responses. The comparison above against direct source access is part of every `npm run bench`.
+
+Run `npm run bench:tokens` for the context tables alone. After building, `node scripts/token-bench.mjs --json` emits machine-readable measurements with no project source. No network access or model API key is needed. The separate end-to-end harness at the end of this document reports provider usage when run with Claude Code.
+
+### Time and memory
+
+Medians and full ranges, alternating version order and using fresh Node processes. The last column is the change relative to 0.7.0. Negative numbers indicate lower time or memory.
+
+| Workload | 0.7.0 | 0.8.0 | Change |
+|---|---:|---:|---:|
+| 1,000 shop items, 10 profiles | 31.45 ms (25.97–34.91) | 7.4 ms (7.03–11.12) | -76.5% |
+| 5,000 shop items, 10 profiles | 471.9 ms (446.98–519.57) | 27.29 ms (25.76–28.98) | -94.2% |
+| 1,000 scripts, cold | 825 ms (707–968) | 796 ms (741–1,043) | -3.5% |
+| 1,000 scripts, warm | 205 ms (160–209) | 164 ms (140–216) | -20.0% |
+| 1,000 scripts, peak RSS | 144 MiB (138–158) | 155 MiB (135–164) | +7.6% |
+| 5,000 scripts, cold | 3,205 ms (3,060–3,744) | 3,233 ms (2,863–3,778) | +0.9% |
+| 5,000 scripts, warm | 931 ms (806–1,067) | 856 ms (670–1,045) | -8.1% |
+| 5,000 scripts, peak RSS | 315 MiB (301–359) | 310 MiB (297–372) | -1.6% |
+| Verify 8 offline experiments | 53 ms (52–59) | 51 ms (42–54) | -3.8% |
+
+The shop benchmark ran seven times per version after a 100-item warmup in each process. It times the economy calculation for ten profiles with fixed income gains. The 5,000-item case took about 1/17 of its previous time. The checksum covers profile strategy results, item gains, payback times and whether a better alternative exists. It matched on both sizes in every run. When several items qualify, the recommended alternative can differ. A separate test checks the recommendation and equal-score ordering against exhaustive comparisons in 80 seeded shops. Shops with multipliers still require dynamic comparisons.
+
+Scale and verification each ran five times per version. Scale builds copies of the simulator scripts and one project file. The two builds returned the same mechanic and finding counts. Each verification repeated all eight experiments with a single scan after a source edit. These timings exclude CLI startup, network access and update installation. The 5,000-script cold scan and 1,000-script peak memory medians increased. The ranges overlap for the scan workloads. Small changes may reflect run-to-run variation.
+
+### Local checks
+
+- Type checking passed. All **185/185** tests passed, including 30 new cases. Standalone update tests used local release copies and a simulated HTTPS transport. They exercised CLI activation, next-session MCP activation, interrupted downloads, corrupted files, repair, cooldown and offline rollback. The public endpoint and the Claude Code Marketplace updater were not exercised.
+- All five project types, 26 expected mechanics and nine expected rule matches were correct on the five fixtures. Five other findings fell outside the checklist. All six benchmark rows were repeatable, including the expanded simulator that reused 158/159 files.
+- Five isolated MCP sessions completed 67 tool calls with zero tool errors and repeated 25 experiments. No Studio sessions, real player data or external services were used.
+
+### Reproduce locally
+
+Run from the plugin directory with the development dependencies installed. For a baseline, use that version's scale script and pass its trusted local build directory to the 0.8.0 economy and verification scripts as the first argument.
+
+```sh
+npm run typecheck
+npm test
+npm run bench
+node scripts/economy-bench.mjs
+node scripts/scale.mjs test/fixtures/simulator 1000 5000
+node scripts/verify-bench.mjs
+node scripts/simulate.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
+```
+
 ## 0.7.0 local benchmarks (20 December 2026)
 
 Compared with 0.6.0 (`33b1dc4`) on Linux x64, Node v24.22.3, Intel Xeon Platinum 8573C, 3 logical CPUs visible. These results cover the bundled fixtures and synthetic scale tests. No downloaded games, paid model calls, CI runners or Studio sessions were used for this comparison. Historical real-game results follow in separate sections.
@@ -450,6 +532,8 @@ The comparison that matters is end to end: give Claude the same question about t
 4. Record input and output tokens from the API usage fields, wall-clock time and correctness. Report medians and the spread, not just the best run.
 
 `scripts/ab-bench.mjs` runs this protocol. It starts Claude Code in print mode on a fresh copy of each project, once with the plugin and once without, read-only tools only, and records tokens, cost, time and the answer. Each answer is checked automatically against the facts in the task file and written to a CSV for a person to grade.
+
+The JSON output includes per-condition input, output, cache read and cache write medians. `summary.paired` and `summary.byTask` match successful runs by question and repetition. They give the median change from without to with the plugin. Incomplete usage records are left out of token comparisons. Cost comparisons use pairs with both reported costs. Token totals include the cache buckets once each. Costs use the reported USD amount because the buckets can have different prices.
 
 ```
 export ANTHROPIC_API_KEY=...        # your own key; never commit it

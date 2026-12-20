@@ -37,7 +37,7 @@ function peakRssKb(pid) {
 
 class Session {
   constructor(root) {
-    this.child = spawn(process.execPath, [SERVER], { env: { ...process.env, CLAUDE_PROJECT_DIR: root }, stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawn(process.execPath, [SERVER], { env: { ...process.env, PLAYERMIND_OFFLINE: "1", CLAUDE_PROJECT_DIR: root }, stdio: ["pipe", "pipe", "pipe"] });
     this.buf = "";
     this.waiting = new Map();
     this.nextId = 1;

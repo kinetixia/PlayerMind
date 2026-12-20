@@ -9,7 +9,7 @@ allowed-tools: [mcp__plugin_playermind_playermind__playermind_init, mcp__plugin_
 
 The goal is one useful result fast, not a tour of every feature.
 
-1. Call `playermind_status`. If the project isn't set up yet, say in one line that a git-ignored `.playermind/` folder will be created and nothing leaves the computer, then call `playermind_init`.
+1. Call `playermind_status`. If the project isn't set up yet, say in one line that a git-ignored `.playermind/` folder will be created and project files stay local, then call `playermind_init`.
 2. Call `playermind_friction`. It analyses the game and writes the report.
 3. Pick at most three findings, in the order returned (the list is already sorted by impact: exploits and data loss first, guesses last). Skip any finding whose verdict is "informational" unless fewer than three others exist.
 4. For each one, write four short lines:

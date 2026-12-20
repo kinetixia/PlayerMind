@@ -1,5 +1,7 @@
 # Roadmap
 
+Version 0.8.0 adds an offline release gate, cohort comparisons, opt-in standalone updates and rollback. See [the changelog](CHANGELOG.md) for what shipped since the original plan below and [benchmarks](BENCHMARKS.md) for the limits of the current measurements.
+
 Written on 18 December 2026 after a full read of the code base at 0.4.0 plus unreleased work (commit d42875d). It is ordered by what makes PlayerMind more trustworthy for a creator, not by what sounds most impressive. Each item says what exists, what's missing and how it will be measured.
 
 ## Where PlayerMind stands

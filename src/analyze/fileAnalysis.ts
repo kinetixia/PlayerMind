@@ -445,6 +445,8 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
   const instanceVars = new Map<string, string>();
   // local var -> leaderstat name (after .Name = "X")
   const statVars = new Map<string, string>();
+  // The same string may appear earlier as a DataStore key. Cite the assignment.
+  const statLines = new Map<string, number>();
   // local var -> remote instance name (Instance.new + .Name, or :WaitForChild("X"))
   const remoteVars = new Map<string, string>();
   const remoteName = (n: string | null) => (n ? remoteVars.get(n) ?? n : n);
@@ -664,6 +666,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       }
       if (cls && /^(IntValue|NumberValue|StringValue)$/.test(cls)) {
         statVars.set(v, nm);
+        statLines.set(v, t.line);
       }
       if (nm === "leaderstats") facts.leaderstatsLine = t.line;
     }
@@ -827,8 +830,8 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
 
   // leaderstats
   if (facts.leaderstatsLine !== null) {
-    for (const [, statName] of statVars) {
-      const line = findLine(toks, statName) ?? facts.leaderstatsLine;
+    for (const [variable, statName] of statVars) {
+      const line = statLines.get(variable)!;
       if (CURRENCY_NAME.test(statName)) add(mech("currency", statName, file, instancePath, line, line, "luau:leaderstats-value", "high", "confirmed", "leaderstat currency"));
       else if (PROGRESS_STAT.test(statName)) add(mech("leaderstat", statName, file, instancePath, line, line, "luau:leaderstats-value", "high", "confirmed", "progress stat"));
       else add(mech("leaderstat", statName, file, instancePath, line, line, "luau:leaderstats-value", "medium", "confirmed"));

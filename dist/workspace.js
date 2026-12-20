@@ -44,13 +44,17 @@ export function validateConfig(raw) {
     if (r.tests !== undefined) {
         if (!Array.isArray(r.tests))
             throw new ConfigError("tests must be an array");
+        const names = new Set();
         cfg.tests = r.tests.map((t, i) => {
             if (!t || typeof t !== "object")
                 throw new ConfigError(`tests[${i}] must be an object`);
             const o = t;
             if (typeof o.name !== "string" || !o.name)
                 throw new ConfigError(`tests[${i}].name is required`);
-            if (!Array.isArray(o.command) || o.command.length === 0 || !o.command.every((x) => typeof x === "string" && x.length > 0)) {
+            if (names.has(o.name) || !o.name.trim() || /[\u0000-\u001f\u007f]/.test(o.name))
+                throw new ConfigError("Test names must be distinct, printable and nonempty.");
+            names.add(o.name);
+            if (!Array.isArray(o.command) || o.command.length === 0 || !o.command.every((x) => typeof x === "string" && x.length > 0 && !x.includes("\0"))) {
                 throw new ConfigError(`tests[${i}].command must be a non-empty argv array of strings (no shell strings)`);
             }
             const out = { name: o.name, command: o.command };

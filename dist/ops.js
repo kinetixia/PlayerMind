@@ -1,5 +1,6 @@
 // High-level operations shared by the CLI and the MCP server. Each returns
 // compact text for Claude plus structured data for programs.
+import { assess } from "./gate.js";
 import { timestampId } from "./util/hash.js";
 import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
@@ -9,9 +10,9 @@ import { compare, METRICS } from "./compare/index.js";
 import { loadProfiles, saveProfile } from "./profiles/index.js";
 import { indexSummary, frictionMarkdown, runMarkdown, comparisonMarkdown, findingLine, where, LEVEL_LEGEND } from "./report/markdown.js";
 import { renderFrictionHtml } from "./report/html.js";
-import { writeTextAtomic, readJson, exists } from "./util/fsSafe.js";
+import { writeTextAtomic, readJson, readFileNoFollow } from "./util/fsSafe.js";
 import { isGitRepo } from "./compare/sources.js";
-import { isTrusted, testsHash, trustTests, describeCommands, trustFilePath } from "./checks/trust.js";
+import { isTrusted, testsHash, trustTests, revokeTests, describeCommands, trustFilePath } from "./checks/trust.js";
 import { ENGINE_VERSION } from "./version.js";
 import { listSnapshots, diffStored, clearHistory, diffMarkdown } from "./history/index.js";
 export async function opInit(root) {
@@ -21,7 +22,7 @@ export async function opInit(root) {
     return {
         text: [
             created.length ? `Created: ${created.join(", ")}` : "PlayerMind was already initialised; refreshed the index.",
-            "All PlayerMind data stays in .playermind/ (git-ignored by its own .gitignore). No network access, no telemetry.",
+            "Analysis data stays in .playermind/. No telemetry. Automatic release checks are optional and separate from project analysis.",
             `Indexed ${r.index.stats.filesScanned} files (${r.index.stats.luauFiles} Luau), excluded ${r.index.excluded.length}.`,
             `Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}). Mechanics: ${r.index.mechanics.length}. Findings: ${r.findings.length}. Journeys: ${r.journeys.length}.`,
             "Next: /playermind:analyze for the full picture, or /playermind:journeys to pick what to test.",
@@ -122,7 +123,9 @@ export async function opFriction(root, opts = {}) {
     await e.requireInit();
     const { findings, index, runs, journeys, profiles, staleRuns } = await e.frictionFindings();
     const name = path.basename(e.ws.root);
-    const md = frictionMarkdown(findings, index, runs, name, staleRuns);
+    const gate = assess({ findings, index, runs, journeys, staleRuns }, (await e.ws.config()).tests.map((t) => t.name), {}, (await loadProfiles(e.ws)).errors);
+    const md = frictionMarkdown(findings, index, runs, name, staleRuns) +
+        `\n## Default release gate · ${gate.decision}\n\n${gate.blockers.length} high or critical findings, ${gate.failures.length} failed or blocked runs, ${gate.gaps.length} evidence gaps. Coverage is optional by default.\n`;
     const stamp = timestampId("friction");
     const mdPath = e.ws.p("reports", `${stamp}.md`);
     await writeTextAtomic(mdPath, stripControl(md));
@@ -134,7 +137,7 @@ export async function opFriction(root, opts = {}) {
             if (c)
                 comparisons.push(c);
         }
-        const html = renderFrictionHtml({ projectName: name, index, findings, runs, staleRuns, journeys, profiles, comparisons, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
+        const html = renderFrictionHtml({ projectName: name, index, findings, runs, staleRuns, journeys, profiles, comparisons, gate, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
         const htmlPath = e.ws.p("reports", `${stamp}.html`);
         await writeTextAtomic(htmlPath, html);
         await writeTextAtomic(e.ws.p("reports", "latest.html"), html);
@@ -175,7 +178,13 @@ export async function opVerify(root, opts = {}) {
     return { text: lines.join("\n"), data: { partial: v.partial, unverified: v.unverified.length, skipped: v.skipped, resolved: v.resolved.length, introduced: v.introduced.length, persisting: v.persisting.length, rerun: v.rerun.map((r) => r.after.id), staleLive: v.staleLive.map((s) => s.run.id) } };
 }
 /** Show the test commands and their approval state, or approve them when the hash matches. */
-export async function opTrustTests(root, hash) {
+export async function opTrustTests(root, hash, revoke = false) {
+    if (revoke) {
+        if (hash !== undefined)
+            throw new Error("Choose either approval or revocation.");
+        const removed = await revokeTests(root);
+        return { text: removed ? "Revoked test approval for this project." : "No approval stored for this project.", data: { trusted: false, removed } };
+    }
     const e = new Engine(root);
     const cfg = await e.requireInit();
     if (cfg.tests.length === 0)
@@ -239,6 +248,12 @@ export async function opDoctor(root) {
     const major = Number(process.versions.node.split(".")[0]);
     checks.push({ ok: major >= 20, name: "Node.js", detail: `${process.version} (needs >= 20)` });
     const e = new Engine(root);
+    try {
+        await e.ws.assertSafe();
+    }
+    catch {
+        return { text: "FAIL: unsafe workspace folder. Check .playermind and its subfolders for links.", data: [{ ok: false, name: "Workspace", detail: "unsafe workspace folder" }] };
+    }
     const init = await e.ws.isInitialized();
     checks.push({ ok: init, name: "Workspace", detail: init ? ".playermind/ present" : "not initialised; run /playermind:init" });
     if (init) {
@@ -255,7 +270,8 @@ export async function opDoctor(root) {
         }
         const { errors } = await loadProfiles(e.ws);
         checks.push({ ok: errors.length === 0, name: "Profiles", detail: errors.length ? errors.join("; ") : "all valid" });
-        checks.push({ ok: await exists(e.ws.p(".gitignore")), name: "Privacy", detail: ".playermind/.gitignore keeps local data out of git" });
+        const ignored = await readFileNoFollow(e.ws.p(".gitignore"), 100_000).then((buf) => buf.toString("utf8").split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#")).at(-1) === "*").catch(() => false);
+        checks.push({ ok: ignored, name: "Privacy", detail: ignored ? "Workspace ignore file ends with *. Already tracked files remain tracked." : "Cannot confirm a blanket ignore rule in .playermind/.gitignore. Review before sharing." });
     }
     checks.push({ ok: await isGitRepo(e.ws.root), name: "Git", detail: "needed only for comparing against revisions (/playermind:compare)" });
     let rojo = false;

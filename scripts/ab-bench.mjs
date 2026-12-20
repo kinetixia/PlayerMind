@@ -97,6 +97,37 @@ function median(xs) {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
+// Include each usage bucket once. Missing measurements are unknown, even
+// when the command itself succeeded. Billing for cached inputs can differ.
+function totalTokens(run) {
+  const values = [run.inputTokens, run.outputTokens, run.cacheReadTokens, run.cacheWriteTokens];
+  return values.every((n) => Number.isSafeInteger(n) && n >= 0)
+    ? values.reduce((a, b) => a + b, 0) : null;
+}
+
+// Pair by question and repetition, regardless of execution order. Compare
+// only successful matches so a missing high-cost run cannot skew the delta.
+export function pairedUsage(results) {
+  const groups = new Map();
+  for (const run of results) {
+    const key = JSON.stringify([run.task, run.rep]);
+    if (!groups.has(key)) groups.set(key, {});
+    groups.get(key)[run.condition] = run;
+  }
+  const both = [...groups.values()].filter((p) => p.with?.ok && p.without?.ok);
+  const tokens = both.map((p) => [totalTokens(p.without), totalTokens(p.with)])
+    .filter(([a, b]) => a !== null && b !== null);
+  const costs = both.filter((p) => Number.isFinite(p.without.costUsd) && Number.isFinite(p.with.costUsd));
+  return {
+    pairs: groups.size, successfulPairs: both.length, tokenPairs: tokens.length, costPairs: costs.length,
+    medianTokensWithout: median(tokens.map(([a]) => a)),
+    medianTokensWith: median(tokens.map(([, b]) => b)),
+    medianTokenDelta: median(tokens.map(([a, b]) => b - a)),
+    medianTokenChangePercent: median(tokens.map(([a, b]) => a > 0 ? 100 * (b - a) / a : null)),
+    medianCostDeltaUsd: median(costs.map((p) => p.with.costUsd - p.without.costUsd)),
+  };
+}
+
 function csvCell(s) {
   return `"${String(s ?? "").replace(/"/g, '""')}"`;
 }
@@ -125,7 +156,7 @@ async function main() {
     const work = await fs.mkdtemp(path.join(os.tmpdir(), "pm-ab-"));
     await fs.cp(path.resolve(task.project), work, { recursive: true, filter: (src) => !src.split(path.sep).includes(".playermind") && !src.split(path.sep).includes(".git") });
     const started = Date.now();
-    const p = spawnSync("claude", claudeArgs(task, r.condition, a), { cwd: work, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000 });
+    const p = spawnSync("claude", claudeArgs(task, r.condition, a), { cwd: work, env: { ...process.env, PLAYERMIND_OFFLINE: "1" }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60 * 1000 });
     const wall = Date.now() - started;
     let out = {};
     try {
@@ -157,13 +188,20 @@ async function main() {
       runs: rs.length,
       failedRuns: results.filter((x) => x.condition === c && !x.ok).length,
       recall: truthTotal ? rs.reduce((s, x) => s + x.found.length, 0) / truthTotal : null,
-      medianTokens: median(rs.map((x) => (x.inputTokens ?? 0) + (x.outputTokens ?? 0) + (x.cacheReadTokens ?? 0) + (x.cacheWriteTokens ?? 0))),
+      medianTokens: median(rs.map(totalTokens)),
+      medianInputTokens: median(rs.map((x) => x.inputTokens)),
+      medianOutputTokens: median(rs.map((x) => x.outputTokens)),
+      medianCacheReadTokens: median(rs.map((x) => x.cacheReadTokens)),
+      medianCacheWriteTokens: median(rs.map((x) => x.cacheWriteTokens)),
       medianCostUsd: median(rs.map((x) => x.costUsd)),
       medianSeconds: median(rs.map((x) => x.durationMs / 1000)),
       medianTurns: median(rs.map((x) => x.turns)),
     };
   }
-  const meta = { date: new Date().toISOString(), node: process.version, model: a.model ?? "default", reps: a.reps, seed: a.seed, budgetUsd: a.budget };
+  summary.paired = pairedUsage(results);
+  summary.byTask = tasks.map((_, i) => pairedUsage(results.filter((r) => r.task === i)));
+  const pluginVersion = JSON.parse(await fs.readFile(path.join(REPO, ".claude-plugin/plugin.json"), "utf8")).version;
+  const meta = { date: new Date().toISOString(), pluginVersion, node: process.version, model: a.model ?? "default", reps: a.reps, seed: a.seed, budgetUsd: a.budget };
   await fs.writeFile(a.out, JSON.stringify({ meta, summary, results }, null, 2));
   const csv = [["task", "condition", "rep", "found", "missed", "false_positives (fill in)", "fix_quality_0_to_3 (fill in)", "answer"].map(csvCell).join(",")];
   for (const x of results) csv.push([x.task, x.condition, x.rep, x.found.join(" "), x.missed.join(" "), "", "", x.answer].map(csvCell).join(","));

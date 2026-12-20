@@ -1,6 +1,6 @@
 # Roblox PlayerMind
 
-PlayerMind is a Claude Code plugin that helps Roblox creators check how different kinds of players are likely to get through their game. It maps the game's mechanics with file-and-line evidence, proposes player journeys, finds friction, and lets you compare a design change against the current version. It all runs locally.
+PlayerMind is a Claude Code plugin that helps Roblox creators check how different kinds of players are likely to get through their game. It maps the game's mechanics with file-and-line evidence, proposes player journeys, finds friction, and lets you compare a design change against the current version. Project analysis runs locally. Standalone installations can opt into automatic plugin updates.
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
@@ -20,7 +20,9 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:security` | Exploits grouped as confirmed in code, possible, or reproduced live. Follows client values across modules (`Remote -> Inventory.add -> Inventory.store -> write`), reads Knit services, data tables, receipts, admin remotes | Each finding has `file:line`, the full path, what an attacker needs, what they get, and a fix. "Reproduced" only comes from a live run |
 | `/playermind:economy` | Payback per item, shop order vs best buying order per profile, sell-back loops, egg and drop odds, Robux products kept apart, free-to-play vs paid | Every number shows its formula and assumptions. Calculated from config, not from players |
 | `/playermind:forecast` | Simulates variable pace and drop chances. Compare two prices using the same sample of sessions | Seeded model with P10, P50 and P90 timing and explicit assumptions |
-| `/playermind:metrics` | Reads daily cohort counts from a local CSV and reports D1/D7/D30, mean session time and losses between journey steps | Only supplied observations count. A blank day stays unknown |
+| `/playermind:metrics` | Compare two aggregate exports and save an offline HTML report with retention intervals, session length and funnel losses | Each day has its own eligible population. A blank day stays unknown |
+| `/playermind:gate` | Check release criteria against the current scan, executed tests and recorded Studio sessions | Coverage requirements are optional. Missing required evidence blocks the gate |
+| `/playermind:updates` | Show the running version, next launch and last known update status | Local status only. The standalone update channel is controlled from the CLI |
 | `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
 | `/playermind:impact` | What an update touches: changed files, systems that depend on them, security findings resolved or new, broken requires, economy values that moved | Static comparison of two revisions; says what to retest live |
 | `/playermind:swarm` | Six player types (new, casual, competitive, exploit hunter, free-to-play, advanced) look at the same evidence with their own strategy | Every line is tagged code, calculated, hypothesis, seen live or live test needed. Nobody plays |
@@ -29,7 +31,11 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
-## Try the 0.7.0 forecast
+## Automatic updates in 0.8.0
+
+For a Marketplace installation use Claude Code's auto-update setting for the PlayerMind marketplace. For a trusted standalone copy, run `node dist/cli.js updates enable` once in the plugin folder. At the next launch the CLI or MCP server checks the stable channel, then checks at most once per 24 hours automatically. The original checkout stays intact. See [installation and rollback](INSTALLATION.md#automatic-updates).
+
+## Try a forecast and a release check
 
 Try a price change on a copy of the bundled simulator. Run these commands from the plugin directory with Node.js 20 or newer. The example creates a disposable game folder and uses the bundled CLI.
 
@@ -38,9 +44,14 @@ game=$(mktemp -d)
 cp -R test/fixtures/simulator/. "$game/"
 node dist/cli.js init --root "$game"
 node dist/cli.js forecast --root "$game" --seed 42 --trials 1000 --set 'Upgrades[1].Price=30'
+node dist/cli.js gate --root "$game" --severity high
 ```
 
-The forecast shows both prices with the same sampled player speeds. For a measured funnel, use your own aggregate CSV. The [usage guide](USAGE.md#10-session-forecast) covers both commands and the optional XML reader. The [local benchmarks](BENCHMARKS.md) cover fixtures and synthetic scale tests.
+The gate reports findings and current evidence. Add `--require-tests` or `--require-live` to require executed checks. The forecast shows both prices with the same sampled player speeds. For a measured funnel, use your own aggregate CSV. The [usage guide](USAGE.md#10-session-forecast) covers both commands and the optional XML reader. The [local benchmarks](BENCHMARKS.md) cover fixtures and synthetic scale tests.
+
+## Token use with and without the plugin
+
+`npm run bench:tokens` measures the text returned by direct file reads, selective reads and PlayerMind on the same fixtures. It includes startup estimates with selected or full MCP tool definitions and a separate lookup benchmark. Small projects and exact text searches can be cheaper without the plugin. See [results, assumptions and raw data](BENCHMARKS.md#with-and-without-playermind). The offline benchmark makes no model calls.
 
 ## Earlier measurements on real games
 
@@ -67,7 +78,7 @@ After 0.4.0: **38% fewer findings** on the same 61 games (108 to 67) with no sec
 - It doesn't simulate real people. Profiles like "first-time player" or "collector" are editable test configurations with stated assumptions. A profile passing a journey doesn't predict what real players will do.
 - It doesn't play your game by itself. Live (level C) runs need Roblox Studio with its MCP server, and Claude drives them with Roblox's own tools. Everything else is offline analysis, and reports say so on the first line.
 - No fun scores, retention predictions or invented percentages.
-- It doesn't upload, publish or phone home. See [PRIVACY.md](PRIVACY.md).
+- It never publishes games or uploads project data to the update service. See [PRIVACY.md](PRIVACY.md).
 
 ## Install
 
@@ -119,7 +130,7 @@ Then open `.playermind/reports/latest.html` in a browser. There's a full walkthr
 ```
 npm install      # dev dependencies only (TypeScript, Node types)
 npm test         # builds and runs the offline test suite
-npm run bench    # offline benchmark over the fixtures
+npm run bench    # offline fixture and context benchmarks
 ```
 
 `dist/` is committed so the plugin runs without a build step. PlayerMind has no runtime dependencies.

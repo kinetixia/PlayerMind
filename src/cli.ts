@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-// PlayerMind command line. Every command works offline.
+// Project commands work offline. The stable channel is an optional user setting.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { launch, updateCommand } from "./updates/manager.js";
 
 import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
@@ -8,6 +11,7 @@ import {
   opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
 } from "./ops.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
+import { opGate } from "./gate.js";
 import { opMetrics } from "./metrics.js";
 import type { LevelRequest } from "./engine.js";
 import type { Outcome } from "./types.js";
@@ -17,6 +21,7 @@ const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (off
 
 Usage: playermind <command> [options]   (run inside your Roblox project, or pass --root <dir>)
 
+  updates [status|enable|disable|check|apply|rollback|path]  manage this installation
   init                          create .playermind/ and index the project
   analyze [--force]             detect mechanics, game type, economy, findings
   query [--kind K] [--text T] [--file F]   look up specific mechanics (small output)
@@ -29,12 +34,13 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
           [--baseline REV|WORKTREE|dir:PATH] [--variant REV|WORKTREE|dir:PATH]
           [--set key=value]... [--profiles a,b] [--hypothesis TEXT]
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
+  gate [--severity high] [--require-tests] [--require-live]   local readiness check (exit 3 on HOLD)
   verify [--allow-exec]         recheck findings and rerun stale experiments
-  trust-tests [HASH]            show the configured test commands; approve them with their HASH
+  trust-tests [HASH|--revoke]            show the configured test commands; approve them with their HASH
   security                      security report: confirmed in code / possible / reproduced live
   economy                       payback, useless upgrades, buying strategies, loops, drop odds, free-to-play
   forecast [--profile ID] [--trials N] [--seed N] [--spread PERCENT] [--set key=value]...
-  metrics FILE.csv              aggregate retention, sessions and journey funnel from .playermind/imports
+  metrics FILE.csv [--compare OTHER.csv] [--report]   compare aggregates and save an offline HTML report
   map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
   impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
   swarm                         six player agents read the same evidence with different goals
@@ -51,7 +57,7 @@ interface Args {
   multi: Record<string, string[]>;
 }
 
-const BOOL = new Set(["force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
+const BOOL = new Set(["report", "revoke", "require-tests", "require-live", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { _: [], flags: Object.create(null), multi: Object.create(null) };
@@ -97,6 +103,11 @@ export async function main(argv: string[]): Promise<number> {
   let res: OpResult;
   try {
     switch (cmd) {
+      case "updates": {
+        if (rest.length > 1 || Object.keys(args.flags).some((k) => !["root", "json"].includes(k))) throw new Error("Use updates <action> [--json].");
+        res = await updateCommand(root, rest[0] ?? "status");
+        break;
+      }
       case "init": res = await opInit(root); break;
       case "analyze": res = await opAnalyze(root, { force: !!args.flags.force }); break;
       case "query": {
@@ -154,7 +165,18 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       case "friction": res = await opFriction(root, { html: !args.flags["no-html"] }); break;
-      case "trust-tests": res = await opTrustTests(root, rest[0]); break;
+      case "trust-tests": {
+        if (rest.length > 1 || Object.keys(args.flags).some((k) => !["root", "json", "revoke"].includes(k))) throw new Error("Use trust-tests [HASH|--revoke].");
+        res = await opTrustTests(root, rest[0], args.flags.revoke === true);
+        break;
+      }
+      case "gate": {
+        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "require-tests", "require-live", "severity"].includes(k))) {
+          throw new Error("Use gate [--severity critical|high|medium|low] [--require-tests] [--require-live].");
+        }
+        res = await opGate(root, { severity: str(args, "severity"), requireTests: !!args.flags["require-tests"], requireLive: !!args.flags["require-live"] });
+        break;
+      }
       case "verify": res = await opVerify(root, { allowExec: !!args.flags["allow-exec"] }); break;
       case "security": res = await opSecurity(root); break;
       case "economy": res = await opEconomy(root); break;
@@ -172,8 +194,8 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       case "metrics": {
-        if (rest.length !== 1) throw new Error("usage: metrics FILE.csv");
-        res = await opMetrics(root, rest[0]!);
+        if (rest.length !== 1 || Object.keys(args.flags).some((k) => !["root", "json", "compare", "report"].includes(k))) throw new Error("usage: metrics FILE.csv [--compare OTHER.csv] [--report]");
+        res = await opMetrics(root, rest[0]!, { compare: str(args, "compare"), report: args.flags.report === true });
         break;
       }
       case "map": {
@@ -209,21 +231,18 @@ export async function main(argv: string[]): Promise<number> {
     return 1;
   }
   process.stdout.write((args.flags.json ? JSON.stringify(res.data ?? null, null, 2) : stripControl(res.text)) + "\n");
-  return 0;
+  return cmd === "gate" && (res.data as { decision: string }).decision === "HOLD" ? 3 : 0;
 }
 
-const invokedDirectly = (() => {
-  try {
-    const self = new URL(import.meta.url).pathname;
-    const arg = process.argv[1] ? path.resolve(process.argv[1]) : "";
-    return arg !== "" && (decodeURIComponent(self).endsWith(arg.replace(/\\/g, "/")) || path.basename(arg) === "cli.js");
-  } catch {
-    return false;
-  }
-})();
+async function start(argv: string[]) {
+  let args: Args;
+  try { args = parseArgs(argv); } catch { return main(argv); }
+  if (args._[0] === "updates" || args.flags.help || args._[0] === "help" || !args._.length) return main(argv);
+  const root = path.resolve(str(args, "root") ?? process.cwd());
+  const { runtime } = await launch(root, "cli", false);
+  return (runtime?.main ?? main)(argv);
+}
 
-if (invokedDirectly) {
-  main(process.argv.slice(2)).then((code) => {
-    process.exitCode = code;
-  });
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 }

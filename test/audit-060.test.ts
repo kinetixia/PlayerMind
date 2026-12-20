@@ -244,7 +244,8 @@ test("test status: PASS and FAIL only when something ran", () => {
   assert.equal(verificationOf(run({ level: "B-deterministic", observations: [obs({ passed: false, exitCode: null, timedOut: false })] })).status, "BLOCKED");
   assert.equal(verificationOf(run({ level: "C-live", status: "awaiting-observations", outcome: "not-run" })).status, "NOT_VERIFIED");
   assert.equal(verificationOf(run({ level: "C-live", status: "failed", outcome: "not-run" })).status, "BLOCKED");
-  assert.equal(verificationOf(run({ level: "C-live", outcome: "pass" })).status, "PASS");
+  assert.equal(verificationOf(run({ level: "C-live", outcome: "pass" })).status, "NOT_VERIFIED");
+  assert.equal(verificationOf(run({ level: "C-live", outcome: "pass", observations: [{ ...obs({}), status: "observed" }] })).status, "PASS");
 });
 
 // ---- 7. history ----

@@ -3,7 +3,12 @@
 import { opInit, opAnalyze, opHistory, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, isMetric, } from "../ops.js";
 import { METRICS } from "../compare/index.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "../ops-intel.js";
+import { updater } from "../updates/manager.js";
+import { ENGINE_VERSION } from "../version.js";
+import { opGate } from "../gate.js";
 import { opMetrics } from "../metrics.js";
+let launcher;
+export function setUpdateManager(manager) { launcher = manager; }
 const obj = (properties = {}, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const s = (description, extra = {}) => ({ type: "string", description, maxLength: 2000, ...extra });
 const b = (description) => ({ type: "boolean", description });
@@ -27,6 +32,19 @@ export const TOOLS = [
         inputSchema: obj({ force: b("Ignore the cache and re-read every file") }),
         annotations: local,
         run: (root, a) => opAnalyze(root, { force: a.force === true }),
+    },
+    {
+        name: "playermind_update_status",
+        title: "Runtime and automatic updates",
+        description: "Local update status for this installation, including running version, next launch, offline mode and last known release. Does not contact a server.",
+        inputSchema: obj(), annotations: readOnly,
+        run: async (root) => {
+            const manager = launcher ?? await updater(root).catch(() => null);
+            if (!manager)
+                return { text: `Running ${ENGINE_VERSION}. Use updates status from the original installation to inspect the update channel.` };
+            const { root: _path, ...status } = await manager.status();
+            return { text: `Running ${ENGINE_VERSION}. Next launch ${status.version}. Automatic checks ${status.enabled ? "on" : "off"}. Offline mode ${status.offline ? "on" : "off"}. Latest known ${status.latest ?? "unknown"}. Last check ${status.checked ?? "never"}. ${status.failed ? "Last check failed." : ""} ${status.warnings.join(" ")}`, data: status };
+        },
     },
     {
         name: "playermind_query",
@@ -146,11 +164,20 @@ export const TOOLS = [
     },
     {
         name: "playermind_trust_tests",
-        title: "Approve test commands",
-        description: "Without hash: list the test commands from .playermind/config.json, whether they are approved on this machine, and their approval hash. With hash: approve exactly those commands. Only pass hash after showing the creator the exact commands and getting an explicit yes; never approve on your own.",
-        inputSchema: obj({ hash: s("Approval hash returned by a previous call without hash", { maxLength: 64 }) }),
+        title: "Review, approve or revoke test commands",
+        description: "Without hash: list the test commands from .playermind/config.json, whether they are approved on this machine, and their approval hash. With revoke=true: remove the stored approval. With hash: approve exactly those commands. Only pass hash after showing the creator the exact commands and getting an explicit yes; never approve on your own.",
+        inputSchema: obj({ revoke: b("Remove approval for this project"), hash: s("Approval hash returned by a previous call without hash", { maxLength: 64 }) }),
         annotations: { ...local, idempotentHint: true },
-        run: (root, a) => opTrustTests(root, typeof a.hash === "string" ? a.hash : undefined),
+        run: (root, a) => opTrustTests(root, typeof a.hash === "string" ? a.hash : undefined, a.revoke === true),
+    },
+    {
+        name: "playermind_gate",
+        title: "Local release readiness",
+        description: "Evaluate the release against a severity threshold, current test failures and optional test and Studio coverage requirements. No test execution or publishing.",
+        inputSchema: obj({ severity: s("Minimum blocking severity, default high", { enum: ["critical", "high", "medium", "low"] }),
+            require_tests: b("Require a current pass for each configured command"), require_live: b("Require a current live pass for every proposed journey") }),
+        annotations: local,
+        run: (root, a) => opGate(root, { severity: a.severity, requireTests: a.require_tests === true, requireLive: a.require_live === true }),
     },
     {
         name: "playermind_verify",
@@ -221,9 +248,10 @@ export const TOOLS = [
         name: "playermind_metrics",
         title: "Cohort metrics",
         description: "Read a named aggregate CSV from .playermind/imports. Return weighted retention, session length and journey funnel drop-off. Use only a creator-designated aggregate export.",
-        inputSchema: obj({ file: s("Plain CSV filename in .playermind/imports", { maxLength: 105 }) }, ["file"]),
-        annotations: local,
-        run: (root, a) => opMetrics(root, String(a.file)),
+        inputSchema: obj({ file: s("Plain CSV filename in .playermind/imports", { maxLength: 105 }),
+            compare: s("Second aggregate export to compare against the first", { maxLength: 105 }), report: b("Write a local HTML report of aggregate results") }, ["file"]),
+        annotations: { ...local, idempotentHint: false },
+        run: (root, a) => opMetrics(root, String(a.file), { compare: a.compare, report: a.report === true }),
     },
     {
         name: "playermind_map",

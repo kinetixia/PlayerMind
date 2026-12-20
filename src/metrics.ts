@@ -1,6 +1,8 @@
 // An explicit, aggregate-only import. No player identifiers, arbitrary labels,
 // file paths or raw CSV rows are accepted in the result.
-import { readFileNoFollow } from "./util/fsSafe.js";
+import { timestampId } from "./util/hash.js";
+import { metricReport } from "./report/metrics.js";
+import { readFileNoFollow, writeTextAtomic } from "./util/fsSafe.js";
 import { IgnoreMatcher } from "./util/ignore.js";
 import { SENSITIVE_PATTERNS } from "./util/redact.js";
 import { Engine } from "./engine.js";
@@ -91,29 +93,99 @@ export function aggregateMetrics(csv: string, available: Set<string>) {
   const retention = days.filter((d) => header.includes(d)).map((day) => {
     const eligible = denominators.get(day) ?? 0;
     const returned = totals.get(day)!;
-    return { day, eligible, returned, rate: eligible ? returned / eligible : null };
+    return { day, eligible, returned, rate: eligible ? returned / eligible : null, interval95: wilson95(returned, eligible) };
   });
-  return { players, cohorts, retention, meanSessionSeconds: sessions ? totals.get("session_seconds")! / sessions : null, steps };
+  return { players, cohorts, retention, sessions, meanSessionSeconds: sessions ? totals.get("session_seconds")! / sessions : null, steps };
 }
 
-export async function opMetrics(root: string, file: string): Promise<OpResult> {
-  const e = new Engine(root);
-  await e.requireInit();
+// Wilson score interval for a binomial proportion. Empty cohorts have no interval.
+export function wilson95(success: number, total: number) {
+  if (!total) return null;
+  const z = 1.959963984540054;
+  const p = success / total;
+  const center = p + z ** 2 / (2 * total);
+  const half = z * Math.sqrt((p * (1 - p) + z ** 2 / (4 * total)) / total);
+  const scale = 1 + z ** 2 / total;
+  return { low: success ? Math.max(0, (center - half) / scale) : 0, high: success === total ? 1 : Math.min(1, (center + half) / scale) };
+}
+
+export type Cohorts = ReturnType<typeof aggregateMetrics>;
+function delta(a: number | null | undefined, b: number | null | undefined, scale = 1) {
+  return a == null || b == null ? null : Number(((b - a) * scale).toFixed(6));
+}
+
+export function compareMetrics(a: Cohorts, b: Cohorts) {
+  const warnings: string[] = [];
+  const dates = new Set(a.cohorts.map((c) => c.date));
+  const overlap = b.cohorts.filter((c) => dates.has(c.date)).length;
+  if (overlap) warnings.push(`${overlap} cohort date(s) appear in both exports. Check for overlapping players.`);
+  const retention = days.flatMap((day) => {
+    const before = a.retention.find((d) => d.day === day);
+    const after = b.retention.find((d) => d.day === day);
+    if (!before && !after) return [];
+    return [{ day, before: before ?? null, after: after ?? null, deltaPoints: delta(before?.rate, after?.rate, 100) }];
+  });
+  const comparable = a.steps.length === b.steps.length && a.steps.every((step, i) => step.journey === b.steps[i]?.journey);
+  if (!comparable) warnings.push("Funnel order or steps differ. Drop-off changes are omitted.");
+  const steps = comparable ? a.steps.map((step, i) => ({
+    journey: step.journey, before: step.lossRate, after: b.steps[i]!.lossRate,
+    deltaPoints: delta(step.lossRate, b.steps[i]!.lossRate, 100),
+  })) : [];
+  return { retention, steps, overlap, warnings, meanSessionDeltaSeconds: delta(a.meanSessionSeconds, b.meanSessionSeconds) };
+}
+
+async function readImport(e: Engine, file: string) {
   if (/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(file) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}\.csv$/i.test(file) || new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS).ignores(file.toLowerCase(), false)) {
     throw new Error("Pass a plain aggregate CSV filename from .playermind/imports/.");
   }
   const bytes = await readFileNoFollow(e.ws.p("imports", file), 1_000_000);
-  const { journeys } = await e.current();
-  const result = aggregateMetrics(bytes.toString("utf8"), new Set(journeys.map((j) => j.id)));
+  return bytes.toString("utf8");
+}
+
+function describe(result: Cohorts, label: string) {
   const pct = (p: number | null) => p === null ? "unknown" : `${(100 * p).toFixed(2)}%`;
   const lines = [
-    `# Imported aggregates · ${result.players} players in ${result.cohorts.length} cohorts`,
+    `# ${label} · ${result.players} players in ${result.cohorts.length} cohorts`,
     `${result.cohorts[0]!.date} to ${result.cohorts.at(-1)!.date}. Rates use only cohorts with a reported value for that day.`,
   ];
-  for (const row of result.retention) lines.push(`- ${row.day.toUpperCase()} · ${pct(row.rate)} (${row.returned} of ${row.eligible} eligible)`);
-  if (result.meanSessionSeconds !== null) lines.push(`- Mean session · ${result.meanSessionSeconds.toFixed(1)} seconds`);
+  for (const row of result.retention) {
+    const range = row.interval95;
+    lines.push(`- ${row.day.toUpperCase()} · ${pct(row.rate)} (${row.returned} of ${row.eligible} eligible)${range ? ` · Wilson 95% ${pct(range.low)}–${pct(range.high)}` : ""}`);
+  }
+  if (result.meanSessionSeconds !== null) lines.push(`- Mean session · ${result.meanSessionSeconds.toFixed(1)} seconds over ${result.sessions} sessions`);
   if (result.steps.length) lines.push("", "## Funnel in CSV column order");
   for (const step of result.steps) lines.push(`- ${step.journey} · ${step.reached} reached, ${step.lost} lost (${pct(step.lossRate)} of previous step)${step.available ? "" : " · journey absent from current index"}`);
-  lines.push("The CSV supplies the counts. Journey names link them to the current project. Drop-off alone cannot establish cause.");
-  return { text: lines.join("\n"), data: result };
+  return lines;
+}
+
+export async function opMetrics(root: string, file: string, opts: { compare?: string; report?: boolean } = {}): Promise<OpResult> {
+  const e = new Engine(root);
+  await e.requireInit();
+  if (opts.compare === file) throw new Error("Choose two different exports.");
+  const a = await readImport(e, file);
+  const b = opts.compare === undefined ? undefined : await readImport(e, opts.compare);
+  const { journeys } = await e.current();
+  const available = new Set(journeys.map((j) => j.id));
+  const result = aggregateMetrics(a, available);
+  const variant = b === undefined ? undefined : aggregateMetrics(b, available);
+  const lines = describe(result, variant ? "Baseline" : "Imported aggregates");
+  const comparison = variant && compareMetrics(result, variant);
+  if (variant && comparison) {
+    lines.push("", ...describe(variant, "Variant"), "", "## Change from baseline");
+    const fmt = (n: number | null, unit: string) => n === null ? "unknown" : `${n > 0 ? "+" : ""}${n.toFixed(2)} ${unit}`;
+    for (const row of comparison.retention) lines.push(`- ${row.day.toUpperCase()} · ${fmt(row.deltaPoints, "pp")}`);
+    for (const s of comparison.steps) lines.push(`- ${s.journey} drop-off · ${fmt(s.deltaPoints, "pp")}`);
+    if (comparison.meanSessionDeltaSeconds !== null) lines.push(`- Mean session · ${fmt(comparison.meanSessionDeltaSeconds, "seconds")}`);
+    lines.push(...comparison.warnings);
+  }
+  lines.push("The CSV supplies the counts. Wilson intervals assume independent players. Changes are descriptive and cannot establish cause.");
+  let report: string | undefined;
+  if (opts.report) {
+    const name = timestampId("cohorts") + ".html";
+    await e.ws.assertSafe();
+    await writeTextAtomic(e.ws.p("reports", name), metricReport(result, variant, comparison));
+    report = ".playermind/reports/" + name;
+    lines.push("Report saved to " + report);
+  }
+  return { text: lines.join("\n"), data: { ...result, variant, comparison, report } };
 }

@@ -29,6 +29,7 @@ export const ALWAYS_SKIP_DIRS = new Set([
   ".git",
   "node_modules",
   ".playermind",
+  ".playermind-updates",
   "Packages",
   "DevPackages",
   "ServerPackages",

@@ -61,9 +61,10 @@ They never run just because they're in the config, since a project you downloade
 playermind trust-tests          # list the commands and whether they're approved
 playermind trust-tests <hash>   # approve exactly these commands
 playermind experiment J-shop collector --allow-exec
+playermind trust-tests --revoke # remove this project's approval afterwards
 ```
 
-They run without a shell, inside the project, with a timeout, and with a minimal environment: API keys, tokens and other secrets from your shell aren't passed to them.
+Use `--revoke` when you want to stop future executions. In MCP, call `playermind_trust_tests` with `{"revoke":true}`. Previously saved approvals need a fresh review after upgrading to 0.8.0. Approval now covers the project path, names, arguments, working directories, journey coverage and timeouts. Review the scripts themselves when the project changes. They run as your user, without a shell and with a reduced environment.
 
 ### Live runs (level C)
 
@@ -190,6 +191,38 @@ Merge the desired fields into your existing `.playermind/config.json`. Preserve 
 Run `playermind analyze` again. XML reading defaults to off. `.rbxmx` and `.rbxlx` can supply buttons, prompts, remotes, spawn locations and named parts. The friction report shows counts and saved visibility. Inherited `Visible`, `Interactable` and `Enabled` flags can exclude controls from the entry points. Studio is needed to see runtime changes. Embedded scripts are counted only. Binary models and places remain unsupported. The per-file limit defaults to 1,000,000 bytes and can be raised to 20,000,000.
 
 The default `auto` multiplier rule looks for explicit assignments in game code. With missing or conflicting evidence it assumes `highest` and explains why. Set `highest` for the strongest owned effect or `stack` to multiply them together. Run `playermind verify` after changing the setting. Offline replays share one scan. When approved project commands can run, each replay checks the files again.
+
+## 13. Check a release candidate
+
+```sh
+playermind gate
+playermind gate --severity medium --require-tests --require-live --json
+```
+
+`gate` analyses the current project and reads existing results without running test commands or publishing. The default blocks high and critical findings except hypotheses. Select `critical`, `high`, `medium` or `low` for the minimum severity. A partial analysis, missing Luau sources, invalid profiles or a current failed or blocked test also cause `HOLD`, regardless of severity.
+
+- `--require-tests` requires configured commands and a current pass for each one.
+- `--require-live` requires proposed journeys and a current observed Studio pass for at least one profile on every journey.
+- Stale and what-if runs do not count. Model outputs alone cannot prove a test passed. A failed live attempt remains unresolved until a successful retest on the same journey and profile or a change that makes its evidence stale.
+- Exit code `0` means `CLEAR` under the selected conditions. Exit code `3` means `HOLD`. Treat any other nonzero code as an error. Coverage is optional by default, so check the evidence table even on a clear result.
+
+The default verdict also appears in the friction reports. For the stricter example in MCP, call `playermind_gate` with `{"severity":"medium","require_tests":true,"require_live":true}`.
+
+## 14. Compare two cohort exports
+
+Save two files in `.playermind/imports/` using the format in section 11. Use comparable populations and matching journey columns.
+
+```sh
+playermind metrics before.csv --compare after.csv --report
+```
+
+The comparison subtracts the first export from the second. Retention and funnel loss changes use percentage points. A drop in loss means a larger fraction reached that step. Mean session duration changes use seconds. Blank or ineligible rates stay unknown. Matching dates raise an overlap warning. Different funnel steps or ordering suppress the corresponding comparison. Wilson 95% intervals describe individual rates assuming independent players. They do not measure the significance of a difference or show what caused it.
+
+With `--report`, the command prints a path to a standalone HTML file in `.playermind/reports/`. It includes aggregates only. The flag also works for one export. In MCP, call `playermind_metrics` with `{"file":"before.csv","compare":"after.csv","report":true}`.
+
+## 15. Manage updates
+
+`/playermind:updates` and `playermind_update_status` show local state. For standalone installations, run `node dist/cli.js updates enable` once from the original trusted plugin folder. Launch checks start disabled. Use `updates disable` to pause them or `updates rollback` to go back and pause. See [automatic updates](INSTALLATION.md#automatic-updates) for Marketplace settings, the stable channel, offline mode and recovery.
 
 ## Profiles
 

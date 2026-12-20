@@ -356,8 +356,12 @@ export class Engine {
         const out = [];
         for (const name of await this.ws.listJson("runs")) {
             const r = await readJson(this.ws.p("runs", name));
-            if (r)
-                out.push(r);
+            if (!r)
+                continue;
+            if (name !== r.id + ".json" || !r.validity?.files || !Array.isArray(r.observations) || !r.observations.every((o) => typeof o?.source === "string")) {
+                throw new EngineError("Invalid run record in .playermind/runs/. Check saved records before relying on them.");
+            }
+            out.push(r);
         }
         return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     }
@@ -545,10 +549,14 @@ export class Engine {
         // a run whose inputs changed no longer says anything about the current game
         const staleRuns = runs.filter((r) => r.status !== "awaiting-observations" && !this.checkValidity(r.validity, index, profiles, r.profileId).valid).map((r) => r.id);
         const stale = new Set(staleRuns);
+        const latestLive = new Map();
         for (const r of runs) {
-            if (r.level !== "C-live" || r.outcome !== "fail")
+            if (r.level !== "C-live" || stale.has(r.id) || r.status === "awaiting-observations" || (r.outcome !== "pass" && r.outcome !== "fail") || !r.observations.some((o) => o.status === "observed"))
                 continue;
-            if (stale.has(r.id))
+            latestLive.set(JSON.stringify([r.journeyId, r.profileId]), r);
+        }
+        for (const r of latestLive.values()) {
+            if (r.outcome !== "fail")
                 continue;
             out.push({
                 id: `F-${shortId("live", r.id)}`,

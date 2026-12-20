@@ -1,0 +1,439 @@
+{
+  "version": "0.8.0",
+  "unit": "Estimated context tokens, rounded UTF-16 code units / 4. No model or billed usage.",
+  "overview": "Review game type and core mechanics. Compare full reads and whole-file keyword selection with the MCP overview.",
+  "filter": "leaderstats|datastore|remoteevent|remotefunction|checkpoint|round|upgrade|price|reward|marketplace|inventory|hatch|tycoon|tutorial",
+  "firstUse": "init + analyze replies + server instructions + two or all tool schemas. Skill file sizes reported separately.",
+  "lookup": "Locate the named stat assignment. Compare case-sensitive line matches or an exact assignment search with a query on an indexed project.",
+  "discovery": {
+    "toolCount": 26,
+    "instructions": {
+      "chars": 319,
+      "tokens": 80
+    },
+    "fullCatalog": {
+      "chars": 17745,
+      "tokens": 4436
+    },
+    "selectedCatalog": {
+      "chars": 984,
+      "tokens": 246
+    },
+    "initSkillFile": {
+      "chars": 1003,
+      "tokens": 251
+    },
+    "analyzeSkillFile": {
+      "chars": 1423,
+      "tokens": 356
+    }
+  },
+  "cases": [
+    {
+      "project": "simulator",
+      "synthetic": false,
+      "files": 9,
+      "selectedFiles": 9,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 5840,
+            "tokens": 1460
+          },
+          "searchThenRead": {
+            "chars": 5840,
+            "tokens": 1460
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 503,
+            "tokens": 126
+          },
+          "analyze": {
+            "chars": 3947,
+            "tokens": 987
+          },
+          "firstSelected": {
+            "chars": 5753,
+            "tokens": 1438
+          },
+          "firstFull": {
+            "chars": 22514,
+            "tokens": 5629
+          }
+        },
+        "gameType": "simulator",
+        "expectedMechanicsShown": 10
+      },
+      "lookup": {
+        "stat": "Coins",
+        "location": "src/server/Leaderstats.server.luau:11",
+        "without": {
+          "literal": {
+            "chars": 443,
+            "tokens": 111
+          },
+          "assignment": {
+            "chars": 59,
+            "tokens": 15
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 158,
+            "tokens": 40
+          }
+        }
+      }
+    },
+    {
+      "project": "tycoon",
+      "synthetic": false,
+      "files": 4,
+      "selectedFiles": 4,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 2719,
+            "tokens": 680
+          },
+          "searchThenRead": {
+            "chars": 2719,
+            "tokens": 680
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 499,
+            "tokens": 125
+          },
+          "analyze": {
+            "chars": 3162,
+            "tokens": 791
+          },
+          "firstSelected": {
+            "chars": 4964,
+            "tokens": 1241
+          },
+          "firstFull": {
+            "chars": 21725,
+            "tokens": 5431
+          }
+        },
+        "gameType": "tycoon",
+        "expectedMechanicsShown": 4
+      },
+      "lookup": {
+        "stat": "Cash",
+        "location": "src/server/TycoonService.server.luau:14",
+        "without": {
+          "literal": {
+            "chars": 677,
+            "tokens": 169
+          },
+          "assignment": {
+            "chars": 59,
+            "tokens": 15
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 160,
+            "tokens": 40
+          }
+        }
+      }
+    },
+    {
+      "project": "obby",
+      "synthetic": false,
+      "files": 3,
+      "selectedFiles": 2,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 1992,
+            "tokens": 498
+          },
+          "searchThenRead": {
+            "chars": 1666,
+            "tokens": 417
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 497,
+            "tokens": 124
+          },
+          "analyze": {
+            "chars": 1687,
+            "tokens": 422
+          },
+          "firstSelected": {
+            "chars": 3487,
+            "tokens": 872
+          },
+          "firstFull": {
+            "chars": 20248,
+            "tokens": 5062
+          }
+        },
+        "gameType": "obby",
+        "expectedMechanicsShown": 4
+      },
+      "lookup": {
+        "stat": "Stage",
+        "location": "src/server/Stages.server.luau:11",
+        "without": {
+          "literal": {
+            "chars": 336,
+            "tokens": 84
+          },
+          "assignment": {
+            "chars": 54,
+            "tokens": 14
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 150,
+            "tokens": 38
+          }
+        }
+      }
+    },
+    {
+      "project": "rounds",
+      "synthetic": false,
+      "files": 4,
+      "selectedFiles": 4,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 2386,
+            "tokens": 597
+          },
+          "searchThenRead": {
+            "chars": 2386,
+            "tokens": 597
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 506,
+            "tokens": 127
+          },
+          "analyze": {
+            "chars": 2623,
+            "tokens": 656
+          },
+          "firstSelected": {
+            "chars": 4432,
+            "tokens": 1108
+          },
+          "firstFull": {
+            "chars": 21193,
+            "tokens": 5298
+          }
+        },
+        "gameType": "round-based",
+        "expectedMechanicsShown": 6
+      },
+      "lookup": {
+        "stat": "Wins",
+        "location": "src/server/RoundService.server.luau:23",
+        "without": {
+          "literal": {
+            "chars": 138,
+            "tokens": 35
+          },
+          "assignment": {
+            "chars": 58,
+            "tokens": 15
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 162,
+            "tokens": 41
+          }
+        }
+      }
+    },
+    {
+      "project": "broken",
+      "synthetic": false,
+      "files": 5,
+      "selectedFiles": 3,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 1675,
+            "tokens": 419
+          },
+          "searchThenRead": {
+            "chars": 1357,
+            "tokens": 339
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 499,
+            "tokens": 125
+          },
+          "analyze": {
+            "chars": 3343,
+            "tokens": 836
+          },
+          "firstSelected": {
+            "chars": 5145,
+            "tokens": 1286
+          },
+          "firstFull": {
+            "chars": 21906,
+            "tokens": 5477
+          }
+        },
+        "gameType": "unknown",
+        "expectedMechanicsShown": 2
+      },
+      "lookup": {
+        "stat": "Gems",
+        "location": "src/server/Main.server.luau:17",
+        "without": {
+          "literal": {
+            "chars": 133,
+            "tokens": 33
+          },
+          "assignment": {
+            "chars": 50,
+            "tokens": 13
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 142,
+            "tokens": 36
+          }
+        }
+      }
+    },
+    {
+      "project": "simulator+150 helpers",
+      "synthetic": true,
+      "files": 159,
+      "selectedFiles": 9,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 89360,
+            "tokens": 22340
+          },
+          "searchThenRead": {
+            "chars": 5840,
+            "tokens": 1460
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 506,
+            "tokens": 127
+          },
+          "analyze": {
+            "chars": 3953,
+            "tokens": 988
+          },
+          "firstSelected": {
+            "chars": 5762,
+            "tokens": 1441
+          },
+          "firstFull": {
+            "chars": 22523,
+            "tokens": 5631
+          }
+        },
+        "gameType": "simulator",
+        "expectedMechanicsShown": 10
+      },
+      "lookup": {
+        "stat": "Coins",
+        "location": "src/server/Leaderstats.server.luau:11",
+        "without": {
+          "literal": {
+            "chars": 443,
+            "tokens": 111
+          },
+          "assignment": {
+            "chars": 59,
+            "tokens": 15
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 158,
+            "tokens": 40
+          }
+        }
+      }
+    },
+    {
+      "project": "simulator+150 upgrades",
+      "synthetic": true,
+      "files": 159,
+      "selectedFiles": 159,
+      "overview": {
+        "without": {
+          "readAll": {
+            "chars": 23701,
+            "tokens": 5925
+          },
+          "searchThenRead": {
+            "chars": 23701,
+            "tokens": 5925
+          }
+        },
+        "with": {
+          "init": {
+            "chars": 506,
+            "tokens": 127
+          },
+          "analyze": {
+            "chars": 3990,
+            "tokens": 998
+          },
+          "firstSelected": {
+            "chars": 5799,
+            "tokens": 1450
+          },
+          "firstFull": {
+            "chars": 22560,
+            "tokens": 5640
+          }
+        },
+        "gameType": "simulator",
+        "expectedMechanicsShown": 10
+      },
+      "lookup": {
+        "stat": "Coins",
+        "location": "src/server/Leaderstats.server.luau:11",
+        "without": {
+          "literal": {
+            "chars": 443,
+            "tokens": 111
+          },
+          "assignment": {
+            "chars": 59,
+            "tokens": 15
+          }
+        },
+        "with": {
+          "query": {
+            "chars": 158,
+            "tokens": 40
+          }
+        }
+      }
+    }
+  ]
+}

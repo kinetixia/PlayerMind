@@ -340,6 +340,15 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
     </ul>
   </section>
 
+  ${input.gate ? `<section class="sheet" id="gate">
+    <h2>Release gate · ${input.gate.decision}</h2>
+    <p class="lede">${input.gate.blockers.length} high or critical findings, ${input.gate.failures.length} failed or blocked runs, ${input.gate.gaps.length} gaps. Coverage is optional by default. Use <code>gate --require-tests --require-live</code> for a stricter check.</p>
+    ${input.gate.gaps.slice(0, 5).map((g) => `<p>${esc(g)}</p>`).join("")}
+    ${input.gate.coverage.length ? `<details><summary>Passing profiles per journey</summary>
+      <table><thead><tr><th>Journey</th><th>Tests</th><th>Studio</th><th>Failed or blocked</th></tr></thead>
+      <tbody>${input.gate.coverage.map((row) => `<tr><td>${esc(row.journey)}</td><td>${row.tested}</td><td>${row.observed}</td><td>${row.failed}</td></tr>`).join("")}</tbody></table>
+      <p class="fine">Only current runs count. Models and what-if scenarios are excluded.</p></details>` : ""}
+  </section>` : ""}
   <form class="controls" aria-label="Filter findings">
     <label>Search <input type="search" id="f-search" maxlength="160" placeholder="File, title or evidence"></label>
     <label>Severity <select id="f-severity"><option value="">All</option>${groups.map((s) => `<option value="${s}">${SEV_LABEL[s]}</option>`).join("")}</select></label>

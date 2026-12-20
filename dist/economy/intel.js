@@ -23,7 +23,9 @@ function walk(model, o) {
     let extra = 0;
     let t = 0;
     let balance = model.startingAmount;
-    const left = [...model.items];
+    // Shop order is already known. Avoid moving the entire array after each purchase.
+    const left = o.order === "payback" ? [...model.items] : null;
+    let cursor = 0;
     const bought = [];
     const changes = [{ at: 0, income: active * mult + passive }];
     const gainOf = (it) => {
@@ -34,9 +36,9 @@ function walk(model, o) {
             return active * (nextMultiplier(mult, fx.value, model.multiplierMode) - mult);
         return fx.value;
     };
-    while (left.length && t <= o.horizon) {
+    while (cursor < model.items.length && t <= o.horizon) {
         let idx = 0;
-        if (o.order === "payback") {
+        if (left) {
             // the best gain per price first; items that change nothing wait until the end, cheapest first
             let best = 0;
             for (let i = 0; i < left.length; i++) {
@@ -47,7 +49,8 @@ function walk(model, o) {
                 }
             }
         }
-        const it = left.splice(idx, 1)[0];
+        const it = left ? left.splice(idx, 1)[0] : model.items[cursor];
+        cursor++;
         const income = active * mult + passive + extra;
         if (!Number.isFinite(income) || (income <= 0 && balance < it.cost))
             break;
@@ -113,17 +116,33 @@ export function economyIntel(input, profiles) {
             source: it.source,
         });
     }
-    // dominated: another item of the same kind costs no more and does at least as much (strictly better in one)
-    for (const a of items) {
-        if (!a.effect)
-            continue;
-        // only flat income: multipliers often stack or apply to different things, which a config alone doesn't show
-        if (a.effect.kind !== "income")
-            continue;
-        const b = items.find((x) => x !== a && x.name !== a.name && x.effect && x.effect.kind === a.effect.kind && x.cost <= a.cost && x.effect.value >= a.effect.value && (x.cost < a.cost || x.effect.value > a.effect.value));
-        if (b)
-            a.dominatedBy = b.name;
+    // Candidates arrive in increasing cost, strongest first on ties. The best
+    // two distinct names suffice because a level cannot dominate its own name.
+    const incomeItems = items.filter((it) => it.effect?.kind === "income")
+        .sort((a, b) => a.cost - b.cost || b.effect.value - a.effect.value);
+    let best;
+    let runnerUp;
+    for (const a of incomeItems) {
+        const value = a.effect.value;
+        const candidate = best?.name === a.name ? runnerUp : best;
+        if (candidate && candidate.effect.value >= value && (candidate.cost < a.cost || candidate.effect.value > value)) {
+            a.dominatedBy = candidate.name;
+        }
+        if (!best || value > best.effect.value) {
+            if (best?.name !== a.name)
+                runnerUp = best;
+            best = a;
+        }
+        else if (a.name !== best.name && (!runnerUp || value > runnerUp.effect.value)) {
+            runnerUp = a;
+        }
     }
+    // With only flat income, the payback ranking is constant across purchases
+    // and profiles. Stable sorting preserves shop order for equal ratios.
+    const score = (i) => Math.max(0, i.effect?.value ?? 0) / Math.max(i.cost, 1e-9);
+    const fixedOrder = model.items.some((i) => i.effect?.kind === "multiplier") ? null
+        : { ...model, items: [...model.items].sort((a, b) => score(b) - score(a)) };
+    const effectItems = model.items.filter((i) => i.effect && i.effect.value > 0).length;
     // --- strategies per profile ---
     const out = [];
     for (const p of profiles) {
@@ -134,10 +153,11 @@ export function economyIntel(input, profiles) {
         if (!model.items.length || (!(income > 0) && model.startingAmount < model.items[0].cost))
             continue;
         const strategies = [];
-        const effectItems = model.items.filter((i) => i.effect && i.effect.value > 0).length;
         const shop = walk(model, { apm, horizon, session, order: "shop" });
         for (const order of ["shop", "payback"]) {
-            const w = order === "shop" ? shop : walk(model, { apm, horizon, session, order });
+            const w = order === "shop" ? shop : fixedOrder
+                ? walk(fixedOrder, { apm, horizon, session, order: "shop" })
+                : walk(model, { apm, horizon, session, order });
             const upgradesOwned = w.bought.filter((b) => b.item.effect && b.item.effect.value > 0);
             strategies.push({
                 id: order === "shop" ? "shop-order" : "best-payback",
