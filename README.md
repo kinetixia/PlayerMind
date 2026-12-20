@@ -21,6 +21,7 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:economy` | Payback per item, shop order vs best buying order per profile, sell-back loops, egg and drop odds, Robux products kept apart, free-to-play vs paid | Every number shows its formula and assumptions. Calculated from config, not from players |
 | `/playermind:forecast` | Simulates variable pace and drop chances. Compare two prices using the same sample of sessions | Seeded model with P10, P50 and P90 timing and explicit assumptions |
 | `/playermind:metrics` | Compare two aggregate exports and save an offline HTML report with retention intervals, session length and funnel losses | Each day has its own eligible population. A blank day stays unknown |
+| `/playermind:matrix` | Compare offline estimates across player profiles and journeys in one scan | Test and Studio results appear separately. A preview never counts as a pass |
 | `/playermind:gate` | Check release criteria against the current scan, executed tests and recorded Studio sessions | Coverage requirements are optional. Missing required evidence blocks the gate |
 | `/playermind:updates` | Show the running version, next launch and last known update status | Local status only. The standalone update channel is controlled from the CLI |
 | `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
@@ -31,7 +32,13 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
-## Automatic updates in 0.8.0
+## Fast project reviews in 0.9.0
+
+- MCP analysis, mechanic lookup, journey lists and offline experiment results default to the short view. Request `full: true` for detailed evidence. The CLI keeps the detailed view and supports `--brief` for init, analysis, journeys and queries.
+- `/playermind:matrix` checks several player profiles and journeys from one scan. Compare the estimates with existing test and Studio records. Add `--report` for a local HTML table. See [the walkthrough](USAGE.md#16-journey-matrix).
+- For a small context window, [core mode](INSTALLATION.md#smaller-mcp-catalog) exposes seven MCP tools. All 27 remain available by default.
+
+## Automatic updates
 
 For a Marketplace installation use Claude Code's auto-update setting for the PlayerMind marketplace. For a trusted standalone copy, run `node dist/cli.js updates enable` once in the plugin folder. At the next launch the CLI or MCP server checks the stable channel, then checks at most once per 24 hours automatically. The original checkout stays intact. See [installation and rollback](INSTALLATION.md#automatic-updates).
 
@@ -51,7 +58,7 @@ The gate reports findings and current evidence. Add `--require-tests` or `--requ
 
 ## Token use with and without the plugin
 
-`npm run bench:tokens` measures the text returned by direct file reads, selective reads and PlayerMind on the same fixtures. It includes startup estimates with selected or full MCP tool definitions and a separate lookup benchmark. Small projects and exact text searches can be cheaper without the plugin. See [results, assumptions and raw data](BENCHMARKS.md#with-and-without-playermind). The offline benchmark makes no model calls.
+`npm run bench:tokens` measures the text returned by direct file reads, selective reads and PlayerMind on the same fixtures. It includes startup estimates with selected or full MCP tool definitions and a separate lookup benchmark. Small projects and exact text searches can be cheaper without the plugin. See [results, assumptions and raw data](BENCHMARKS.md#playermind-versus-direct-reads). The offline benchmark makes no model calls.
 
 ## Earlier measurements on real games
 

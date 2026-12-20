@@ -2,6 +2,7 @@
 // Project commands work offline. The stable channel is an optional user setting.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { opMatrix } from "./matrix.js";
 import { launch, updateCommand } from "./updates/manager.js";
 
 import { stripControl } from "./util/redact.js";
@@ -22,9 +23,10 @@ const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (off
 Usage: playermind <command> [options]   (run inside your Roblox project, or pass --root <dir>)
 
   updates [status|enable|disable|check|apply|rollback|path]  manage this installation
+  matrix [--profiles IDs] [--journeys IDs] [--report]   preview offline journey/profile pairs (comma-separated IDs)
   init                          create .playermind/ and index the project
-  analyze [--force]             detect mechanics, game type, economy, findings
-  query [--kind K] [--text T] [--file F]   look up specific mechanics (small output)
+  analyze [--force] [--brief]             detect mechanics, game type, economy, findings
+  query [--kind K] [--text T] [--file F] [--limit N] [--offset N] [--brief]   look up specific mechanics (small output)
   journeys                      list evidence-grounded journeys
   profiles [--add file.json]    list profiles or add/override one
   experiment <journey> <profile> [--level auto|A|B|C] [--set key=value]... [--allow-exec] [--fresh]
@@ -34,7 +36,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
           [--baseline REV|WORKTREE|dir:PATH] [--variant REV|WORKTREE|dir:PATH]
           [--set key=value]... [--profiles a,b] [--hypothesis TEXT]
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
-  gate [--severity high] [--require-tests] [--require-live]   local readiness check (exit 3 on HOLD)
+  gate [--severity high] [--require-tests] [--require-live|--require-all-profiles]   local readiness check (exit 3 on HOLD)
   verify [--allow-exec]         recheck findings and rerun stale experiments
   trust-tests [HASH|--revoke]            show the configured test commands; approve them with their HASH
   security                      security report: confirmed in code / possible / reproduced live
@@ -57,7 +59,7 @@ interface Args {
   multi: Record<string, string[]>;
 }
 
-const BOOL = new Set(["report", "revoke", "require-tests", "require-live", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
+const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { _: [], flags: Object.create(null), multi: Object.create(null) };
@@ -108,18 +110,23 @@ export async function main(argv: string[]): Promise<number> {
         res = await updateCommand(root, rest[0] ?? "status");
         break;
       }
-      case "init": res = await opInit(root); break;
-      case "analyze": res = await opAnalyze(root, { force: !!args.flags.force }); break;
+      case "init": res = await opInit(root, !!args.flags.brief); break;
+      case "analyze": res = await opAnalyze(root, { force: !!args.flags.force, brief: !!args.flags.brief }); break;
       case "query": {
         const q: { kind?: string; text?: string; file?: string } = {};
         const k = str(args, "kind"), t = str(args, "text"), f = str(args, "file");
         if (k) q.kind = k;
         if (t) q.text = t;
         if (f) q.file = f;
-        res = await opQuery(root, q);
+        const value = (name: string) => {
+          const s = str(args, name);
+          if (s !== undefined && !/^\d+$/.test(s)) throw new Error(`--${name} expects a whole number`);
+          return s === undefined ? undefined : Number(s);
+        };
+        res = await opQuery(root, { ...q, limit: value("limit"), offset: value("offset"), brief: !!args.flags.brief });
         break;
       }
-      case "journeys": res = await opJourneys(root); break;
+      case "journeys": res = await opJourneys(root, !!args.flags.brief); break;
       case "profiles": {
         const add = str(args, "add");
         res = await opProfiles(root, add ? JSON.parse(await fs.readFile(path.resolve(add), "utf8")) : undefined);
@@ -170,11 +177,19 @@ export async function main(argv: string[]): Promise<number> {
         res = await opTrustTests(root, rest[0], args.flags.revoke === true);
         break;
       }
+      case "matrix": {
+        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "profiles", "journeys", "report"].includes(k))) {
+          throw new Error("Use matrix [--profiles IDs] [--journeys IDs] [--report].");
+        }
+        const ids = (key: string) => str(args, key)?.split(",").map((id) => id.trim());
+        res = await opMatrix(root, { profiles: ids("profiles"), journeys: ids("journeys"), report: !!args.flags.report });
+        break;
+      }
       case "gate": {
-        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "require-tests", "require-live", "severity"].includes(k))) {
+        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "require-tests", "require-live", "require-all-profiles", "severity"].includes(k))) {
           throw new Error("Use gate [--severity critical|high|medium|low] [--require-tests] [--require-live].");
         }
-        res = await opGate(root, { severity: str(args, "severity"), requireTests: !!args.flags["require-tests"], requireLive: !!args.flags["require-live"] });
+        res = await opGate(root, { severity: str(args, "severity"), requireTests: !!args.flags["require-tests"], requireLive: !!args.flags["require-live"], requireAllProfiles: !!args.flags["require-all-profiles"] });
         break;
       }
       case "verify": res = await opVerify(root, { allowExec: !!args.flags["allow-exec"] }); break;

@@ -60,8 +60,8 @@ export class Updates {
   private async read(): Promise<State> {
     if (!await this.prepare(false)) return { enabled: false };
     const state = await readJson<State>(path.join(this.directory, "state.json"), 4096);
-    if (!state) return { enabled: false };
-    if (typeof state.enabled !== "boolean" || !validSlot(state.current) || !validSlot(state.previous) ||
+    if (state === null) return { enabled: false };
+    if (typeof state.enabled !== "boolean" || (state.failed !== undefined && typeof state.failed !== "boolean") || !validSlot(state.current) || !validSlot(state.previous) ||
         (state.checked !== undefined && (!Number.isSafeInteger(state.checked) || !Number.isFinite(new Date(state.checked).getTime()))) ||
         (state.latest !== undefined && !stableVersion(state.latest))) throw new Error("Invalid update state.");
     return state;
@@ -72,6 +72,8 @@ export class Updates {
   private async verify(s: Slot) {
     const dir = this.slot(s);
     if (!await folder(dir, false)) throw new Error("Missing runtime folder.");
+    const allowed = new Set([".claude-plugin", "LICENSE", "assets", "dist", "manifest.json", "package.json", "skills"]);
+    if ((await fs.readdir(dir)).some((name) => !allowed.has(name))) throw new Error("Unexpected content in managed release.");
     const manifest = parseManifest(await readFileNoFollow(path.join(dir, "manifest.json"), manifestLimit));
     if (releaseId(manifest) !== s.id || manifest.version !== s.version) throw new Error("Unexpected release identifier.");
     await verifyRelease(dir, manifest);

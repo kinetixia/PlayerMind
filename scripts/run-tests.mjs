@@ -9,6 +9,6 @@ const files = readdirSync(dir).filter((f) => f.endsWith(".test.js")).map((f) => 
 const filter = process.argv.slice(2);
 const chosen = filter.length ? files.filter((f) => filter.some((x) => f.includes(x))) : files;
 // Tests must never touch the real per-user trust file.
-const env = { ...process.env, PLAYERMIND_OFFLINE: "1", PLAYERMIND_TRUST_FILE: join(tmpdir(), `playermind-test-trust-${process.pid}.json`) };
+const env = { ...process.env, PLAYERMIND_OFFLINE: "1", PLAYERMIND_TOOLS: "all", PLAYERMIND_TRUST_FILE: join(tmpdir(), `playermind-test-trust-${process.pid}.json`) };
 const r = spawnSync(process.execPath, ["--test", ...chosen], { stdio: "inherit", env });
 process.exit(r.status ?? 1);

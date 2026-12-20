@@ -224,6 +224,35 @@ With `--report`, the command prints a path to a standalone HTML file in `.player
 
 `/playermind:updates` and `playermind_update_status` show local state. For standalone installations, run `node dist/cli.js updates enable` once from the original trusted plugin folder. Launch checks start disabled. Use `updates disable` to pause them or `updates rollback` to go back and pause. See [automatic updates](INSTALLATION.md#automatic-updates) for Marketplace settings, the stable channel, offline mode and recovery.
 
+## 16. Journey matrix
+
+Use one scan for a first review across profiles. These commands assume that you have initialised the workspace.
+
+```sh
+playermind matrix
+playermind matrix --journeys J-first-upgrade,J-shop --profiles first-time,casual --report
+playermind matrix --profiles casual --json
+playermind gate --require-all-profiles
+```
+
+By default, the matrix uses each proposed journey's recommended profiles. Explicit profile IDs replace those defaults for every selected journey. Choose existing IDs, with up to 128 distinct pairs. For MCP, call `playermind_matrix` with `{"journeys":["J-first-upgrade","J-shop"],"profiles":["first-time","casual"],"report":true}`. The short response displays up to 32 pairs. Use JSON or HTML for the full selection.
+
+- **Estimate** uses source inspection (A) or model calculations (B). A supported estimate still needs a test. Missing information is unknown. Model purchase times depend on the assumed profile pace.
+- **Tests and Studio** show current saved test status for that exact pair. Stale and what-if evidence is excluded. The matrix runs no project commands, starts no Studio session and creates no experiment or memory records. The optional HTML report includes reasons and a retest command.
+- **Coverage** can be made stricter with `gate --require-all-profiles` or `playermind_gate` with `{"require_all_profiles":true}`. This requires a current observed Studio pass for every recommended pair. The less restrictive `--require-live` requires one passing profile per journey.
+
+## 17. Smaller answers and paging
+
+```sh
+playermind analyze --brief
+playermind query --kind remote --offset 0 --limit 10 --brief
+playermind journeys --brief
+```
+
+MCP defaults to compact replies. Use `full: true` in `playermind_analyze`, `playermind_query`, `playermind_journeys` or `playermind_experiment` to expand them. Full experiment details include formulas and limitations. Live plans and command approvals retain their detailed instructions. CLI output stays detailed by default.
+
+Query offsets start at zero. Limits range from 1 to 100. Follow the next offset shown in text, filtering by kind, name or project-relative file. Each page checks the current project, so restart from zero if files change. For an older launcher, see [automatic updates](INSTALLATION.md#automatic-updates).
+
 ## Profiles
 
 ```

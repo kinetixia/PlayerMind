@@ -1,5 +1,74 @@
 # Benchmarks
 
+## 0.9.0 local benchmarks (20 December 2026)
+
+### PlayerMind versus direct reads
+
+For the five small projects, the short MCP analysis replies used an estimated **1,521 tokens** in total. Reading the selected files took 3,492 and reading all files took 3,653. A first session that loads every tool definition can still use substantially more context. The two large cases are synthetic and are excluded from the five-project total.
+
+| Project | No plugin, read all | No plugin, selected files | Analyze only | First use, 2 schemas | First use, core | First use, all 27 |
+|---|---:|---:|---:|---:|---:|---:|
+| Simulator | 1,460 | 1,460 | 388 | 614 | 1,243 | 3,892 |
+| Tycoon | 680 | 680 | 309 | 534 | 1,163 | 3,812 |
+| Obby | 498 | 417 | 213 | 437 | 1,067 | 3,715 |
+| Rounds | 597 | 597 | 350 | 576 | 1,205 | 3,854 |
+| Broken | 419 | 339 | 262 | 486 | 1,116 | 3,764 |
+| Five independent projects | 3,653 | 3,492 | 1,521 | 2,647 | 5,793 | 19,037 |
+| Simulator + 150 utility modules | 22,340 | 1,460 | 388 | 614 | 1,243 | 3,892 |
+| Simulator + 150 upgrade modules | 5,925 | 5,925 | 391 | 616 | 1,246 | 3,894 |
+
+All five game types, 26 expected mechanics and the five stat assignments were checked against fixture data. Five precise assignment searches needed about 70 tokens, literal name searches needed 432 and five short MCP queries needed 86. Prefer a precise search when you already know the syntax. For a systems overview, use the short form and request full evidence as needed.
+
+The same [offline protocol](#with-and-without-playermind) measures relative file paths and source text against actual MCP text. First use includes init, analyze, instructions and tool definitions. Core mode exposes seven tools. The two-schema scenario estimates deferred loading by a client. The two optional slash command files together add about 260 tokens if both are included verbatim. Each count divides the raw text length by four and rounds once. These are context estimates. They exclude model prompts, output, repeated input, cache pricing and client-specific formatting. There was no paid model run or answer-quality comparison. [Raw token measurements](bench/tokens-090.json)
+
+### Comparing the same tool calls
+
+| Context estimate | 0.8.0 | 0.9.0 |
+|---|---:|---:|
+| Five project overviews | 3,691 | 1,521 |
+| Full catalog | 4,436 | 3,453 |
+| Core catalog | unavailable | 804 |
+| 67 replies across five scripted MCP sessions | 24,147 | 11,573 |
+
+The 67 replies shrank by 52.1% with the new default formatting. They include initialization, analysis, journeys, experiments and verification. Both sessions used the same calls, returned no tool errors and repeated the same 25 experiments. The catalog is counted separately. Requesting expanded details or performing extra follow-up calls increases the total.
+
+### Runtime and memory
+
+Compared with 0.8.0 (`e2f213e`) using Linux x64 and Node v24.22.3 on an Intel Xeon Platinum 8573C. Medians and ranges from five alternating rounds per version, seven for economy. The percentage is the change relative to the prior median. The scale fixtures, verification workload and shop model are described under 0.8.0 below. [Raw times, memory and per-call text lengths](bench/local-090.json)
+
+| Workload | 0.8.0 | 0.9.0 | Change |
+|---|---:|---:|---:|
+| 19 pairs, saved runs vs matrix preview | 736.55 ms (377.07–1,105.58) | 48.24 ms (23.92–107.68) | -93.5% |
+| 1,000 shop items, 10 profiles | 16.24 ms (10.75–46.93) | 12.18 ms (6.93–22.2) | -25.0% |
+| 5,000 shop items, 10 profiles | 54.01 ms (38.58–85.87) | 59.67 ms (37.63–85.54) | +10.5% |
+| 1,000 scripts, cold | 870 ms (816–1,069) | 880 ms (761–994) | +1.1% |
+| 1,000 scripts, warm | 154 ms (132–212) | 161 ms (124–175) | +4.5% |
+| 1,000 scripts, peak RSS | 140 MiB (121–162) | 136 MiB (126–152) | -2.9% |
+| 5,000 scripts, cold | 3,508 ms (3,057–3,644) | 3,461 ms (2,835–3,591) | -1.3% |
+| 5,000 scripts, warm | 1,001 ms (943–1,270) | 935 ms (790–1,071) | -6.6% |
+| 5,000 scripts, peak RSS | 332 MiB (297–397) | 302 MiB (297–333) | -9.0% |
+| Verify 8 offline experiments | 49 ms (47–411) | 56 ms (52–88) | +14.3% |
+
+The first row compares **two workflows** on a fresh simulator fixture. One saves 19 individual experiments and memory entries. The other computes an unsaved preview from one scan. Journey, profile, level, estimate and time to first purchase matched for every pair in all five rounds. Only the saved workflow creates new experiment records. Neither ran creator commands or Studio. The matrix also covered 64 recommended pairs across five fixtures in a separate check.
+
+The 1,000-script scans, verification and larger shop were slower in these runs. The ranges overlap and the shop algorithm was unchanged. These measurements do not establish a general engine speedup. Mechanic and finding counts matched on both scale sizes and shop checksums matched on both item counts.
+
+### Checks and reproduction
+
+All 200 tests passed, including 15 new ones. The 0.8.0 standalone launcher installed the 0.9.0 runtime from a local copy of the release, ran the matrix, loaded 27 MCP tools and rolled back offline. The test used a temporary home and game. Live Roblox Studio and Marketplace update delivery were outside the test.
+
+```sh
+npm run typecheck
+npm test
+npm run bench
+node scripts/token-bench.mjs --json
+node scripts/matrix-bench.mjs /path/to/trusted/0.8.0
+node scripts/economy-bench.mjs
+node scripts/scale.mjs test/fixtures/simulator 1000 5000
+node scripts/verify-bench.mjs
+node scripts/simulate.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
+```
+
 ## 0.8.0 local benchmarks (20 December 2026)
 
 Compared with 0.7.0 (`7bf95de`) on Linux x64, Node v24.22.3 and an Intel Xeon Platinum 8573C. The container could see three logical CPUs and had a two-CPU quota. Both versions ran locally on bundled fixtures and synthetic data. See [measurements for each run](bench/local-080.json).

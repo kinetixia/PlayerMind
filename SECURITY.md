@@ -41,6 +41,12 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 
 The local session benchmark (`scripts/simulate.mjs`) stages selected inputs in an isolated temporary folder and omits the original workspace and its test commands. `--keep` retains that copy, which may contain source code. Use it only with trusted local fixtures and remove retained copies when finished.
 
+## Run records and request limits
+
+- A per-run exclusive lock serialises recording and closing live experiments across local clients. After an interrupted write, check that no PlayerMind process is editing the run before removing its leftover `.playermind/runs/<run-id>.lock`. Each live run accepts up to 256 observations.
+- The server limits argument nesting to 32 levels and 8,192 entries. Invalid messages share the request queue limit. Core mode restricts dispatch as well as discovery. It does not isolate a project from other programs running as the same user.
+- A 0.9.0 launcher verifies the assets directory and rejects unexpected files at a managed release root, extra MCP process arguments and plugin hook declarations. The original launcher's checks continue to apply after a managed update. Upgrade the original installation itself to adopt new launcher checks.
+
 ## Known limits
 
 Stated plainly so nobody relies on more than is there:

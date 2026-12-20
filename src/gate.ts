@@ -6,7 +6,7 @@ import { verificationOf } from "./report/verdict.js";
 import { loadProfiles } from "./profiles/index.js";
 
 const rank: Severity[] = ["critical", "high", "medium", "low", "info"];
-export type GateOptions = { severity?: string; requireTests?: boolean; requireLive?: boolean };
+export type GateOptions = { severity?: string; requireTests?: boolean; requireLive?: boolean; requireAllProfiles?: boolean };
 type Evidence = { findings: Finding[]; journeys: Journey[]; runs: ExperimentRun[]; staleRuns: string[]; index: ProjectIndex };
 
 export function assess(input: Evidence, tests: string[], options: GateOptions = {}, profileErrors: string[] = []) {
@@ -48,7 +48,9 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
   const coverage = input.journeys.map((j) => {
     const evidence = executed.filter((e) => e.journey === j.id);
     const passed = (level: ExperimentRun["level"]) => evidence.filter((e) => e.level === level && e.status === "PASS").length;
-    return { journey: j.id, tested: passed("B-deterministic"), observed: passed("C-live"),
+    const missingProfiles = j.profiles.filter((id) => !evidence.some((r) =>
+      r.level === "C-live" && r.status === "PASS" && r.profile === id));
+    return { journey: j.id, missingProfiles, tested: passed("B-deterministic"), observed: passed("C-live"),
       failed: failures.filter((r) => r.journey === j.id).length,
       retest: `/playermind:experiment ${j.id} ${j.profiles[0] ?? "first-time"} --level C` };
   });
@@ -56,9 +58,13 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
     if (!tests.length) gaps.push("No test commands configured.");
     for (const name of missingCommands) gaps.push(`Missing current passing test: ${name}`);
   }
-  if (options.requireLive) {
+  if (options.requireLive || options.requireAllProfiles) {
     if (!coverage.length) gaps.push("No live journeys available.");
-    for (const row of coverage) if (!row.observed) gaps.push(`No current live pass. Retest with ${row.retest}`);
+    for (const row of coverage) {
+      if (options.requireAllProfiles && row.missingProfiles.length) {
+        for (const id of row.missingProfiles) gaps.push(`Missing Studio pass. Retest with /playermind:experiment ${row.journey} ${id} --level C`);
+      } else if (!row.observed) gaps.push(`No current live pass. Retest with ${row.retest}`);
+    }
   }
   const decision = blockers.length || failures.length || gaps.length ? "HOLD" : "CLEAR";
   return { decision, minimum, blockers, gaps, executed, failures, coverage, missingCommands, stale: stale.size };

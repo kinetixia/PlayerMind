@@ -1,6 +1,7 @@
 // High-level operations shared by the CLI and the MCP server. Each returns
 // compact text for Claude plus structured data for programs.
 
+import { overview, shortJourneys, shortMechanic } from "./report/brief.js";
 import { assess } from "./gate.js";
 import { timestampId } from "./util/hash.js";
 import { stripControl } from "./util/redact.js";
@@ -24,12 +25,12 @@ export interface OpResult {
   data?: unknown;
 }
 
-export async function opInit(root: string): Promise<OpResult> {
+export async function opInit(root: string, brief = false): Promise<OpResult> {
   const e = new Engine(root);
   const { created } = await e.ws.init();
   const r = await e.analyze();
   return {
-    text: [
+    text: brief ? `${created.length ? "Initialised" : "Refreshed"} .playermind/ · Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}) · ${r.index.stats.luauFiles} Luau · ${r.findings.length} findings${r.index.unknowns.some((u) => u.startsWith("Partial analysis:")) ? " · INCOMPLETE" : ""}` : [
       created.length ? `Created: ${created.join(", ")}` : "PlayerMind was already initialised; refreshed the index.",
       "Analysis data stays in .playermind/. No telemetry. Automatic release checks are optional and separate from project analysis.",
       `Indexed ${r.index.stats.filesScanned} files (${r.index.stats.luauFiles} Luau), excluded ${r.index.excluded.length}.`,
@@ -40,7 +41,7 @@ export async function opInit(root: string): Promise<OpResult> {
   };
 }
 
-export async function opAnalyze(root: string, opts: { force?: boolean } = {}): Promise<OpResult> {
+export async function opAnalyze(root: string, opts: { force?: boolean; brief?: boolean } = {}): Promise<OpResult> {
   const e = new Engine(root);
   const r = await e.analyze(opts);
   const top = r.findings.slice(0, 8).map((f) => `- ${findingLine(f)}`);
@@ -50,13 +51,17 @@ export async function opAnalyze(root: string, opts: { force?: boolean } = {}): P
     if (d) since = `\n\nSince the previous different scan (${d.from.at.slice(0, 16).replace("T", " ")} UTC): ${d.introduced.length} new finding(s)${d.returned.length ? `, ${d.returned.length} of them back after a fix` : ""}, ${d.fixed.length} gone; ${d.files.added.length} file(s) added, ${d.files.removed.length} removed, ${d.files.changed.length} changed. Details: /playermind:history.`;
   }
   return {
-    text: `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}${since}`,
+    text: opts.brief ? overview(r) + since : `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}${since}`,
     data: { gameType: r.index.gameType, mechanics: r.index.mechanics.length, findings: r.findings.length, journeys: r.journeys.map((j) => j.id) },
   };
 }
 
-export async function opQuery(root: string, q: { kind?: string; text?: string; file?: string }): Promise<OpResult> {
+export async function opQuery(root: string, q: { kind?: string; text?: string; file?: string; offset?: number; limit?: number; brief?: boolean }): Promise<OpResult> {
   const e = new Engine(root);
+  const offset = q.offset ?? 0, limit = q.limit ?? 40;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new Error("Use a nonnegative offset and a limit from 1 to 100.");
+  }
   const { index } = await e.current();
   const text = q.text?.toLowerCase();
   const hits = index.mechanics.filter((m) =>
@@ -64,17 +69,20 @@ export async function opQuery(root: string, q: { kind?: string; text?: string; f
     (!text || m.name.toLowerCase().includes(text) || (m.detail ?? "").toLowerCase().includes(text)) &&
     (!q.file || m.provenance.sources.some((s) => s.file === q.file)),
   );
-  return {
-    text: hits.length
-      ? hits.slice(0, 40).map((m) => `${m.id} | ${m.kind} | ${m.name} | ${m.provenance.status}/${m.provenance.confidence} via ${m.provenance.method} | ${m.provenance.sources.slice(0, 4).map(where).join(", ")}`).join("\n")
-      : "No mechanics match. Try a broader query or rerun /playermind:analyze.",
-    data: hits.slice(0, 100),
-  };
+  const page = hits.slice(offset, offset + limit);
+  const rows = page.map((m) => q.brief ? `${m.kind}: ${shortMechanic(m)}`
+    : `${m.id} | ${m.kind} | ${m.name} | ${m.provenance.status}/${m.provenance.confidence} via ${m.provenance.method} | ${m.provenance.sources.slice(0, 4).map(where).join(", ")}`);
+  if (!hits.length) rows.push("No mechanics match. Try a broader query or rerun /playermind:analyze.");
+  else if (!page.length) rows.push(`Offset past ${hits.length} matches.`);
+  else if (offset + page.length < hits.length) rows.push(`${hits.length} matches. Next offset ${offset + page.length}.`);
+  if (index.unknowns.some((u) => u.startsWith("Partial analysis:"))) rows.unshift("INCOMPLETE scan. See analyze.");
+  return { text: rows.join("\n"), data: q.limit === undefined && q.offset === undefined ? hits.slice(0, 100) : page };
 }
 
-export async function opJourneys(root: string): Promise<OpResult> {
+export async function opJourneys(root: string, brief = false): Promise<OpResult> {
   const e = new Engine(root);
   const r = await e.current();
+  if (brief) return { text: shortJourneys(r.journeys), data: r.journeys };
   const { profiles } = await loadProfiles(e.ws);
   const lines = [`${r.journeys.length} journeys grounded in this project's code. ${LEVEL_LEGEND}`, ""];
   for (const j of r.journeys) {
@@ -103,10 +111,10 @@ export async function opProfiles(root: string, add?: unknown): Promise<OpResult>
   return { text: lines.join("\n"), data: profiles };
 }
 
-export async function opExperiment(root: string, o: { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal }): Promise<OpResult> {
+export async function opExperiment(root: string, o: { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; brief?: boolean; signal?: AbortSignal }): Promise<OpResult> {
   const e = new Engine(root);
   const res = await e.experiment(o);
-  let text = runMarkdown(res.run, res.reused);
+  let text = runMarkdown(res.run, res.reused, o.brief && !o.allowExec);
   if (res.plan) {
     const p = res.plan;
     text += `\n\n## Live protocol (follow with the Roblox Studio MCP tools, then record)\nPrerequisites:\n${p.prerequisites.map((x) => `- ${x}`).join("\n")}\nRules:\n${p.rules.map((x) => `- ${x}`).join("\n")}\nSteps:\n${p.steps

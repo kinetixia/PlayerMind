@@ -13,6 +13,8 @@ test("the offline context benchmark compares raw files, filtered reads and the r
   assert.equal(report.version, ENGINE_VERSION);
   const d = report.discovery;
   assert.equal(d.toolCount, TOOLS.length);
+  assert.equal(d.coreCount, 7);
+  assert.ok(d.coreCatalog.chars < d.fullCatalog.chars / 2);
   assert.ok(d.fullCatalog.chars > d.selectedCatalog.chars);
   let fixtures = 0, expected = 0;
   for (const row of report.cases) {
@@ -24,6 +26,7 @@ test("the offline context benchmark compares raw files, filtered reads and the r
     assert.ok(without.readAll.chars >= without.searchThenRead.chars && without.searchThenRead.chars > 0);
     const first = pm.init.chars + pm.analyze.chars + d.instructions.chars;
     assert.equal(pm.firstFull.chars, first + d.fullCatalog.chars);
+    assert.equal(pm.firstCore.chars, first + d.coreCatalog.chars);
     assert.equal(pm.firstSelected.tokens, Math.round((first + d.selectedCatalog.chars) / 4));
     assert.ok(row.lookup.with.query.chars > 0 && row.lookup.without.assignment.chars > 0);
     assert.ok(row.lookup.without.literal.chars >= row.lookup.without.assignment.chars);

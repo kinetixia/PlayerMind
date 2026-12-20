@@ -244,3 +244,36 @@ test("failed automatic checks retain the installation and wait one day before re
   advance();
   assert.equal((await manager.run("auto")).version, next);
 });
+
+test("managed updates reject extra root files and a linked assets directory", async (t) => {
+  const { manager } = await laboratory(t);
+  const target = await manager.run("apply");
+  const extra = path.join(target.root, "extra.json");
+  await fs.writeFile(extra, "{}");
+  assert.equal((await manager.status()).version, ENGINE_VERSION);
+  await fs.unlink(extra);
+  assert.equal((await manager.status()).version, next);
+  if (process.platform !== "win32") {
+    const assets = path.join(target.root, "assets");
+    await fs.rename(assets, assets + ".old");
+    await fs.rename(assets + ".old", path.join(manager.directory, "moved-assets"));
+    await fs.symlink(path.join(manager.directory, "moved-assets"), assets, "dir");
+    assert.equal((await manager.status()).version, ENGINE_VERSION);
+  }
+});
+
+test("inconsistent launch arguments fail even if the manifest matches the files", async (t) => {
+  const { manager, publish, files } = await laboratory(t);
+  const manifest = await publish(next);
+  const name = ".claude-plugin/plugin.json";
+  const plugin = JSON.parse(files.get(name)!.toString());
+  plugin.mcpServers.playermind.args.push("--extra");
+  const content = Buffer.from(JSON.stringify(plugin));
+  files.set(name, content);
+  const entry = manifest.files.find((f) => f.path === name)!;
+  entry.bytes = content.length;
+  entry.sha256 = sha256(content);
+  files.set("updates/stable.json", Buffer.from(JSON.stringify(manifest)));
+  await assert.rejects(manager.run("apply"), /preserved/);
+  assert.equal((await manager.status()).version, ENGINE_VERSION);
+});

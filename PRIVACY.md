@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.8.0_
+_Applies to version 0.9.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -25,6 +25,8 @@ Inside `.playermind/` in your project: the index, incremental cache, findings, s
 When you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
 
 Use `playermind trust-tests --revoke` to remove the current project's approval. To erase local project data, also remove its `.playermind/` folder. Save any original imports or custom profiles you wish to keep first.
+
+The matrix uses the same local analysis and history as a scan. It creates no experiment or memory records. The optional report stores profile IDs, model outcomes, brief evidence and test statuses under `.playermind/reports/`. Review a report before sharing. Live observation text is excluded from that table.
 
 ## Optional update checks
 

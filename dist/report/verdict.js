@@ -74,7 +74,12 @@ export function verificationOf(r) {
         const d = (o) => (o.data ?? {});
         // older runs only have the summary text
         const started = (o) => (d(o).exitCode !== undefined ? d(o).exitCode !== null || d(o).timedOut === true : !/\(exit null/.test(o.summary));
-        const passed = (o) => (d(o).passed !== undefined ? d(o).passed === true : o.summary.startsWith("PASSED"));
+        const passed = (o) => {
+            const result = d(o);
+            if (result.timedOut || (result.exitCode !== undefined && result.exitCode !== 0))
+                return false;
+            return result.passed !== undefined ? result.passed === true : o.summary.startsWith("PASSED");
+        };
         const n = tests.length;
         if (tests.some((o) => !started(o)))
             return { status: "BLOCKED", basis: `${tests.filter((o) => !started(o)).length} of ${n} test command(s) could not start` };

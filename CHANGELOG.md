@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0 (20 December 2026)
+
+### Player journeys and evidence
+
+- `/playermind:matrix` previews recommended or selected journey and profile combinations from one scan. It displays offline estimates, purchase times and current saved test and Studio results separately. The offline HTML report provides reasons and retest commands.
+- `gate --require-all-profiles` checks Studio coverage of each recommended combination. The existing `--require-live` criterion is unchanged.
+- Concurrent observation writes for a live run are serialised. Only one finish can succeed. Malformed run files and missing current validity fingerprints raise errors. A nonzero exit or timeout takes precedence over a contradictory passing flag.
+
+### Context and reliability
+
+- MCP responses for analysis, query, journeys and offline experiments are shorter. Use `full: true` for detail. Queries support bounded paging. CLI analysis supports `--brief`.
+- `PLAYERMIND_TOOLS=core` selects seven tools for small contexts. All 27 tools remain available by default. The offline benchmark reports both catalogs, first-use overhead and retrieval without a plugin.
+- Malformed messages share the queue limit. Invalid request IDs, deeply nested arguments and excessive argument counts are rejected. Managed installation checks cover the asset directory, extra root files and launch metadata.
+- See [installation](INSTALLATION.md#automatic-updates) for the 0.8.0 launcher and [benchmarks](BENCHMARKS.md) for measurements and limitations.
+
 ## 0.8.0 (20 December 2026)
 
 ### Installation and recovery

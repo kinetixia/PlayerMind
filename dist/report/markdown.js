@@ -104,11 +104,27 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
     }
     return lines.join("\n");
 }
-export function runMarkdown(r, reused = false) {
+export function runMarkdown(r, reused = false, brief = false) {
     const lines = [];
     lines.push(`# Run ${r.id}${reused ? " (reused: inputs unchanged since this run)" : ""}`);
     const v = verificationOf(r);
     lines.push(`${r.journeyId} as ${r.profileId} | level ${r.level} | test status **${v.status}** (${v.basis}) | outcome ${r.outcome} | status ${r.status} | confidence ${r.confidence}`);
+    if (brief && r.level !== "C-live" && !r.observations.some((o) => o.source.startsWith("test:"))) {
+        if (r.validity.overrides)
+            lines.push("What-if " + JSON.stringify(r.validity.overrides));
+        const key = r.observations.filter((o) => o.source === "economy-model" || o.source === "code-contract");
+        const others = r.observations.filter((o) => !key.includes(o));
+        for (const o of [...key, ...others.slice(0, 3)])
+            lines.push(`[${o.status}] ${o.source} · ${o.summary}`);
+        if (others.length > 3)
+            lines.push(`${others.length - 3} more observations. Request full=true.`);
+        if (r.limitations.some((l) => l.startsWith("Partial analysis")))
+            lines.push("INCOMPLETE scan. Resolve warnings and repeat.");
+        if (r.resolveBy?.[0])
+            lines.push("Next · " + r.resolveBy[0]);
+        lines.push("Offline estimate. Full assumptions and evidence in .playermind/runs/" + r.id + ".json");
+        return lines.join("\n");
+    }
     const metrics = Object.entries(r.metrics).filter(([, v]) => v !== null && v !== undefined);
     if (metrics.length)
         lines.push(`Metrics: ${metrics.map(([k, v]) => `${k}=${v}`).join(", ")}`);

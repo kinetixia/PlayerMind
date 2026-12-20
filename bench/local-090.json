@@ -1,0 +1,955 @@
+{
+  "environment": {
+    "dateUTC": "2026-12-20",
+    "os": "linux-x64",
+    "node": "v24.22.3",
+    "cpu": "Intel Xeon Platinum 8573C",
+    "visibleCPUs": 3,
+    "cpuQuota": 2
+  },
+  "baseline": "e2f213e69490d2db0fa8a286b368ab16c311ee0f521080d0c5dd7af44727656b",
+  "candidate": "0.9.0",
+  "method": "Alternating version order with fresh Node processes for scale, verify and economy. The matrix benchmark alternates two workflows within a single process. MCP sessions cover the same fixed sequence of tool calls.",
+  "scale": [
+    {
+      "round": 1,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1069,
+          "warmMs": 212,
+          "maxRssMb": 148
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3644,
+          "warmMs": 1105,
+          "maxRssMb": 334
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "version": "0.9.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 994,
+          "warmMs": 162,
+          "maxRssMb": 130
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3591,
+          "warmMs": 913,
+          "maxRssMb": 302
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.9.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 893,
+          "warmMs": 161,
+          "maxRssMb": 126
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3435,
+          "warmMs": 935,
+          "maxRssMb": 298
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 816,
+          "warmMs": 139,
+          "maxRssMb": 140
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3532,
+          "warmMs": 1001,
+          "maxRssMb": 320
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 830,
+          "warmMs": 159,
+          "maxRssMb": 130
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3508,
+          "warmMs": 943,
+          "maxRssMb": 297
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.9.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 761,
+          "warmMs": 131,
+          "maxRssMb": 136
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2835,
+          "warmMs": 790,
+          "maxRssMb": 297
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.9.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 880,
+          "warmMs": 124,
+          "maxRssMb": 152
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3561,
+          "warmMs": 1071,
+          "maxRssMb": 328
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1033,
+          "warmMs": 132,
+          "maxRssMb": 162
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3057,
+          "warmMs": 1270,
+          "maxRssMb": 397
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.8.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 870,
+          "warmMs": 154,
+          "maxRssMb": 121
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3480,
+          "warmMs": 986,
+          "maxRssMb": 332
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.9.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 867,
+          "warmMs": 175,
+          "maxRssMb": 151
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3461,
+          "warmMs": 1021,
+          "maxRssMb": 333
+        }
+      ]
+    }
+  ],
+  "verify": [
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 52
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 51
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 49
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 56
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 54
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 47
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 47
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 88
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 60
+    },
+    {
+      "version": "0.8.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 411
+    }
+  ],
+  "flatIncome": [
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 12.92,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 38.83,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 11.74,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 55.84,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 16.24,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 48.46,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 15.56,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 37.63,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.93,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 55.76,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 18.03,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 40.53,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 46.93,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 85.87,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 10.22,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 77.52,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 11.35,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 85.54,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 13.06,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 54.01,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 21.47,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 38.58,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 12.18,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 59.67,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 22.2,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 72.32,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 10.75,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 58.87,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    }
+  ],
+  "matrix": {
+    "baseline": "0.8.0",
+    "version": "0.9.0",
+    "results": [
+      {
+        "pairs": 19,
+        "individualMs": 736.55,
+        "matrixMs": 77.06
+      },
+      {
+        "pairs": 19,
+        "individualMs": 1105.58,
+        "matrixMs": 43.18
+      },
+      {
+        "pairs": 19,
+        "individualMs": 793.48,
+        "matrixMs": 48.24
+      },
+      {
+        "pairs": 19,
+        "individualMs": 473.82,
+        "matrixMs": 107.68
+      },
+      {
+        "pairs": 19,
+        "individualMs": 377.07,
+        "matrixMs": 23.92
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "project": "simulator",
+      "calls": [
+        {
+          "name": "playermind_init",
+          "beforeChars": 383,
+          "afterChars": 74
+        },
+        {
+          "name": "playermind_analyze (cold)",
+          "beforeChars": 3947,
+          "afterChars": 1552
+        },
+        {
+          "name": "playermind_analyze (warm)",
+          "beforeChars": 3947,
+          "afterChars": 1552
+        },
+        {
+          "name": "playermind_journeys",
+          "beforeChars": 4817,
+          "afterChars": 863
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1641,
+          "afterChars": 574
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1585,
+          "afterChars": 517
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1538,
+          "afterChars": 480
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1581,
+          "afterChars": 518
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 680,
+          "afterChars": 456
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 672,
+          "afterChars": 448
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 842,
+          "afterChars": 570
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 793,
+          "afterChars": 439
+        },
+        {
+          "name": "playermind_experiment (reuse)",
+          "beforeChars": 1683,
+          "afterChars": 616
+        },
+        {
+          "name": "playermind_compare",
+          "beforeChars": 1509,
+          "afterChars": 1509
+        },
+        {
+          "name": "playermind_friction",
+          "beforeChars": 237,
+          "afterChars": 237
+        },
+        {
+          "name": "playermind_status",
+          "beforeChars": 350,
+          "afterChars": 350
+        },
+        {
+          "name": "playermind_verify",
+          "beforeChars": 556,
+          "afterChars": 556
+        }
+      ],
+      "rerun": 8
+    },
+    {
+      "project": "tycoon",
+      "calls": [
+        {
+          "name": "playermind_init",
+          "beforeChars": 379,
+          "afterChars": 71
+        },
+        {
+          "name": "playermind_analyze (cold)",
+          "beforeChars": 3162,
+          "afterChars": 1235
+        },
+        {
+          "name": "playermind_analyze (warm)",
+          "beforeChars": 3162,
+          "afterChars": 1235
+        },
+        {
+          "name": "playermind_journeys",
+          "beforeChars": 4115,
+          "afterChars": 749
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1882,
+          "afterChars": 792
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1585,
+          "afterChars": 514
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1523,
+          "afterChars": 462
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1607,
+          "afterChars": 546
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 782,
+          "afterChars": 534
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 862,
+          "afterChars": 603
+        },
+        {
+          "name": "playermind_experiment (reuse)",
+          "beforeChars": 1924,
+          "afterChars": 834
+        },
+        {
+          "name": "playermind_compare",
+          "beforeChars": 1510,
+          "afterChars": 1510
+        },
+        {
+          "name": "playermind_friction",
+          "beforeChars": 1421,
+          "afterChars": 1421
+        },
+        {
+          "name": "playermind_status",
+          "beforeChars": 347,
+          "afterChars": 347
+        },
+        {
+          "name": "playermind_verify",
+          "beforeChars": 442,
+          "afterChars": 442
+        }
+      ],
+      "rerun": 6
+    },
+    {
+      "project": "obby",
+      "calls": [
+        {
+          "name": "playermind_init",
+          "beforeChars": 377,
+          "afterChars": 69
+        },
+        {
+          "name": "playermind_analyze (cold)",
+          "beforeChars": 1687,
+          "afterChars": 852
+        },
+        {
+          "name": "playermind_analyze (warm)",
+          "beforeChars": 1687,
+          "afterChars": 852
+        },
+        {
+          "name": "playermind_journeys",
+          "beforeChars": 1694,
+          "afterChars": 286
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1097,
+          "afterChars": 663
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 747,
+          "afterChars": 485
+        },
+        {
+          "name": "playermind_experiment (reuse)",
+          "beforeChars": 1139,
+          "afterChars": 705
+        },
+        {
+          "name": "playermind_friction",
+          "beforeChars": 237,
+          "afterChars": 237
+        },
+        {
+          "name": "playermind_status",
+          "beforeChars": 345,
+          "afterChars": 345
+        },
+        {
+          "name": "playermind_verify",
+          "beforeChars": 201,
+          "afterChars": 201
+        }
+      ],
+      "rerun": 2
+    },
+    {
+      "project": "rounds",
+      "calls": [
+        {
+          "name": "playermind_init",
+          "beforeChars": 386,
+          "afterChars": 78
+        },
+        {
+          "name": "playermind_analyze (cold)",
+          "beforeChars": 2623,
+          "afterChars": 1398
+        },
+        {
+          "name": "playermind_analyze (warm)",
+          "beforeChars": 2623,
+          "afterChars": 1398
+        },
+        {
+          "name": "playermind_journeys",
+          "beforeChars": 2707,
+          "afterChars": 483
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1097,
+          "afterChars": 663
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1106,
+          "afterChars": 672
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 770,
+          "afterChars": 454
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 922,
+          "afterChars": 663
+        },
+        {
+          "name": "playermind_experiment (reuse)",
+          "beforeChars": 1139,
+          "afterChars": 705
+        },
+        {
+          "name": "playermind_friction",
+          "beforeChars": 1424,
+          "afterChars": 1424
+        },
+        {
+          "name": "playermind_status",
+          "beforeChars": 354,
+          "afterChars": 354
+        },
+        {
+          "name": "playermind_verify",
+          "beforeChars": 330,
+          "afterChars": 330
+        }
+      ],
+      "rerun": 4
+    },
+    {
+      "project": "broken",
+      "calls": [
+        {
+          "name": "playermind_init",
+          "beforeChars": 379,
+          "afterChars": 71
+        },
+        {
+          "name": "playermind_analyze (cold)",
+          "beforeChars": 3343,
+          "afterChars": 1046
+        },
+        {
+          "name": "playermind_analyze (warm)",
+          "beforeChars": 3343,
+          "afterChars": 1046
+        },
+        {
+          "name": "playermind_journeys",
+          "beforeChars": 3171,
+          "afterChars": 677
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1318,
+          "afterChars": 700
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1324,
+          "afterChars": 845
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 1022,
+          "afterChars": 646
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 993,
+          "afterChars": 678
+        },
+        {
+          "name": "playermind_experiment",
+          "beforeChars": 827,
+          "afterChars": 568
+        },
+        {
+          "name": "playermind_experiment (reuse)",
+          "beforeChars": 1360,
+          "afterChars": 742
+        },
+        {
+          "name": "playermind_friction",
+          "beforeChars": 2640,
+          "afterChars": 2640
+        },
+        {
+          "name": "playermind_status",
+          "beforeChars": 347,
+          "afterChars": 347
+        },
+        {
+          "name": "playermind_verify",
+          "beforeChars": 363,
+          "afterChars": 363
+        }
+      ],
+      "rerun": 5
+    }
+  ]
+}

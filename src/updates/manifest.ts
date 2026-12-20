@@ -60,7 +60,7 @@ export async function collectManifest(root: string, version: string): Promise<Ma
     if (!stat.isFile() || (!allowed.test(name) && !required.includes(name))) throw new Error("Unexpected file in plugin runtime.");
     paths.push(name);
   }
-  for (const name of [".claude-plugin", "LICENSE", "assets/icon.png", "dist", "package.json", "skills"]) await visit(name);
+  for (const name of [".claude-plugin", "LICENSE", "assets", "dist", "package.json", "skills"]) await visit(name);
   const names = new Set(paths);
   for (let i = 0; i < paths.length; i += 10) {
     files.push(...await Promise.all(paths.slice(i, i + 10).map(async (name) => {
@@ -89,10 +89,14 @@ export async function verifyRelease(root: string, expected: Manifest) {
   const plugin = await json(".claude-plugin/plugin.json");
   const market = await json(".claude-plugin/marketplace.json");
   const versionSource = (await readFileNoFollow(path.join(root, "dist/version.js"), maxFile)).toString("utf8");
+  const server = plugin.mcpServers?.playermind;
   if (pkg.name !== "roblox-playermind" || pkg.type !== "module" || plugin.name !== "playermind" || market.plugins?.[0]?.name !== "playermind" ||
       [pkg.version, plugin.version, market.plugins[0].version].some((v) => v !== expected.version) ||
       !versionSource.includes(`export const ENGINE_VERSION = "${expected.version}";`) ||
-      plugin.mcpServers?.playermind?.command !== "node" || plugin.mcpServers?.playermind?.args?.[0] !== "${CLAUDE_PLUGIN_ROOT}/dist/mcp/server.js") {
+      Object.keys(plugin.mcpServers ?? {}).length !== 1 || Object.keys(server ?? {}).some((k) => k !== "command" && k !== "args") ||
+      server?.command !== "node" || !Array.isArray(server.args) || server.args.length !== 1 ||
+      server.args[0] !== "${CLAUDE_PLUGIN_ROOT}/dist/mcp/server.js" || plugin.hooks !== undefined ||
+      market.plugins.length !== 1 || market.plugins[0].source !== "./") {
     throw new Error("Inconsistent runtime metadata.");
   }
 }

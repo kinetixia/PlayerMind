@@ -87,7 +87,11 @@ export function verificationOf(r: ExperimentRun): RunVerification {
     const d = (o: (typeof tests)[number]) => (o.data ?? {}) as { passed?: boolean; exitCode?: number | null; timedOut?: boolean };
     // older runs only have the summary text
     const started = (o: (typeof tests)[number]) => (d(o).exitCode !== undefined ? d(o).exitCode !== null || d(o).timedOut === true : !/\(exit null/.test(o.summary));
-    const passed = (o: (typeof tests)[number]) => (d(o).passed !== undefined ? d(o).passed === true : o.summary.startsWith("PASSED"));
+    const passed = (o: (typeof tests)[number]) => {
+      const result = d(o);
+      if (result.timedOut || (result.exitCode !== undefined && result.exitCode !== 0)) return false;
+      return result.passed !== undefined ? result.passed === true : o.summary.startsWith("PASSED");
+    };
     const n = tests.length;
     if (tests.some((o) => !started(o))) return { status: "BLOCKED", basis: `${tests.filter((o) => !started(o)).length} of ${n} test command(s) could not start` };
     if (tests.every(passed)) return { status: "PASS", basis: `${n} test command(s) ran and passed` };

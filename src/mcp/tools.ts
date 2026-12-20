@@ -4,6 +4,7 @@
 import {
   opInit, opAnalyze, opHistory, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, OpResult, isMetric,
 } from "../ops.js";
+import { opMatrix } from "../matrix.js";
 import { METRICS } from "../compare/index.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "../ops-intel.js";
 import { updater, type Updates } from "../updates/manager.js";
@@ -38,7 +39,7 @@ export interface ToolDef {
   run: (root: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<OpResult>;
 }
 
-const obj = (properties: Record<string, JsonSchema> = {}, required: string[] = []): JsonSchema => ({ type: "object", properties, required, additionalProperties: false });
+const obj = (properties: Record<string, JsonSchema> = {}, required: string[] = []): JsonSchema => ({ type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const s = (description: string, extra: Partial<JsonSchema> = {}): JsonSchema => ({ type: "string", description, maxLength: 2000, ...extra });
 const b = (description: string): JsonSchema => ({ type: "boolean", description });
 const numMap = (description: string): JsonSchema => ({ type: "object", description, additionalProperties: { type: "number", minimum: 0 } });
@@ -51,23 +52,23 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_init",
     title: "Initialise PlayerMind",
-    description: "Create .playermind/ in the project (git-ignored, local only) and build the first index. Does not modify any existing file.",
+    description: "Initialise the local workspace and scan Luau and Rojo.",
     inputSchema: obj(),
     annotations: local,
-    run: (root) => opInit(root),
+    run: (root) => opInit(root, true),
   },
   {
     name: "playermind_analyze",
     title: "Analyse project",
-    description: "Incrementally index the Roblox project (Luau, Rojo) and return a compact summary: game type, mechanics with file:line provenance, economy model, broken requires, journeys, top findings. Reads files only; never runs project code.",
-    inputSchema: obj({ force: b("Ignore the cache and re-read every file") }),
+    description: "Review mechanics, economy, risks and unknowns. No code execution.",
+    inputSchema: obj({ force: b("Rebuild index"), full: b("Expanded report") }),
     annotations: local,
-    run: (root, a) => opAnalyze(root, { force: a.force === true }),
+    run: (root, a) => opAnalyze(root, { force: a.force === true, brief: a.full !== true }),
   },
   {
     name: "playermind_update_status",
     title: "Runtime and automatic updates",
-    description: "Local update status for this installation, including running version, next launch, offline mode and last known release. Does not contact a server.",
+    description: "Read local update status. Does not check online.",
     inputSchema: obj(), annotations: readOnly,
     run: async (root) => {
       const manager = launcher ?? await updater(root).catch(() => null);
@@ -79,23 +80,24 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_query",
     title: "Look up mechanics",
-    description: "Return only the mechanics matching a kind, text or file, with provenance. Use instead of re-reading source files.",
-    inputSchema: obj({ kind: s("Mechanic kind, e.g. currency, shop, remote, persistence, checkpoint"), text: s("Substring of the mechanic name"), file: s("Project-relative file path") }),
+    description: "Filter mechanics with file and line evidence.",
+    inputSchema: obj({ kind: s("Mechanic kind"), text: s("Name or detail"), file: s("Relative path"),
+      limit: { type: "integer", minimum: 1, maximum: 100 }, offset: { type: "integer", minimum: 0 }, full: b("Include IDs and methods") }),
     annotations: local,
-    run: (root, a) => opQuery(root, { ...(a.kind ? { kind: String(a.kind) } : {}), ...(a.text ? { text: String(a.text) } : {}), ...(a.file ? { file: String(a.file) } : {}) }),
+    run: (root, a) => opQuery(root, { brief: a.full !== true, offset: a.offset as number | undefined, limit: a.limit as number | undefined, ...(a.kind ? { kind: String(a.kind) } : {}), ...(a.text ? { text: String(a.text) } : {}), ...(a.file ? { file: String(a.file) } : {}) }),
   },
   {
     name: "playermind_journeys",
     title: "List journeys",
-    description: "List player journeys grounded in the project's code, with the execution levels available for each.",
-    inputSchema: obj(),
+    description: "Show recommended journeys, profiles, available levels and gaps.",
+    inputSchema: obj({ full: b("Include steps and rationale") }),
     annotations: local,
-    run: (root) => opJourneys(root),
+    run: (root, a) => opJourneys(root, a.full !== true),
   },
   {
     name: "playermind_profiles",
     title: "List or save profiles",
-    description: "List test profiles, or save a custom profile (JSON object with id, name and optional goals, params, etc.). Profiles are test configurations, not real people.",
+    description: "List test profiles or save a custom profile.",
     inputSchema: obj({ add: { type: "object", description: "Profile to create or override (same id overrides a built-in)" } }),
     annotations: { ...local, idempotentHint: false },
     run: (root, a) => opProfiles(root, a.add),
@@ -103,7 +105,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_experiment",
     title: "Run experiment",
-    description: "Run a journey for a profile at the highest available offline level (A static, B deterministic), or start a live level C run that you then execute through the Roblox Studio MCP tools and record with playermind_record_observation. Reuses a previous result when its inputs are unchanged unless fresh=true. allow_exec runs the creator's configured test commands: ask the creator first.",
+    description: "Run offline or plan Studio (C). Ask before allow_exec. Record Studio observations separately.",
     inputSchema: obj(
       {
         journey_id: s("Journey id from playermind_journeys, e.g. J-first-upgrade", { maxLength: 128 }),
@@ -111,7 +113,7 @@ export const TOOLS: ToolDef[] = [
         level: { type: "string", enum: ["auto", "A", "B", "C"], description: "auto = best offline level; C = live Studio protocol" },
         overrides: numMap("Economy parameter overrides for a what-if run: reward, start, passive, or an item path like Upgrades[1].Price"),
         allow_exec: b("Allow running the test commands from .playermind/config.json (creator approval required)"),
-        fresh: b("Do not reuse an earlier identical result"),
+        fresh: b("Bypass reuse"), full: b("Show full offline details"),
       },
       ["journey_id", "profile_id"],
     ),
@@ -124,13 +126,13 @@ export const TOOLS: ToolDef[] = [
         level: (a.level as LevelRequest) ?? "auto",
         overrides: (a.overrides as Record<string, number>) ?? {},
         allowExec: a.allow_exec === true,
-        fresh: a.fresh === true,
+        fresh: a.fresh === true, brief: a.full !== true,
       }),
   },
   {
     name: "playermind_record_observation",
     title: "Record live observation",
-    description: "Attach one observation to a live (level C) run: what a Studio MCP tool actually returned. Quote briefly; never record expectations or guesses as observed.",
+    description: "Record Studio evidence. Mark interpretations inferred.",
     inputSchema: obj(
       {
         run_id: s("Run id", { maxLength: 128 }),
@@ -153,7 +155,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_finish_run",
     title: "Finish live run",
-    description: "Close a live run with its outcome. Without recorded observations the outcome becomes inconclusive.",
+    description: "Finish a Studio run. A result needs direct observations.",
     inputSchema: obj(
       {
         run_id: s("Run id", { maxLength: 128 }),
@@ -169,7 +171,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_compare",
     title: "Compare baseline and variant",
-    description: "Compare a baseline and a variant (git revisions, WORKTREE, dir:<path>, and/or economy overrides) on the same offline journeys and judge a hypothesis. Never checks out or edits files.",
+    description: "Compare two revisions, folders or economy variants.",
     inputSchema: obj(
       {
         metric: { type: "string", enum: [...METRICS] },
@@ -200,7 +202,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_friction",
     title: "Write friction map",
-    description: "Write the player friction map (Markdown + self-contained HTML) to .playermind/reports and return the top findings.",
+    description: "Save friction reports and the default release decision locally.",
     inputSchema: obj({ html: b("Also write the HTML report (default true)") }),
     annotations: { ...local, idempotentHint: false },
     run: (root, a) => opFriction(root, { html: a.html !== false }),
@@ -208,24 +210,34 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_trust_tests",
     title: "Review, approve or revoke test commands",
-    description: "Without hash: list the test commands from .playermind/config.json, whether they are approved on this machine, and their approval hash. With revoke=true: remove the stored approval. With hash: approve exactly those commands. Only pass hash after showing the creator the exact commands and getting an explicit yes; never approve on your own.",
+    description: "Review or revoke test approvals. Only send a hash after showing exact commands and obtaining explicit approval.",
     inputSchema: obj({ revoke: b("Remove approval for this project"), hash: s("Approval hash returned by a previous call without hash", { maxLength: 64 }) }),
     annotations: { ...local, idempotentHint: true },
     run: (root, a) => opTrustTests(root, typeof a.hash === "string" ? a.hash : undefined, a.revoke === true),
   },
   {
+    name: "playermind_matrix",
+    title: "Journey matrix",
+    description: "Preview journey/profile pairs offline alongside current test and Studio evidence. Runs no commands.",
+    inputSchema: obj({ profiles: { type: "array", items: { type: "string", maxLength: 128 } },
+      journeys: { type: "array", items: { type: "string", maxLength: 128 } }, report: b("Save offline HTML") }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a, signal) => opMatrix(root, { profiles: a.profiles as string[] | undefined,
+      journeys: a.journeys as string[] | undefined, report: a.report === true, signal }),
+  },
+  {
     name: "playermind_gate",
     title: "Local release readiness",
-    description: "Evaluate the release against a severity threshold, current test failures and optional test and Studio coverage requirements. No test execution or publishing.",
+    description: "Check release conditions without executing tests or publishing.",
     inputSchema: obj({ severity: s("Minimum blocking severity, default high", { enum: ["critical", "high", "medium", "low"] }),
-      require_tests: b("Require a current pass for each configured command"), require_live: b("Require a current live pass for every proposed journey") }),
+      require_tests: b("Require a current pass for each configured command"), require_live: b("Studio pass per journey"), require_all_profiles: b("Studio pass for each recommended pair") }),
     annotations: local,
-    run: (root, a) => opGate(root, { severity: a.severity as string | undefined, requireTests: a.require_tests === true, requireLive: a.require_live === true }),
+    run: (root, a) => opGate(root, { severity: a.severity as string | undefined, requireTests: a.require_tests === true, requireLive: a.require_live === true, requireAllProfiles: a.require_all_profiles === true }),
   },
   {
     name: "playermind_verify",
     title: "Verify after a change",
-    description: "Re-index, report resolved/new findings and rerun stale offline experiments. allow_exec reruns configured test commands (ask the creator first).",
+    description: "Recheck findings and replay stale offline runs. Ask before allow_exec.",
     inputSchema: obj({ allow_exec: b("Allow running configured test commands") }),
     annotations: { ...local, idempotentHint: false },
     run: (root, a, signal) => opVerify(root, { signal, allowExec: a.allow_exec === true }),
@@ -233,7 +245,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_memory",
     title: "Experiment memory",
-    description: "Facts from earlier experiments that are still valid for the current code, plus which ones went stale and why. Check this before re-running work.",
+    description: "Show current and stale experiment facts.",
     inputSchema: obj(),
     annotations: readOnly,
     run: (root) => opMemory(root),
@@ -241,7 +253,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_status",
     title: "Status",
-    description: "Project, index, findings and experiment status, including stale results and live runs awaiting observations.",
+    description: "Summarise the project, results and pending runs.",
     inputSchema: obj(),
     annotations: readOnly,
     run: (root) => opStatus(root),
@@ -249,7 +261,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_doctor",
     title: "Doctor",
-    description: "Diagnose PlayerMind setup (Node, workspace, config, profiles, git, Rojo, secret exclusion).",
+    description: "Check setup, profiles and workspace safety.",
     inputSchema: obj(),
     annotations: readOnly,
     run: (root) => opDoctor(root),
@@ -257,7 +269,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_security",
     title: "Security report",
-    description: "Security findings split into reproduced in a live playtest, confirmed in code, and possible (pattern matches). Each has file:line, the path the client value takes across modules, what an attacker needs, the impact, a confidence and a fix. Static unless a live run says otherwise.",
+    description: "Review game integrity findings and their evidence.",
     inputSchema: obj(),
     annotations: local,
     run: (root) => opSecurity(root),
@@ -265,7 +277,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_economy",
     title: "Economy intelligence",
-    description: "Calculated from the game's config (level B): time to progress per profile, payback per upgrade, useless or dominated upgrades, shop order vs best buying order, sell-back loops, drop odds and their cost, Robux items and free-to-play vs paid. Lists its assumptions.",
+    description: "Model progression, payback, products and drop odds.",
     inputSchema: obj(),
     annotations: local,
     run: (root) => opEconomy(root),
@@ -273,7 +285,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_forecast",
     title: "Session forecast",
-    description: "Seeded Monte Carlo simulation of purchase timing and drops from a profile. Compare overrides with the same samples. Calculated assumptions only.",
+    description: "Model session milestones with seeded, paired samples.",
     inputSchema: obj({
       profile: s("Profile id, default first-time"),
       trials: { type: "integer", minimum: 1, maximum: 10000, description: "Simulated sessions, default 1000" },
@@ -290,7 +302,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_metrics",
     title: "Cohort metrics",
-    description: "Read a named aggregate CSV from .playermind/imports. Return weighted retention, session length and journey funnel drop-off. Use only a creator-designated aggregate export.",
+    description: "Compare aggregate CSVs in .playermind/imports. Optional HTML.",
     inputSchema: obj({ file: s("Plain CSV filename in .playermind/imports", { maxLength: 105 }),
       compare: s("Second aggregate export to compare against the first", { maxLength: 105 }), report: b("Write a local HTML report of aggregate results") }, ["file"]),
     annotations: { ...local, idempotentHint: false },
@@ -299,7 +311,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_map",
     title: "System map",
-    description: "Architecture overview: every remote with where the client fires it, where the server handles it, whether arguments are checked and what state it reaches; the most depended-on modules; saved-data and Robux code. With file=..., one file's requires, dependents and what a change there can reach.",
+    description: "Map game systems, events and dependencies.",
     inputSchema: obj({ file: s("Project-relative file path to inspect"), remote: s("Only remotes whose name contains this") }),
     annotations: local,
     run: (root, a) => opMap(root, { ...(typeof a.file === "string" ? { file: a.file } : {}), ...(typeof a.remote === "string" ? { remote: a.remote } : {}) }),
@@ -307,7 +319,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_impact",
     title: "Update impact",
-    description: "Compare two versions (default: last commit vs your current files): changed files, the systems they reach through requires and shared remotes, security and other findings resolved or introduced, broken requires, and economy changes. Reads git objects only; never checks out or edits files.",
+    description: "Find affected systems and retests between revisions.",
     inputSchema: obj({ base: s("Baseline: a git revision (default HEAD)"), head: s("Version to judge: WORKTREE (default) or a git revision") }),
     annotations: local,
     run: (root, a) => opImpact(root, { ...(typeof a.base === "string" ? { base: a.base } : {}), ...(typeof a.head === "string" ? { head: a.head } : {}) }),
@@ -315,7 +327,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_swarm",
     title: "Player swarm",
-    description: "Six player agents (new, casual, competitive, exploit hunter, free-to-play, advanced) read the same evidence with their own goals and strategies. Every conclusion is tagged code, calculated or hypothesis, and anything that needs a running game is listed as a live test. Doesn't simulate real people.",
+    description: "Review findings from six player perspectives.",
     inputSchema: obj(),
     annotations: local,
     run: (root) => opSwarm(root),
@@ -323,7 +335,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_agents",
     title: "Player agents (model)",
-    description: "Six player agents (beginner, casual, competitive, explorer, grinder, exploit tester), each with an explicit decision rule and a measurable goal, play through the economy model read from the code and log every decision. Reports quit points, softlocks, monotony, content that runs out, dead currency and possible abuse. Model only: nothing is run in Roblox.",
+    description: "Simulate six rule-based agents with decision logs.",
     inputSchema: obj({ decisions: { type: "integer", minimum: 0, description: "How many decisions to show per agent (default 6; all are in the data)" } }),
     annotations: local,
     run: (root, a) => opAgents(root, typeof a.decisions === "number" ? { decisions: Math.min(40, Math.floor(a.decisions)) } : {}),
@@ -331,7 +343,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_history",
     title: "Scan history",
-    description: "Earlier analyses of this project: list them and show what changed between two (new findings, findings that came back after a fix, findings gone, files added/removed/changed). from/to take a scan id or a position (1 = oldest, -1 = latest). clear=true deletes the whole history (ask the creator first).",
+    description: "List, compare or clear local scan snapshots.",
     inputSchema: obj({ from: s("Scan id or position", { maxLength: 64 }), to: s("Scan id or position", { maxLength: 64 }), clear: b("Delete every stored scan") }),
     annotations: { ...local, idempotentHint: false, destructiveHint: true },
     run: (root, a) => opHistory(root, { ...(typeof a.from === "string" ? { from: a.from } : {}), ...(typeof a.to === "string" ? { to: a.to } : {}), clear: a.clear === true }),

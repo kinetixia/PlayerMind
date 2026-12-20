@@ -44,6 +44,16 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 - `/mcp` lists the `playermind` server as connected.
 - `/playermind:doctor` runs a setup check.
 
+## Smaller MCP catalog
+
+The default server exposes all 27 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
+
+```sh
+PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
+```
+
+Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. Other tool calls are rejected until you unset the variable and restart. This reduces the schema list for clients that load it all. The CLI is unaffected. Claude Code can still display skills that require tools outside this set. Use the default mode for `start`, experiment execution, approval management, friction reports and other full workflows.
+
 ## Automatic updates
 
 ### Claude Code Marketplace
@@ -70,7 +80,7 @@ Enabling is local. On the next project command the CLI checks for a newer stable
 | `updates rollback` | Return to the previous verified version or the original installation and pause checks |
 | `updates path` | Perform a due automatic check and print the verified plugin folder for local loading |
 
-Always keep launching the original CLI or server. For a full local plugin including updated skills, resolve the folder on every launch. In a POSIX shell, run this from your game directory after setting `PLUGIN` to the absolute path of the original PlayerMind folder.
+Keep the original CLI or server as your launcher. The 0.8.0 CLI parses switches before it selects an updated engine. With that launcher, write new boolean switches as `--brief=true` or `--require-all-profiles=true`. For help on the selected runtime in a POSIX shell, run `node "$(node dist/cli.js updates path)/dist/cli.js" --help` from the original directory. For a full local plugin including updated skills, resolve the folder on every launch. In a POSIX shell, run this from your game directory after setting `PLUGIN` to the absolute path of the original PlayerMind folder.
 
 ```sh
 claude --plugin-dir "$(node "$PLUGIN/dist/cli.js" updates path)"

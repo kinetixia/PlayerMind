@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     22 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 26 tools, no network listener
+ ├─ skills/                     23 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 27 tools (7 in core mode), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -31,6 +31,8 @@ Claude Code
    ├─ economy/forecast.ts   paired simulations, milestones and independent drop draws
    ├─ metrics.ts            aggregate CSV validation, eligible cohorts, ordered funnel and deltas
    ├─ report/metrics.ts     offline cohort HTML using aggregate results only
+   ├─ matrix.ts             multi-profile previews sharing one index, with saved evidence shown separately
+   ├─ report/brief.ts       short MCP answers and opt-in CLI summaries
    ├─ gate.ts               evaluate current findings, test coverage and observed results
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing

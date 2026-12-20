@@ -1,2 +1,2 @@
 /** Bump when analysis output changes so cached results and findings are invalidated. */
-export const ENGINE_VERSION = "0.8.0";
+export const ENGINE_VERSION = "0.9.0";

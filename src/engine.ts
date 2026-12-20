@@ -1,5 +1,6 @@
 // The PlayerMind engine: one façade used by the CLI and the MCP server.
 
+import { setTimeout as wait } from "node:timers/promises";
 import * as os from "node:os";
 import { byImpact } from "./report/verdict.js";
 import { promises as fs } from "node:fs";
@@ -188,14 +189,28 @@ export class Engine {
     return this.runExperiment(opts);
   }
 
-  private async runExperiment(opts: ExperimentOptions, snapshot?: AnalyzeResult): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
-    const config = await this.requireInit();
+  /** A batch shares one scan. Previews never run commands, store runs or replace evidence. */
+  async previewBatch(snapshot: AnalyzeResult, profiles: Profile[], pairs: { journeyId: string; profileId: string }[], signal?: AbortSignal) {
+    if (pairs.length > 128) throw new EngineError("Limit a matrix to 128 journey and profile pairs.");
+    const preview = { profiles, config: await this.requireInit(), validity: this.validityAll(snapshot.index) };
+    const runs: ExperimentRun[] = [];
+    for (const pair of pairs) {
+      signal?.throwIfAborted();
+      const { run } = await this.runExperiment({ journeyId: pair.journeyId, profileId: pair.profileId, fresh: true, signal }, snapshot, preview);
+      runs.push(run);
+    }
+    return runs;
+  }
+
+  private async runExperiment(opts: ExperimentOptions, snapshot?: AnalyzeResult,
+    preview?: { profiles: Profile[]; config: PlayerMindConfig; validity: Validity }): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
+    const config = preview?.config ?? await this.requireInit();
     assertSafeId(opts.journeyId, "journey id");
     assertSafeId(opts.profileId, "profile id");
     const { index, findings, journeys } = snapshot ?? await this.current();
     const journey = journeys.find((j) => j.id === opts.journeyId);
     if (!journey) throw new EngineError(`unknown journey ${opts.journeyId}. Available: ${journeys.map((j) => j.id).join(", ") || "none"}`);
-    const { profiles } = await loadProfiles(this.ws);
+    const profiles = preview?.profiles ?? (await loadProfiles(this.ws)).profiles;
     const profile = profiles.find((p) => p.id === opts.profileId);
     if (!profile) throw new EngineError(`unknown profile ${opts.profileId}. Available: ${profiles.map((p) => p.id).join(", ")}`);
     const overrides = opts.overrides ?? {};
@@ -246,7 +261,7 @@ export class Engine {
       if (prior) return { run: prior, reused: true };
     }
 
-    const run = this.newRun(index, journey, profile, level, overrides);
+    const run = this.newRun(index, journey, profile, level, overrides, preview?.validity);
     run.limitations.push(...notes);
     run.expected = journey.steps.map((s) => s.expect).join("; ");
     const relevant = findings.filter((f) => f.scenario === journey.scenario || (journey.scenario === "adversarial" && f.category === "integrity"));
@@ -263,7 +278,7 @@ export class Engine {
     run.actions = journey.steps.map((s) => `${s.n}. ${s.intent}`);
     let outcome: Outcome = blocking.length ? "fail" : "inconclusive";
     let confidence: Confidence = blocking.length ? "medium" : "low";
-    run.validity = this.validityAll(index, { profileHash: profileHash(profile) });
+    run.validity = { ...run.validity, profileHash: profileHash(profile) };
 
     if (level === "B-deterministic") {
       if (economyOk && index.economy) {
@@ -336,12 +351,14 @@ export class Engine {
     run.status = outcome === "inconclusive" ? "inconclusive" : "completed";
     run.confidence = confidence;
     run.finishedAt = new Date().toISOString();
-    await this.saveRun(run);
-    await this.rememberRun(run);
+    if (!preview) {
+      await this.saveRun(run);
+      await this.rememberRun(run);
+    }
     return { run, reused: false };
   }
 
-  private newRun(index: ProjectIndex, journey: Journey, profile: Profile, level: ExecutionLevel, overrides: Overrides): ExperimentRun {
+  private newRun(index: ProjectIndex, journey: Journey, profile: Profile, level: ExecutionLevel, overrides: Overrides, validity?: Validity): ExperimentRun {
     const run: ExperimentRun = {
       id: timestampId("run"),
       createdAt: new Date().toISOString(),
@@ -359,7 +376,7 @@ export class Engine {
       confidence: "low",
       limitations: [...profile.limitations.slice(0, 1)],
       environment: { platform: `${os.platform()}-${os.arch()}`, node: process.version, integration: "offline" },
-      validity: this.validityAll(index),
+      validity: validity ?? this.validityAll(index),
     };
     if (index.revision) run.project.revision = index.revision;
     return run;
@@ -370,23 +387,39 @@ export class Engine {
     await writeJsonAtomic(this.ws.p("runs", `${run.id}.json`), run);
   }
 
+  private validateRun(run: ExperimentRun, name: string) {
+    const v = run?.validity;
+    if (!run || name !== run.id + ".json" || typeof run.id !== "string" ||
+        typeof run.journeyId !== "string" || typeof run.profileId !== "string" ||
+        typeof run.createdAt !== "string" || !Number.isFinite(Date.parse(run.createdAt)) ||
+        !["A-static", "B-deterministic", "C-live"].includes(run.level) ||
+        !["completed", "failed", "inconclusive", "awaiting-observations"].includes(run.status) ||
+        !["pass", "fail", "not-run", "inconclusive"].includes(run.outcome) ||
+        !v?.files || typeof v.files !== "object" || Array.isArray(v.files) ||
+        (v.engineVersion === ENGINE_VERSION && (!v.fingerprints?.inputs || !v.profileHash)) ||
+        !Array.isArray(run.observations) || !run.metrics || !Array.isArray(run.limitations) ||
+        !run.observations.every((o) => typeof o?.source === "string" && typeof o.summary === "string" &&
+          (run.level !== "C-live" || o.level === "C-live"))) {
+      throw new EngineError("Invalid run record in .playermind/runs/. Check saved records before relying on them.");
+    }
+    return run;
+  }
+
   async loadRun(id: string): Promise<ExperimentRun> {
     await this.ws.assertSafe();
     assertSafeId(id, "run id");
     const run = await readJson<ExperimentRun>(this.ws.p("runs", `${id}.json`));
     if (!run || run.id !== id) throw new EngineError(`run not found: ${id}`);
-    return run;
+    return this.validateRun(run, id + ".json");
   }
 
   async listRuns(): Promise<ExperimentRun[]> {
+    await this.ws.assertSafe();
     const out: ExperimentRun[] = [];
     for (const name of await this.ws.listJson("runs")) {
       const r = await readJson<ExperimentRun>(this.ws.p("runs", name));
-      if (!r) continue;
-      if (name !== r.id + ".json" || !r.validity?.files || !Array.isArray(r.observations) || !r.observations.every((o) => typeof o?.source === "string")) {
-        throw new EngineError("Invalid run record in .playermind/runs/. Check saved records before relying on them.");
-      }
-      out.push(r);
+      if (!r) throw new EngineError("Missing or unreadable run record. Check .playermind/runs/.");
+      out.push(this.validateRun(r, name));
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
@@ -403,52 +436,78 @@ export class Engine {
     return null;
   }
 
-  async recordObservation(runId: string, obs: { source: string; summary: string; data?: Record<string, unknown>; status?: "observed" | "inferred" }): Promise<ExperimentRun> {
-    const run = await this.loadRun(runId);
-    if (run.level !== "C-live") throw new EngineError("observations can only be added to live (level C) runs; offline runs record their own evidence");
-    if (run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is already finished`);
-    if (!obs.source?.trim() || !obs.summary?.trim()) throw new EngineError("source and summary are required");
-    const o: Observation = {
-      at: new Date().toISOString(),
-      level: "C-live",
-      source: redact(obs.source).slice(0, 120),
-      summary: redact(obs.summary).slice(0, 2000),
-      status: obs.status === "inferred" ? "inferred" : "observed",
-    };
-    if (obs.data) {
-      const json = JSON.stringify(obs.data);
-      if (json.length > 20_000) throw new EngineError("observation data too large (keep it under 20 KB; summarise long tool output)");
-      o.data = redactDeep(obs.data) as Record<string, unknown>;
+  // Multiple CLI and MCP clients may append evidence or close the same run.
+  // Read only after taking the lock, so the latest state is always checked.
+  private async editLive(id: string, update: (run: ExperimentRun) => Promise<ExperimentRun>) {
+    assertSafeId(id, "run id");
+    await this.ws.assertSafe();
+    const lock = this.ws.p("runs", id + ".lock");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await fs.writeFile(lock, String(process.pid), { mode: 0o600, flag: "wx" });
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        if (attempt >= 80) throw new EngineError("Live run is locked. Check other PlayerMind processes and the run lock before retrying.");
+        await wait(25);
+      }
     }
-    run.observations.push(o);
-    await this.saveRun(run);
-    return run;
+    try {
+      return await update(await this.loadRun(id));
+    } finally {
+      await fs.unlink(lock);
+    }
+  }
+
+  async recordObservation(runId: string, obs: { source: string; summary: string; data?: Record<string, unknown>; status?: "observed" | "inferred" }): Promise<ExperimentRun> {
+    return this.editLive(runId, async (run) => {
+      if (run.level !== "C-live") throw new EngineError("observations can only be added to live (level C) runs; offline runs record their own evidence");
+      if (run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is already finished`);
+      if (!obs.source?.trim() || !obs.summary?.trim()) throw new EngineError("source and summary are required");
+      const o: Observation = {
+        at: new Date().toISOString(),
+        level: "C-live",
+        source: redact(obs.source).slice(0, 120),
+        summary: redact(obs.summary).slice(0, 2000),
+        status: obs.status === "inferred" ? "inferred" : "observed",
+      };
+      if (obs.data) {
+        const json = JSON.stringify(obs.data);
+        if (json.length > 20_000) throw new EngineError("observation data too large (keep it under 20 KB; summarise long tool output)");
+        o.data = redactDeep(obs.data) as Record<string, unknown>;
+      }
+      if (run.observations.length >= 256) throw new EngineError("Live run has 256 observations. Finish it before starting another run.");
+      run.observations.push(o);
+      await this.saveRun(run);
+      return run;
+    });
   }
 
   async finishRun(runId: string, outcome: Outcome, notes?: string, metrics?: Record<string, number | string>): Promise<ExperimentRun> {
-    const run = await this.loadRun(runId);
-    if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
-    if (!["pass", "fail", "inconclusive", "not-run"].includes(outcome)) throw new EngineError("outcome must be pass|fail|inconclusive|not-run");
-    const observed = run.observations.filter((o) => o.status === "observed");
-    if (observed.length === 0 && outcome !== "not-run") {
-      run.limitations.push("No live observations were recorded, so the outcome was set to inconclusive.");
-      outcome = "inconclusive";
-    }
-    for (const [k, v] of Object.entries(metrics ?? {})) {
-      if (["__proto__", "prototype", "constructor"].includes(k)) continue;
-      const key = redact(k).slice(0, 64);
-      if (isSensitiveField(k)) run.metrics[key] = "[REDACTED]";
-      else if (typeof v === "string") run.metrics[key] = redact(v).slice(0, 500);
-      else if (Number.isFinite(v)) run.metrics[key] = v;
-    }
-    if (notes) run.limitations.push(`Notes: ${redact(notes).slice(0, 1000)}`);
-    run.outcome = outcome;
-    run.status = outcome === "not-run" ? "failed" : outcome === "inconclusive" ? "inconclusive" : "completed";
-    run.confidence = observed.length >= 3 && outcome !== "inconclusive" ? "medium" : "low";
-    run.finishedAt = new Date().toISOString();
-    await this.saveRun(run);
-    await this.rememberRun(run);
-    return run;
+    return this.editLive(runId, async (run) => {
+      if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
+      if (!["pass", "fail", "inconclusive", "not-run"].includes(outcome)) throw new EngineError("outcome must be pass|fail|inconclusive|not-run");
+      const observed = run.observations.filter((o) => o.status === "observed");
+      if (observed.length === 0 && outcome !== "not-run") {
+        run.limitations.push("No live observations were recorded, so the outcome was set to inconclusive.");
+        outcome = "inconclusive";
+      }
+      for (const [k, v] of Object.entries(metrics ?? {})) {
+        if (["__proto__", "prototype", "constructor"].includes(k)) continue;
+        const key = redact(k).slice(0, 64);
+        if (isSensitiveField(k)) run.metrics[key] = "[REDACTED]";
+        else if (typeof v === "string") run.metrics[key] = redact(v).slice(0, 500);
+        else if (Number.isFinite(v)) run.metrics[key] = v;
+      }
+      if (notes) run.limitations.push(`Notes: ${redact(notes).slice(0, 1000)}`);
+      run.outcome = outcome;
+      run.status = outcome === "not-run" ? "failed" : outcome === "inconclusive" ? "inconclusive" : "completed";
+      run.confidence = observed.length >= 3 && outcome !== "inconclusive" ? "medium" : "low";
+      run.finishedAt = new Date().toISOString();
+      await this.saveRun(run);
+      await this.rememberRun(run);
+      return run;
+    });
   }
 
   // ---------- memory ----------

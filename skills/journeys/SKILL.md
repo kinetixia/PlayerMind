@@ -7,7 +7,7 @@ allowed-tools: [mcp__plugin_playermind_playermind__playermind_journeys, mcp__plu
 
 # Propose player journeys
 
-1. Call `playermind_journeys`.
+1. Call `playermind_journeys`. Request `full: true` for detailed steps or rationale.
 2. Check `playermind_memory` for journeys that already have still-valid results, so you don't propose re-running them.
 3. Show each journey in two or three lines: what it checks, which profiles, which levels are available here (A read the code, B numbers or tests, C live Studio playtest), and any step that has no code evidence.
 4. Recommend at most three journeys to run first, starting with the ones that can reach level B or C, and ask the creator which to run. Do not run experiments before the creator picks.
