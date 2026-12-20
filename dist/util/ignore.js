@@ -182,7 +182,14 @@ export function parseIgnore(text, base = "") {
         const anchored = line.includes("/");
         if (line.startsWith("/"))
             line = line.slice(1);
-        rules.push({ negate, dirOnly, anchored, tokens: compile(line), base });
+        const tokens = compile(line);
+        let required = "", run = "";
+        for (const token of tokens) {
+            run = token.t === "lit" ? run + token.c : "";
+            if (run.length > required.length)
+                required = run;
+        }
+        rules.push({ negate, dirOnly, anchored, tokens, required, base });
     }
     return rules;
 }
@@ -200,7 +207,7 @@ export class IgnoreMatcher {
         let ignored = false;
         for (const rule of this.rules) {
             // A later rule can only flip the state if it has the opposite sign.
-            if (ignored !== rule.negate)
+            if (ignored !== rule.negate || !rel.includes(rule.required))
                 continue;
             let subject = rel;
             if (rule.base) {

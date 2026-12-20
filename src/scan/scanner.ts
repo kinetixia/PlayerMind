@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { IgnoreMatcher } from "../util/ignore.js";
@@ -11,19 +12,25 @@ export interface ScanOptions {
   exclude: string[];
   maxFileBytes: number;
   /** previous records keyed by path, for incremental reuse */
-  previous?: Map<string, FileRecord & { mtimeMs?: number }>;
+  previous?: Map<string, FileRecord & Partial<ScannedFile>>;
   /** cap on total source size (default 512 MB); lower only in tests */
   maxTotalBytes?: number;
+  readXml?: boolean;
+  tracked?: ReadonlyMap<string, string>;
+  gitAlgorithm?: "sha1" | "sha256";
 }
 
 export interface ScannedFile extends FileRecord {
   mtimeMs: number;
+  ctimeMs: number;
+  blobId?: string;
   /** only present for text files we actually needed to read */
   text?: string;
   reused: boolean;
 }
 
 export interface ScanResult {
+  missingTracked: boolean;
   files: ScannedFile[];
   excluded: { path: string; reason: string }[];
   bytesRead: number;
@@ -42,7 +49,8 @@ const CONFIG_NAMES = new Set(["wally.toml", "selene.toml", "stylua.toml", "aftma
 const BINARY_PLACE = /\.(rbxl|rbxm)$/i;
 const XML_PLACE = /\.(rbxlx|rbxmx)$/i;
 
-export function classify(rel: string): FileRecord["kind"] | null {
+export function classify(rel: string, readXml = false): FileRecord["kind"] | null {
+  if (readXml && XML_PLACE.test(rel)) return "roblox-xml";
   const base = rel.split("/").pop()!;
   if (base.endsWith(".project.json")) return "rojo-project";
   if (CONFIG_NAMES.has(base)) return "config";
@@ -61,10 +69,10 @@ export function classify(rel: string): FileRecord["kind"] | null {
  * Never executes anything.
  */
 const MAX_IGNORE_FILE_BYTES = 1_000_000;
-const MAX_SOURCE_FILES = 25_000;
+export const MAX_SOURCE_FILES = 25_000;
 const MAX_DEPTH = 64;
 /** total bytes read per scan; past this the scan stops and says so */
-const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 
 /** Read a small text file (ignore files). Missing, oversized, linked or odd files read as "". */
 async function readSmall(file: string): Promise<string> {
@@ -109,9 +117,6 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         return;
       }
     }
-    // pick up nested .gitignore before listing children
-    const gi = await readSmall(path.join(dirAbs, ".gitignore"));
-    if (gi) gitignores.add(gi, relDir === "" ? "" : relDir);
     let entries;
     try {
       entries = await fs.readdir(dirAbs, { withFileTypes: true });
@@ -119,7 +124,60 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
       excluded.push({ path: relDir || ".", reason: `unreadable: ${(e as NodeJS.ErrnoException).code ?? "error"}` });
       return;
     }
+    // A missing .gitignore is the common case. Avoid opening a nonexistent
+    // file in every directory. Apply nested rules before considering children.
+    if (entries.some((ent) => ent.name === ".gitignore" && ent.isFile())) {
+      const gi = await readSmall(path.join(dirAbs, ".gitignore"));
+      if (gi) gitignores.add(gi, relDir);
+    }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    // Bound in-flight reads. Reserve the byte and file budget in traversal
+    // order, so I/O scheduling cannot change the contents of a partial scan.
+    const pending: { abs: string; rel: string; kind: FileRecord["kind"] }[] = [];
+    async function flush() {
+      if (!pending.length) return;
+      const batch = pending.splice(0);
+      const stats = await Promise.all(batch.map(({ abs }) => fs.lstat(abs).catch(() => null)));
+      let reserved = files.length;
+      const results = await Promise.all(batch.map(async ({ abs, rel, kind }, i): Promise<ScannedFile | string | null> => {
+        if (bytesHit || limitHit) return null;
+        if (reserved >= MAX_SOURCE_FILES) {
+          limitHit = true;
+          return `more than ${MAX_SOURCE_FILES} source files; the rest were not scanned (narrow it with .playermindignore)`;
+        }
+        const st = stats[i];
+        if (!st?.isFile()) return "unreadable: file moved or replaced during scan";
+        if (st.size > opts.maxFileBytes) return `larger than maxFileBytes (${st.size})`;
+        totalBytes += st.size;
+        if (totalBytes > maxTotal) {
+          bytesHit = true;
+          return `more than ${Math.round(maxTotal / 1024 / 1024)} MB of source; the rest was not scanned (narrow it with .playermindignore)`;
+        }
+        reserved++;
+        const prev = opts.previous?.get(rel);
+        const { mtimeMs, ctimeMs } = st;
+        if (prev && kind !== "rojo-project" && kind !== "roblox-xml" && prev.size === st.size &&
+            prev.mtimeMs === mtimeMs && prev.ctimeMs === ctimeMs && prev.kind === kind &&
+            (!opts.gitAlgorithm || prev.blobId?.length === (opts.gitAlgorithm === "sha1" ? 40 : 64))) {
+          return { ...prev, path: rel, mtimeMs, ctimeMs, reused: true };
+        }
+        try {
+          const buf = await readFileNoFollow(abs, st.size);
+          if (buf.length !== st.size) return "unreadable: size changed during scan";
+          bytesRead += buf.length;
+          const rec: ScannedFile = { path: rel, size: buf.length, sha256: sha256(buf), kind, mtimeMs, ctimeMs, reused: false };
+          if (opts.gitAlgorithm) rec.blobId = createHash(opts.gitAlgorithm).update(`blob ${buf.length}\0`).update(buf).digest("hex");
+          if (kind !== "doc") rec.text = buf.toString("utf8");
+          return rec;
+        } catch (e) {
+          return `unreadable: ${(e as NodeJS.ErrnoException).code ?? "error"}`;
+        }
+      }));
+      results.forEach((result, i) => {
+        if (typeof result === "string") excluded.push({ path: batch[i]!.rel, reason: result });
+        else if (result) files.push(result);
+      });
+    }
     for (const ent of entries) {
       const abs = path.join(dirAbs, ent.name);
       const rel = relPosix(absRoot, abs);
@@ -128,17 +186,18 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         continue;
       }
       if (ent.isDirectory()) {
-        if (ALWAYS_SKIP_DIRS.has(ent.name)) continue;
+        if (ALWAYS_SKIP_DIRS.has(ent.name) || matcher.ignores(rel.toLowerCase(), true)) continue;
         if (gitignores.ignores(rel, true)) continue;
         if (userExcludes.ignores(rel, true)) {
           excluded.push({ path: rel + "/", reason: "excluded by PlayerMind config" });
           continue;
         }
+        await flush();
         await walk(abs, depth + 1);
         continue;
       }
       if (!ent.isFile()) continue;
-      if (matcher.ignores(rel, false)) {
+      if (matcher.ignores(rel.toLowerCase(), false)) {
         excluded.push({ path: rel, reason: "sensitive file pattern (never read)" });
         continue;
       }
@@ -151,63 +210,34 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         excluded.push({ path: rel, reason: "binary place/model file (not parsed; use Studio MCP for live data)" });
         continue;
       }
-      if (XML_PLACE.test(rel)) {
-        excluded.push({ path: rel, reason: "XML place/model file (not parsed in this version)" });
+      if (XML_PLACE.test(rel) && !opts.readXml) {
+        excluded.push({ path: rel, reason: "XML place/model file (enable readXml to inspect instances)" });
         continue;
       }
-      if (bytesHit) continue;
-      const kind = classify(rel);
+      if (bytesHit || limitHit) continue;
+      const kind = classify(rel, opts.readXml);
       if (!kind) {
         // names of files Rojo syncs as instances (JSON modules, models): listed, never read
         if (isRojoDataFile(rel) && dataFiles.length < 50_000) dataFiles.push(rel);
         continue;
       }
-      if (files.length >= MAX_SOURCE_FILES) {
-        if (!limitHit) excluded.push({ path: rel, reason: `more than ${MAX_SOURCE_FILES} source files; the rest were not scanned (narrow it with .playermindignore)` });
-        limitHit = true;
-        continue;
-      }
-      const st = await fs.lstat(abs);
-      if (!st.isFile()) continue;
-      if (st.size > opts.maxFileBytes) {
-        excluded.push({ path: rel, reason: `larger than maxFileBytes (${st.size})` });
-        continue;
-      }
-      // the cap counts every source file, read now or reused from the cache, so a warm run
-      // stops at the same file as the cold run did
-      totalBytes += st.size;
-      if (totalBytes > maxTotal) {
-        if (!bytesHit) excluded.push({ path: rel, reason: `more than ${Math.round(maxTotal / 1024 / 1024)} MB of source; the rest was not scanned (narrow it with .playermindignore)` });
-        bytesHit = true;
-        continue;
-      }
-      const prev = opts.previous?.get(rel);
-      const needsText = kind !== "doc";
-      if (prev && kind !== "rojo-project" && prev.size === st.size && prev.mtimeMs === st.mtimeMs && prev.kind === kind) {
-        files.push({ ...prev, mtimeMs: st.mtimeMs, reused: true });
-        continue;
-      }
-      let buf: Buffer;
-      try {
-        buf = await readFileNoFollow(abs, opts.maxFileBytes);
-      } catch (e) {
-        excluded.push({ path: rel, reason: `unreadable: ${(e as NodeJS.ErrnoException).code ?? "error"}` });
-        continue;
-      }
-      bytesRead += buf.length;
-      const rec: ScannedFile = {
-        path: rel,
-        size: buf.length,
-        sha256: sha256(buf),
-        kind,
-        mtimeMs: st.mtimeMs,
-        reused: false,
-      };
-      if (needsText) rec.text = buf.toString("utf8");
-      files.push(rec);
+      pending.push({ abs, rel, kind });
+      if (pending.length >= 12) await flush();
     }
+    await flush();
   }
 
   await walk(absRoot, 0);
-  return { files, excluded, bytesRead, dataFiles };
+  // Detect deletions without asking Git to refresh the working tree or run a filter.
+  let missingTracked = false;
+  if (opts.tracked) {
+    const seen = new Set(files.map((file) => file.path));
+    for (const p of opts.tracked.keys()) {
+      if (seen.has(p) || !classify(p, opts.readXml) || p.split("/").some((part) => ALWAYS_SKIP_DIRS.has(part))) continue;
+      if (matcher.ignores(p.toLowerCase(), false) || gitignores.ignores(p, false) || userExcludes.ignores(p, false)) continue;
+      missingTracked = true;
+      break;
+    }
+  }
+  return { files, excluded, bytesRead, dataFiles, missingTracked };
 }

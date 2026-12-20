@@ -46,7 +46,9 @@ const running = new Set<ChildProcess>();
 let hooked = false;
 
 function killTree(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  if (!child.pid) return;
+  // A POSIX grandchild can still own the output pipe after its parent exits.
+  if (process.platform === "win32" && (child.exitCode !== null || child.signalCode !== null)) return;
   try {
     if (process.platform === "win32") {
       // taskkill /T stops the whole tree (npm -> node -> ...); child.kill() would stop only the first process
@@ -114,6 +116,7 @@ export function testCwd(root: string, cwd?: string): string {
 export const DEFAULT_TEST_TIMEOUT_SEC = 300;
 
 export async function runTestCommand(root: string, t: TestCommand, signal?: AbortSignal): Promise<TestResult> {
+  if (signal?.aborted) return { name: t.name, command: t.command, exitCode: null, timedOut: false, durationMs: 0, outputTail: "[playermind] cancelled before start", passed: false };
   const started = Date.now();
   let cwd: string;
   try {

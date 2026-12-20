@@ -90,7 +90,7 @@ Formulas:
 ```
 income/s                = rewardPerAction x actionsPerMinute / 60 + passiveIncomePerSecond
 secondsToAfford(item)   = max(0, cost - balance) / income/s     (items bought in price order)
-after each purchase      income/s = active x highest multiplier owned + passive + income from owned items
+after each purchase      income/s = active x combined multiplier + passive + income from owned items
 first-upgrade passes    when secondsToAfford(cheapest) <= patienceSeconds x 3
 first-reward passes     when 60 / actionsPerMinute (or 1 s of passive income) <= patienceSeconds
 progression wall        when one gap is >= 4x the previous gap and longer than 60 s
@@ -98,7 +98,13 @@ progression wall        when one gap is >= 4x the previous gap and longer than 6
 
 Values that would make the numbers meaningless are dropped and listed in the run's limitations: a reward or passive income that isn't a positive finite number, a negative or non-finite starting balance (treated as 0), and items whose cost is negative or not finite. Items that can't be bought within one session are reported (`unreachableAfter`).
 
-Limits: multipliers don't stack (only the highest owned counts), rebirths and upgrades written as code rather than data aren't modelled unless your test commands cover them, randomness such as egg odds isn't modelled, and the thresholds are heuristics, not research results.
+Active rewards use the highest owned multiplier or the product of owned multipliers according to `multiplierMode`. The timeline, agents, strategies, paired forecast and comparisons use the same rule. A free starter can provide income immediately. The first reward uses the earlier of the first active action and one second of available passive income. Arbitrary scripted effects and rebirth rules need dedicated tests. The thresholds are heuristics.
+
+## Drop probabilities and sampling
+
+For the rarest entry, `p = weight / sum(positive weights)`. For independent draws with replacement, the probability of at least one success in `n` draws is `1 − (1 − p)^n`. To reach target probability `q`, the minimum count is `ceil(log1p(−q) / log1p(−p))`. At 1% per attempt the median is 69 draws, the mean is 100 and the 95th percentile is 299.
+
+The forecast uses a seeded uniform pace per trial and inverse geometric sampling for the rarest drop in each priced table. P10, P50 and P90 are nearest-rank percentiles. The single-session chance of reaching every purchase uses the profile's time limit. Time to first purchase can be longer than a session. Drop experiments each have their own budget and exclude upgrade effects. Estimates reuse samples across paired variants, which reduces random variation between them. The estimates have sampling error. Use `economy` for fixed-pace closed-form odds.
 
 ## Comparisons
 
@@ -118,6 +124,8 @@ Confounders are listed: every other changed file, journeys that appear or disapp
 
 ## Invalidation and reuse
 
+New scripts, tests, Rojo mappings, enabled XML files, Rojo data filenames and analysis settings can all invalidate an earlier run. Incomplete scans prevent reuse, and missing values for even one selected profile prevent an overall comparison verdict. Verification records skipped replays and withholds fixes when coverage is incomplete.
+
 Each result stores what it depended on: content hashes of the relevant files, the engine version, the profile's hash, the environment and any overrides. Economy results also store a fingerprint of the economy model, so adding a new price anywhere invalidates them. Before reusing a result, PlayerMind re-derives all of this. If anything differs the result is stale and isn't reused, and `/playermind:verify` reruns stale offline results. Stale live results are listed so they can be repeated in Studio. The friction map doesn't count a stale run as a current verdict: it marks it as stale and says to rerun it.
 
 An inconclusive run lists what would settle it (`resolveBy`): which handlers lack checks, which part of the save contract is missing, which economy value wasn't found, and the level C command to run in Studio. Every finding also carries a `Limits` line that says what its rule can't see.
@@ -130,18 +138,20 @@ An inconclusive run lists what would settle it (`resolveBy`): which handlers lac
 
 Roblox's own playtest subagent (a Studio beta) can be used for a step. Its verdict is recorded as one observation, with a note that it can give false passes.
 
-## Economy intelligence (0.5.0)
+Shop, inventory and upgrade plans count standard Roblox Tools before and after the journey. Inventory plans add checkpoints after each step. The probe only counts Tools in Backpack and Character. Missing containers and custom inventories require UI evidence. The leaderstat probe reads finite numeric values only. These templates need a Studio session for runtime validation.
+
+## Economy intelligence
 
 `/playermind:economy` works from the same config values as the level B model and shows every number it uses.
 
 | Output | How it's computed | Assumptions |
 |---|---|---|
-| Gain per second of an item | Flat income: the item's income value. Multiplier: (reward per action × actions per minute ÷ 60) × (new multiplier − best multiplier owned before it), at the progression profile's pace | Multipliers don't stack; the highest one owned applies |
+| Gain per second of an item | Flat income: the item's income value. Multiplier: (reward per action × actions per minute ÷ 60) × (new multiplier − previous combined multiplier), at the progression profile's pace | Uses the selected multiplier rule |
 | Payback | price ÷ gain per second | Constant income |
 | Strategies | Two buyers per profile: cheapest first (shop order) and best payback first. Each buys as soon as it can afford the next item, within 50 sessions or one hour, whichever is longer | Constant pace, no breaks, every item can be bought once |
 | Sell-back loop | sell value ≥ price for the same config entry | The game lets the player buy and sell it repeatedly |
 | Drop odds | chance = weight ÷ sum of the group's weights (or the percent as written); expected opens = 1 ÷ chance; expected cost = opens × open price | Independent opens, no pity timer |
 | Robux products | Entries with a Robux price, a game pass or product id, or under a GamePasses/Products/Boosts section or a monetization file | Robux prices never enter the in-game timeline |
-| Free-to-play vs paid | Time to own every in-game item without and with the first paid multiplier | The paid multiplier applies to the per-action reward only |
+| Free-to-play vs paid | Time to own every in-game item without and with the strongest paid multiplier | The paid multiplier applies to the per-action reward only |
 
 Only the sell-back loop, a dominated flat-income item, very long drop odds and "everything bought within a quarter of a session" (config confidence high, at least 3 items with an effect) become findings. "Adds nothing" and strategy differences depend on how the game combines multipliers in code, so they stay in the economy report as calculations.

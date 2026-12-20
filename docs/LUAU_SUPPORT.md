@@ -35,6 +35,8 @@ The constant reader understands: table constructors (array, `key =` and `[key] =
 | Code built at run time (`loadstring`, `require` of a computed path) | `require` is marked `dynamic` and reported as unresolved |
 | Metatables and `__index` inheritance | a method found only through a metatable isn't resolved; a call chain through it stops (and says so) |
 | Real type checking | types are ignored; `x: number` doesn't count as a check that `x` is a number (at run time it isn't one) |
+| Explicit reward multiplier updates | Recognises forms such as `clickMultiplier *= item.Multiplier`, `clickMultiplier = clickMultiplier * item.Multiplier` and `coinMultiplier = math.max(coinMultiplier, item.Multiplier)`. Client and library code are excluded from this decision. Unclear or conflicting evidence falls back to the highest multiplier |
+| XML exports | With `readXml` enabled, selected saved instances inform the index. Script bodies in exports remain opaque |
 | Studio-only content (`.rbxl`, `.rbxm`, scripts that exist only in a place file) | not read; listed as excluded |
 
 ## When it can't read something

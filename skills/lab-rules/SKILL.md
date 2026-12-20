@@ -11,6 +11,7 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 ## Never blur what was seen with what was guessed
 - Execution levels: **A** static inspection of files, **B** deterministic checks (computed economy model, the creator's test commands), **C** live Roblox Studio playtest. Always name the level.
 - Status: **observed** (seen in a running game, level C only) > **confirmed** (parsed or computed deterministically) > **inferred** (heuristic reading of code) > **hypothetical** (a guess about players).
+- Label forecasts as seeded level B calculations. Report the profile, trial count and variation. Separate them from measured cohort rates. For imported metrics, give the eligible denominator and keep missing days unknown. Never request a player-level export.
 - Profiles (first-time, casual, collector, adversarial, ...) are test configurations with stated assumptions. Never say a profile "is" a kind of real player or predicts real behaviour. Never invent fun scores, retention, or percentages of players.
 - If nothing was run live, say so. Do not describe offline results as "playtesting".
 

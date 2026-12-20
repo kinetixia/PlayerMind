@@ -137,6 +137,60 @@ What each one can and can't tell you:
 - **Test status** in every run: PASS / FAIL only when your test commands or a live Studio run executed; BLOCKED when they couldn't; NOT_VERIFIED for a code reading or a calculation, with what it said.
 - **`maxCallDepth`** in `.playermind/config.json` (default 6, up to 32): how many function calls deep a client value is followed. When a search stops at the limit, the analysis says so instead of treating the value as checked.
 
+## 10. Session forecast
+
+Use `/playermind:economy` to find item paths. Then compare a change without editing the game.
+
+```sh
+playermind forecast --profile first-time --trials 1000 --seed 42 --spread 20 --set 'Upgrades[1].Price=30'
+playermind forecast --profile casual --set reward=2 --set passive=1 --json
+```
+
+These defaults use a uniform rate within ±20% of the first-time profile's actions per minute. Each trial holds the rate fixed for one session. Baseline and variant use the same pace and random draws. Compare first-purchase time, purchases per session and reach per item. Lowering a price may change which item comes first. The text shows up to eight milestones and eight drop groups. JSON includes up to 50 milestones and all eligible drop groups in the model. The extractor keeps up to 30 groups.
+
+Each priced drop table is a separate experiment that spends the starting balance and base earnings on that table. There is no pity system. See [the calculation](EXPERIMENTS.md#drop-probabilities-and-sampling). Estimates depend on the input model. A partial scan must be completed before forecasting.
+
+The MCP tool `playermind_forecast` accepts `profile`, `trials` (1–10,000), `seed` (0–4294967295), `spread` (0–100 percent) and `overrides` (a map of non-negative numbers). Use whole numbers for trials, seed and spread. The limit is two million item and drop steps across all trials per scenario. Overrides accept `reward`, `passive`, `start`, a unique item name or path, or a qualified path such as `src/shared/Config.luau:Upgrades[1].Price`.
+
+## 11. Aggregate cohort metrics
+
+Run `playermind init` once after upgrading to create `.playermind/imports/`. Save this synthetic example as `.playermind/imports/cohorts.csv`.
+
+```csv
+cohort,players,d1,d7,d30,sessions,session_seconds,J-onboarding,J-first-upgrade
+2026-01-01,100,30,12,4,150,45000,90,45
+2026-01-02,50,10,5,,75,22500,40,20
+```
+
+```sh
+playermind metrics cohorts.csv
+playermind metrics cohorts.csv --json
+```
+
+The same call in MCP is `playermind_metrics` with `{"file":"cohorts.csv"}`. Only a filename is accepted. Use aggregate counts, with one unique ISO date and a positive `players` count per cohort. Include one or more of the following groups.
+
+- `d1`, `d7` and `d30` are counts of returning players. Leave an unavailable day empty. Zero means the day was measured and nobody returned. The example gives D1 of 40/150 (26.67%) and D30 of 4/100 (4%).
+- Supply both `sessions` and `session_seconds` for a session-weighted mean. Use total duration in seconds. Here 67,500 seconds across 225 sessions gives 300 seconds per session.
+- Use journey IDs as headings in funnel order. Each count must stay level or decrease within the row. Here 65 of 130 players who reached onboarding reached the first upgrade. An unavailable journey is flagged. These counts cannot establish why players left.
+
+Use UTF-8 comma-separated scalars, integer counts and up to 5,000 daily cohorts in 1,000,000 bytes. Custom columns, individual records, notes and percentages are unsupported. The file stays in the imports folder until you remove it. Only aggregate summaries reach MCP. The CLI's JSON also contains the daily cohort rates.
+
+## 12. XML exports and multiplier settings
+
+Merge the desired fields into your existing `.playermind/config.json`. Preserve your exclusions and test commands.
+
+```json
+{
+  "readXml": true,
+  "maxFileBytes": 5000000,
+  "multiplierMode": "auto"
+}
+```
+
+Run `playermind analyze` again. XML reading defaults to off. `.rbxmx` and `.rbxlx` can supply buttons, prompts, remotes, spawn locations and named parts. The friction report shows counts and saved visibility. Inherited `Visible`, `Interactable` and `Enabled` flags can exclude controls from the entry points. Studio is needed to see runtime changes. Embedded scripts are counted only. Binary models and places remain unsupported. The per-file limit defaults to 1,000,000 bytes and can be raised to 20,000,000.
+
+The default `auto` multiplier rule looks for explicit assignments in game code. With missing or conflicting evidence it assumes `highest` and explains why. Set `highest` for the strongest owned effect or `stack` to multiply them together. Run `playermind verify` after changing the setting. Offline replays share one scan. When approved project commands can run, each replay checks the files again.
+
 ## Profiles
 
 ```

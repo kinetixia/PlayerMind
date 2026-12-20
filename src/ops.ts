@@ -1,6 +1,7 @@
 // High-level operations shared by the CLI and the MCP server. Each returns
 // compact text for Claude plus structured data for programs.
 
+import { timestampId } from "./util/hash.js";
 import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
@@ -55,8 +56,7 @@ export async function opAnalyze(root: string, opts: { force?: boolean } = {}): P
 
 export async function opQuery(root: string, q: { kind?: string; text?: string; file?: string }): Promise<OpResult> {
   const e = new Engine(root);
-  await e.requireInit();
-  const index = (await e.loadIndex()) ?? (await e.analyze()).index;
+  const { index } = await e.current();
   const text = q.text?.toLowerCase();
   const hits = index.mechanics.filter((m) =>
     (!q.kind || m.kind === q.kind) &&
@@ -102,7 +102,7 @@ export async function opProfiles(root: string, add?: unknown): Promise<OpResult>
   return { text: lines.join("\n"), data: profiles };
 }
 
-export async function opExperiment(root: string, o: { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean }): Promise<OpResult> {
+export async function opExperiment(root: string, o: { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal }): Promise<OpResult> {
   const e = new Engine(root);
   const res = await e.experiment(o);
   let text = runMarkdown(res.run, res.reused);
@@ -139,8 +139,8 @@ export async function opFriction(root: string, opts: { html?: boolean } = {}): P
   const { findings, index, runs, journeys, profiles, staleRuns } = await e.frictionFindings();
   const name = path.basename(e.ws.root);
   const md = frictionMarkdown(findings, index, runs, name, staleRuns);
-  const stamp = new Date().toISOString().replace(/[:]/g, "-").replace(/\.\d+Z$/, "Z");
-  const mdPath = e.ws.p("reports", `friction-${stamp}.md`);
+  const stamp = timestampId("friction");
+  const mdPath = e.ws.p("reports", `${stamp}.md`);
   await writeTextAtomic(mdPath, stripControl(md));
   const written = [path.relative(e.ws.root, mdPath)];
   if (opts.html !== false) {
@@ -150,7 +150,7 @@ export async function opFriction(root: string, opts: { html?: boolean } = {}): P
       if (c) comparisons.push(c);
     }
     const html = renderFrictionHtml({ projectName: name, index, findings, runs, staleRuns, journeys, profiles, comparisons, generatedAt: new Date().toISOString(), engineVersion: ENGINE_VERSION });
-    const htmlPath = e.ws.p("reports", `friction-${stamp}.html`);
+    const htmlPath = e.ws.p("reports", `${stamp}.html`);
     await writeTextAtomic(htmlPath, html);
     await writeTextAtomic(e.ws.p("reports", "latest.html"), html);
     written.push(path.relative(e.ws.root, htmlPath));
@@ -163,10 +163,11 @@ export async function opFriction(root: string, opts: { html?: boolean } = {}): P
   };
 }
 
-export async function opVerify(root: string, opts: { allowExec?: boolean } = {}): Promise<OpResult> {
+export async function opVerify(root: string, opts: { allowExec?: boolean; signal?: AbortSignal } = {}): Promise<OpResult> {
   const e = new Engine(root);
   const v = await e.verify(opts);
   const lines: string[] = ["# Verify"];
+  if (v.partial.length) lines.push(...v.partial.slice(0, 5), `Coverage incomplete. ${v.unverified.length} previous finding(s) could not be verified.`);
   lines.push(`Findings: ${v.resolved.length} resolved, ${v.introduced.length} new, ${v.persisting.length} still present.`);
   for (const f of v.resolved.slice(0, 10)) lines.push(`- resolved: ${f.title} (${where(f.provenance.sources[0])})`);
   for (const f of v.introduced.slice(0, 10)) lines.push(`- NEW: ${findingLine(f)}`);
@@ -179,8 +180,9 @@ export async function opVerify(root: string, opts: { allowExec?: boolean } = {})
     const cfg = await e.ws.config();
     if (cfg.tests.length && !(await isTrusted(e.ws.root, cfg.tests))) lines.push(`Test commands were NOT run because they are not approved on this machine:\n${describeCommands(cfg.tests)}\nShow them to the creator; if they agree, approve with playermind_trust_tests hash=${await testsHash(e.ws.root, cfg.tests)}.`);
   }
+  for (const s of v.skipped) lines.push(`- Skipped ${s.id}: ${s.reason}`);
   for (const s of v.staleLive) lines.push(`- live run ${s.run.id} is stale (${s.reasons.slice(0, 3).join("; ")}); rerun it in Studio with /playermind:experiment ${s.run.journeyId} ${s.run.profileId} --level C`);
-  return { text: lines.join("\n"), data: { resolved: v.resolved.length, introduced: v.introduced.length, persisting: v.persisting.length, rerun: v.rerun.map((r) => r.after.id), staleLive: v.staleLive.map((s) => s.run.id) } };
+  return { text: lines.join("\n"), data: { partial: v.partial, unverified: v.unverified.length, skipped: v.skipped, resolved: v.resolved.length, introduced: v.introduced.length, persisting: v.persisting.length, rerun: v.rerun.map((r) => r.after.id), staleLive: v.staleLive.map((s) => s.run.id) } };
 }
 
 /** Show the test commands and their approval state, or approve them when the hash matches. */
@@ -212,10 +214,17 @@ export async function opMemory(root: string): Promise<OpResult> {
 export async function opStatus(root: string): Promise<OpResult> {
   const e = new Engine(root);
   if (!(await e.ws.isInitialized())) return { text: "PlayerMind is not initialised here. Run /playermind:init.", data: { initialized: false } };
+  await e.ws.assertSafe();
   const prevIndex = await e.loadIndex();
   const { index, findings, journeys } = await e.current();
   const { profiles } = await loadProfiles(e.ws);
-  const changed = prevIndex ? index.files.filter((f) => prevIndex.files.find((p) => p.path === f.path)?.sha256 !== f.sha256).length : index.files.length;
+  const previous = new Map(prevIndex?.files.map((f) => [f.path, f.sha256]));
+  let changed = 0;
+  for (const f of index.files) {
+    if (previous.get(f.path) !== f.sha256) changed++;
+    previous.delete(f.path);
+  }
+  changed += previous.size;
   const runs = await e.listRuns();
   let stale = 0;
   for (const r of runs) if (!e.checkValidity(r.validity, index, profiles, r.profileId).valid) stale++;
@@ -229,7 +238,7 @@ export async function opStatus(root: string): Promise<OpResult> {
     `Runs: ${runs.length} (A ${byLevel("A-static")}, B ${byLevel("B-deterministic")}, C ${byLevel("C-live")}); ${stale} stale; ${awaiting.length} live run(s) awaiting observations${awaiting.length ? `: ${awaiting.map((r) => r.id).join(", ")}` : ""}.`,
     `Comparisons: ${comparisons}. Integrations: offline analysis always on; live runs need the Roblox Studio MCP in this Claude session.`,
   ];
-  return { text: lines.join("\n"), data: { stale, runs: runs.length, findings: findings.length } };
+  return { text: lines.join("\n"), data: { changed, stale, runs: runs.length, findings: findings.length } };
 }
 
 export async function opDoctor(root: string): Promise<OpResult> {
@@ -281,7 +290,7 @@ export function parseOverrides(pairs: string[]): Overrides {
     const i = p.lastIndexOf("=");
     if (i <= 0) throw new EngineError(`--set expects key=value, got ${p}`);
     const v = Number(p.slice(i + 1));
-    if (!Number.isFinite(v)) throw new EngineError(`--set value must be a number: ${p}`);
+    if (!p.slice(i + 1).trim() || !Number.isFinite(v)) throw new EngineError(`--set value must be a number: ${p}`);
     out[p.slice(0, i)] = v;
   }
   return out;

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.0 (20 December 2026)
+
+### Design and player journeys
+
+- `/playermind:forecast` compares a baseline and proposed changes with the same seeded samples. It reports session milestones, purchase time percentiles and independent odds for rare rewards.
+- `/playermind:metrics` summarises local daily cohort exports. It calculates D1, D7 and D30 with a separate eligible population for each day, session-weighted duration and losses between journey milestones.
+- `/playermind:economy` reports 50%, 90% and 95% opening counts for the rarest entry and the probability of reaching it in one session. All entries in each recognised group contribute to the denominator. Overrides accept a qualified file and path when short names collide.
+- Timelines, agents, strategies and comparisons share a multiplier rule. The default comes from explicit Luau assignments where available. An override selects the strongest multiplier or a cumulative product. A free starter can unlock an income stream.
+- Optional XML indexing reads selected instance names, relationships and visibility flags from `.rbxmx` and `.rbxlx`. Relevant entries link to their source lines. Embedded scripts stay opaque.
+- The standalone friction report adds text search, severity filtering, reset and XML counts. Its overview links follow the order of the findings. Studio plans include numeric leaderstats and Tool counts at inventory checkpoints. Runtime testing still requires Studio.
+
+### Reliability
+
+- File additions, deletions, changed settings and Rojo data filenames invalidate stale runs. A restored mtime alone no longer suffices to reuse cached content. Queries refresh the index.
+- Partial analysis blocks a positive experiment outcome and a comparison verdict. Missing profile results cannot be silently dropped. Verification reports skipped runs and unverified fixes.
+- History, impact and verification match repeated findings one at a time across line moves. Impact follows consumers of deleted modules through the earlier dependency graph. DataStore checks recognise more protected callbacks and distinguish unrelated names.
+- Offline verification reuses one source snapshot across replays. Files are read in bounded batches. Literal checks reduce unnecessary ignore-pattern matching. Large indexes and caches use compact JSON.
+
+### Local execution and privacy
+
+- Git revision tracking compares file bytes to HEAD objects without asking Git to process the working tree through clean filters. Git snapshots are bounded and scoped to the current project.
+- MCP handles cancellation by request ID and limits input lines. A notification cannot execute a tool call. Explicit false flags stay false. Approved commands requested for execution cannot be replaced by an old model result.
+- Live observations, notes and sensitive metric fields are redacted. A stopped run without observations does not count as live evidence.
+- `scripts/simulate.mjs` now edits only a temporary fixture copy. The old harness could delete an existing PlayerMind workspace. `scripts/verify-bench.mjs` measures eight offline replays after a source edit.
+
+See [usage](USAGE.md#10-session-forecast) and [local benchmark results](BENCHMARKS.md).
+
 ## 0.6.0 (18 December 2026)
 
 An audit of 0.5.0 against an outside review, point by point, with a regression test for every real defect: [AUDIT.md](AUDIT.md). Plus player agents with decision logs, and scan history. Findings on real games are unchanged (25 held-out games, identical output); speed is within noise.

@@ -1,3 +1,4 @@
+import { matchFindings } from "../compare/findings.js";
 // Scan history: a small snapshot of every analysis whose result changed, kept in
 // .playermind/history/ so two scans can be compared later (new, fixed and returning
 // findings, and how the project's files changed in between).
@@ -31,7 +32,7 @@ function idTime(name) {
 export function snapshotOf(index, findings, now = new Date()) {
     const files = {};
     for (const f of index.files)
-        if (f.kind === "luau" || f.kind === "rojo-project" || f.kind === "test")
+        if (f.kind === "luau" || f.kind === "roblox-xml" || f.kind === "rojo-project" || f.kind === "test")
             files[f.path] = f.sha256.slice(0, 12);
     const list = findings
         .map((f) => {
@@ -46,7 +47,7 @@ export function snapshotOf(index, findings, now = new Date()) {
         remotes: index.mechanics.filter((m) => m.kind === "remote").length,
         unknowns: index.unknowns.length,
     };
-    const fingerprint = sha256(JSON.stringify([ENGINE_VERSION, index.gameType.type, counts, Object.entries(files).sort(), list.map((f) => [f.id, f.severity, f.certainty])])).slice(0, 16);
+    const fingerprint = sha256(JSON.stringify([ENGINE_VERSION, index.gameType.type, index.inputHash, counts, files, list.map((f) => [f.id, f.severity, f.certainty])])).slice(0, 16);
     const snap = { format: HISTORY_FORMAT, id: snapshotId(now), at: now.toISOString(), engineVersion: ENGINE_VERSION, gameType: index.gameType.type, counts, files, findings: list, fingerprint };
     if (index.revision)
         snap.revision = index.revision;
@@ -64,7 +65,9 @@ async function names(ws) {
 }
 function valid(x) {
     const s = x;
-    return !!s && s.format === HISTORY_FORMAT && typeof s.id === "string" && Array.isArray(s.findings) && !!s.files && typeof s.files === "object";
+    return !!s && s.format === HISTORY_FORMAT && typeof s.id === "string" && typeof s.at === "string" && !!s.counts && typeof s.counts === "object"
+        && Array.isArray(s.findings) && s.findings.every((f) => typeof f?.id === "string" && typeof f.severity === "string" && typeof f.title === "string")
+        && !!s.files && typeof s.files === "object" && !Array.isArray(s.files);
 }
 /** All readable snapshots, oldest first. Files in another format or damaged ones are skipped, not fatal. */
 export async function listSnapshots(ws) {
@@ -98,13 +101,14 @@ export async function recordScan(ws, index, findings, now = new Date()) {
     return snap;
 }
 export function diffSnapshots(a, b, earlier = []) {
-    const aIds = new Set(a.findings.map((f) => f.id));
-    const bIds = new Set(b.findings.map((f) => f.id));
-    const introduced = b.findings.filter((f) => !aIds.has(f.id));
-    const fixed = a.findings.filter((f) => !bIds.has(f.id));
-    // a finding "returned" when some scan before `a` had it: it was there, went away, and is back
-    const seenBefore = new Set(earlier.flatMap((s) => s.findings.map((f) => f.id)));
-    const returned = introduced.filter((f) => seenBefore.has(f.id));
+    const { introduced, gone: fixed, persisting } = matchFindings(a.findings, b.findings);
+    const returned = [];
+    let pending = introduced;
+    for (let i = earlier.length - 1; i >= 0 && pending.length; i--) {
+        const result = matchFindings(earlier[i].findings, pending);
+        returned.push(...result.persisting);
+        pending = result.introduced;
+    }
     const added = Object.keys(b.files).filter((p) => !(p in a.files)).sort();
     const removed = Object.keys(a.files).filter((p) => !(p in b.files)).sort();
     const changed = Object.keys(b.files).filter((p) => p in a.files && a.files[p] !== b.files[p]).sort();
@@ -114,7 +118,7 @@ export function diffSnapshots(a, b, earlier = []) {
         introduced,
         fixed,
         returned,
-        persisting: b.findings.filter((f) => aIds.has(f.id)).length,
+        persisting: persisting.length,
         files: { added, removed, changed },
         counts: { from: a.counts, to: b.counts },
     };
@@ -142,6 +146,8 @@ export async function diffStored(ws, from, to) {
     const j = pick(to, -1);
     if (i < 0 || j < 0 || i >= all.length || j >= all.length)
         throw new HistoryError(`unknown scan: ${i < 0 || i >= all.length ? from : to}. Use playermind_history without arguments to list scans.`);
+    if (i >= j)
+        throw new HistoryError("Choose a starting scan earlier than the ending scan.");
     return diffSnapshots(all[i], all[j], all.slice(0, Math.min(i, j)));
 }
 export class HistoryError extends Error {

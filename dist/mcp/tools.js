@@ -2,7 +2,8 @@
 // validated before any handler runs.
 import { opInit, opAnalyze, opHistory, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, isMetric, } from "../ops.js";
 import { METRICS } from "../compare/index.js";
-import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents } from "../ops-intel.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "../ops-intel.js";
+import { opMetrics } from "../metrics.js";
 const obj = (properties = {}, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const s = (description, extra = {}) => ({ type: "string", description, maxLength: 2000, ...extra });
 const b = (description) => ({ type: "boolean", description });
@@ -32,7 +33,7 @@ export const TOOLS = [
         title: "Look up mechanics",
         description: "Return only the mechanics matching a kind, text or file, with provenance. Use instead of re-reading source files.",
         inputSchema: obj({ kind: s("Mechanic kind, e.g. currency, shop, remote, persistence, checkpoint"), text: s("Substring of the mechanic name"), file: s("Project-relative file path") }),
-        annotations: readOnly,
+        annotations: local,
         run: (root, a) => opQuery(root, { ...(a.kind ? { kind: String(a.kind) } : {}), ...(a.text ? { text: String(a.text) } : {}), ...(a.file ? { file: String(a.file) } : {}) }),
     },
     {
@@ -64,7 +65,8 @@ export const TOOLS = [
             fresh: b("Do not reuse an earlier identical result"),
         }, ["journey_id", "profile_id"]),
         annotations: { ...local, idempotentHint: false },
-        run: (root, a) => opExperiment(root, {
+        run: (root, a, signal) => opExperiment(root, {
+            signal,
             journeyId: String(a.journey_id),
             profileId: String(a.profile_id),
             level: a.level ?? "auto",
@@ -156,7 +158,7 @@ export const TOOLS = [
         description: "Re-index, report resolved/new findings and rerun stale offline experiments. allow_exec reruns configured test commands (ask the creator first).",
         inputSchema: obj({ allow_exec: b("Allow running configured test commands") }),
         annotations: { ...local, idempotentHint: false },
-        run: (root, a) => opVerify(root, { allowExec: a.allow_exec === true }),
+        run: (root, a, signal) => opVerify(root, { signal, allowExec: a.allow_exec === true }),
     },
     {
         name: "playermind_memory",
@@ -197,6 +199,31 @@ export const TOOLS = [
         inputSchema: obj(),
         annotations: local,
         run: (root) => opEconomy(root),
+    },
+    {
+        name: "playermind_forecast",
+        title: "Session forecast",
+        description: "Seeded Monte Carlo simulation of purchase timing and drops from a profile. Compare overrides with the same samples. Calculated assumptions only.",
+        inputSchema: obj({
+            profile: s("Profile id, default first-time"),
+            trials: { type: "integer", minimum: 1, maximum: 10000, description: "Simulated sessions, default 1000" },
+            seed: { type: "integer", minimum: 0, maximum: 4294967295, description: "Reproducible sample seed, default 42" },
+            spread: { type: "integer", minimum: 0, maximum: 100, description: "Uniform pace variation in percent, default 20" },
+            overrides: numMap("Optional variant prices, start, reward or passive income"),
+        }),
+        annotations: local,
+        run: (root, a) => opForecast(root, {
+            profile: a.profile, trials: a.trials, seed: a.seed,
+            spread: a.spread, set: a.overrides,
+        }),
+    },
+    {
+        name: "playermind_metrics",
+        title: "Cohort metrics",
+        description: "Read a named aggregate CSV from .playermind/imports. Return weighted retention, session length and journey funnel drop-off. Use only a creator-designated aggregate export.",
+        inputSchema: obj({ file: s("Plain CSV filename in .playermind/imports", { maxLength: 105 }) }, ["file"]),
+        annotations: local,
+        run: (root, a) => opMetrics(root, String(a.file)),
     },
     {
         name: "playermind_map",
@@ -274,6 +301,10 @@ export function validate(schema, value, at = "arguments") {
         case "integer":
             if (typeof value !== "number" || !Number.isFinite(value))
                 errs.push(`${at} must be a number`);
+            else if (schema.type === "integer" && !Number.isSafeInteger(value))
+                errs.push(`${at} must be an integer`);
+            else if (schema.maximum !== undefined && value > schema.maximum)
+                errs.push(`${at} must be <= ${schema.maximum}`);
             else if (schema.minimum !== undefined && value < schema.minimum)
                 errs.push(`${at} must be >= ${schema.minimum}`);
             break;

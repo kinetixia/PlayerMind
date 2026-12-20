@@ -12,19 +12,23 @@ import { runTestCommand, TestResult } from "./checks/tests.js";
 import { isTrusted, testsHash, describeCommands } from "./checks/trust.js";
 import { proposeJourneys } from "./journeys/index.js";
 import { loadProfiles, profileHash } from "./profiles/index.js";
-import { simulateEconomy, applyOverrides, Overrides, FORMULAS, THRESHOLDS } from "./economy/simulate.js";
+import { simulateEconomy, applyOverrides, Overrides, FORMULAS, multiplierNote, THRESHOLDS } from "./economy/simulate.js";
 import { buildLivePlan, LivePlan } from "./experiments/live.js";
 import { economyIntel, economyIntelFindings } from "./economy/intel.js";
-import { currentRevision } from "./compare/sources.js";
+import { readHead } from "./compare/sources.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
 import { ENGINE_VERSION } from "./version.js";
-import { redact, redactDeep } from "./util/redact.js";
+import { isSensitiveField, redact, redactDeep } from "./util/redact.js";
 import { verificationOf } from "./report/verdict.js";
 import { recordScan, type ScanSnapshot } from "./history/index.js";
 import type {
   EconomyModel, ExecutionLevel, ExperimentRun, Finding, Journey, MemoryFact, Observation, Outcome, Profile, ProjectIndex, Validity, Confidence, Severity,
 } from "./types.js";
+
+import { matchFindings } from "./compare/findings.js";
+
+type ExperimentOptions = { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal };
 
 export class EngineError extends Error {}
 
@@ -70,18 +74,23 @@ export class Engine {
     const cachePath = this.ws.p("cache", "files.json");
     // The cache is only an optimisation: if it's unreadable, oversized or corrupt, rebuild it.
     const cached = opts.force ? null : await readJson<CacheFile>(cachePath, 512_000_000).catch(() => null);
-    const usable = cached && cached.engineVersion === ENGINE_VERSION ? cached : null;
+    const usable = cached && cached.engineVersion === ENGINE_VERSION && Array.isArray(cached.scan) && cached.scan.every((f) => typeof f?.path === "string" && typeof f.sha256 === "string") && cached.analyses &&
+      typeof cached.analyses === "object" && !Array.isArray(cached.analyses) &&
+      Object.values(cached.analyses).every((a) => typeof a?.path === "string" && Array.isArray(a.requires) &&
+        Array.isArray(a.mechanics) && Array.isArray(a.economy) && a.facts && typeof a.facts === "object") ? cached : null;
     const previous = usable ? new Map(usable.scan.map((f) => [f.path, f])) : undefined;
-    const scan = await scanProject(this.ws.root, { exclude: config.exclude, maxFileBytes: config.maxFileBytes, ...(previous ? { previous } : {}) });
+    const head = await readHead(this.ws.root);
+    const scan = await scanProject(this.ws.root, { readXml: config.readXml, gitAlgorithm: head?.algorithm, tracked: head?.blobs, exclude: config.exclude, maxFileBytes: config.maxFileBytes, ...(previous ? { previous } : {}) });
     const cache: AnalysisCache = new Map(Object.entries(usable?.analyses ?? {}));
     const sources: SourceFile[] = scan.files.map((f) => {
       const s: SourceFile = { path: f.path, kind: f.kind, sha256: f.sha256, size: f.size };
       if (f.text !== undefined) s.text = f.text;
       return s;
     });
-    const revision = await currentRevision(this.ws.root);
+    const revision = head && head.rev + (scan.missingTracked || scan.files.some((f) => head.blobs.get(f.path) !== f.blobId) ? "+dirty" : "");
     const analysis = await analyzeProject(this.ws.root, sources, {
       cache,
+      multiplierMode: config.multiplierMode,
       excluded: scan.excluded,
       dataFiles: scan.dataFiles,
       reused: scan.files.filter((f) => f.reused).length,
@@ -89,23 +98,27 @@ export class Engine {
       loadText: (p) => readTextInside(this.ws.root, p, config.maxFileBytes),
       ...(revision ? { revision } : {}),
     });
+    analysis.index.inputHash = sha256(stableStringify({ config, dataFiles: scan.dataFiles }));
     // keep only cache entries still in use
     const inUse = new Set(analysis.analyses);
     const live = new Set<string>();
     for (const [k, v] of cache) if (inUse.has(v)) live.add(k);
-    const nextCache: CacheFile = {
-      engineVersion: ENGINE_VERSION,
-      scan: scan.files.map(({ text: _t, reused: _r, ...rest }) => ({ ...rest, reused: false }) as ScannedFile & { text?: undefined }),
-      analyses: Object.fromEntries([...cache].filter(([k]) => live.has(k))),
-    };
-    // nothing re-read and nothing dropped: the cache on disk is already this one, so skip rewriting it
-    // (Rojo project files are always re-read for their text, so compare their hashes instead)
-    const unchanged = !!usable && scan.files.every((f) => f.reused || previous?.get(f.path)?.sha256 === f.sha256) && scan.files.length === usable.scan.length && live.size === Object.keys(usable.analyses).length && cache.size === live.size;
-    if (!unchanged) await writeJsonAtomic(cachePath, nextCache);
+    const unchanged = !!usable && scan.files.every((f) => f.reused ||
+      ((f.kind === "rojo-project" || f.kind === "roblox-xml") && previous?.get(f.path)?.sha256 === f.sha256)) &&
+      scan.files.length === usable.scan.length && live.size === Object.keys(usable.analyses).length && cache.size === live.size;
+    if (!unchanged) {
+      const nextCache: CacheFile = {
+        engineVersion: ENGINE_VERSION,
+        scan: scan.files.map(({ text: _t, ...rest }) => ({ ...rest, reused: false })),
+        analyses: Object.fromEntries([...cache].filter(([k]) => live.has(k))),
+      };
+      await writeJsonAtomic(cachePath, nextCache, false);
+    }
     const findings = runStaticChecks(analysis, config.maxCallDepth ? { maxCallDepth: config.maxCallDepth } : {});
     analysis.index.contracts = codeContracts(analysis);
-    await writeJsonAtomic(this.ws.p("index.json"), analysis.index);
-    await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings } satisfies FindingsFile);
+    const pretty = scan.files.length < 500;
+    await writeJsonAtomic(this.ws.p("index.json"), analysis.index, pretty);
+    await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings } satisfies FindingsFile, pretty);
     const journeys = proposeJourneys(analysis.index, config);
     await writeJsonAtomic(this.ws.p("journeys.json"), journeys);
     // history is a convenience: a failure to store a snapshot never fails the analysis
@@ -126,8 +139,8 @@ export class Engine {
 
   validityAll(index: ProjectIndex, extra: Partial<Validity> = {}): Validity {
     const files: Record<string, string> = {};
-    for (const f of index.files) if (f.kind === "luau" || f.kind === "rojo-project" || f.kind === "test") files[f.path] = f.sha256;
-    return { engineVersion: ENGINE_VERSION, files, profileHash: "", environment: "offline", ...extra };
+    for (const f of index.files) if (f.kind === "luau" || f.kind === "rojo-project" || f.kind === "roblox-xml" || f.kind === "test") files[f.path] = f.sha256;
+    return { engineVersion: ENGINE_VERSION, files, profileHash: "", environment: "offline", fingerprints: { inputs: index.inputHash ?? "" }, ...extra };
   }
 
   validityEconomy(index: ProjectIndex, economy: EconomyModel, profile: Profile, overrides?: Overrides): Validity {
@@ -150,6 +163,13 @@ export class Engine {
       if (now === undefined) reasons.push(`${p} was removed`);
       else if (now !== h) reasons.push(`${p} changed`);
     }
+    if (v.fingerprints?.inputs) {
+      if (v.fingerprints.inputs !== index.inputHash) reasons.push("analysis settings or Rojo data files changed");
+      for (const f of index.files) {
+        if (f.kind !== "doc" && f.kind !== "config" && !Object.hasOwn(v.files, f.path)) reasons.push(`${f.path} was added`);
+      }
+    }
+    if (index.unknowns.some((s) => s.startsWith("Partial analysis:"))) reasons.push("analysis is incomplete");
     if (v.profileHash && profileId) {
       const p = profiles.find((x) => x.id === profileId);
       if (!p) reasons.push(`profile ${profileId} no longer exists`);
@@ -164,11 +184,15 @@ export class Engine {
 
   // ---------- experiments ----------
 
-  async experiment(opts: { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean }): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
+  async experiment(opts: ExperimentOptions): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
+    return this.runExperiment(opts);
+  }
+
+  private async runExperiment(opts: ExperimentOptions, snapshot?: AnalyzeResult): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
     const config = await this.requireInit();
     assertSafeId(opts.journeyId, "journey id");
     assertSafeId(opts.profileId, "profile id");
-    const { index, findings, journeys } = await this.current();
+    const { index, findings, journeys } = snapshot ?? await this.current();
     const journey = journeys.find((j) => j.id === opts.journeyId);
     if (!journey) throw new EngineError(`unknown journey ${opts.journeyId}. Available: ${journeys.map((j) => j.id).join(", ") || "none"}`);
     const { profiles } = await loadProfiles(this.ws);
@@ -178,6 +202,7 @@ export class Engine {
     const requested = opts.level ?? "auto";
 
     if (requested === "C") {
+      if (Object.keys(overrides).length) throw new EngineError("Live runs cannot apply model overrides.");
       const plan = buildLivePlan(journey, profile, index);
       const run = this.newRun(index, journey, profile, "C-live", overrides);
       run.status = "awaiting-observations";
@@ -192,7 +217,9 @@ export class Engine {
       return { run, reused: false, plan };
     }
 
-    const economyOk = !!index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond) && ["onboarding", "first-reward", "first-upgrade", "progression"].includes(journey.scenario);
+    const economyOk = !!index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond ||
+      index.economy.startingAmount >= (index.economy.items[0]?.cost ?? Infinity) || overrides.reward || overrides.passive || overrides.start) && ["onboarding", "first-reward", "first-upgrade", "progression"].includes(journey.scenario);
+    if (Object.keys(overrides).length && (!economyOk || requested === "A")) throw new EngineError("Overrides require an economy calculation at level B.");
     const covering = config.tests.filter((t) => t.covers?.includes(journey.scenario));
     const notes: string[] = [];
     let execOk = false;
@@ -214,7 +241,7 @@ export class Engine {
     }
 
     // reuse a still-valid identical run
-    if (!opts.fresh && !needsApproval) {
+    if (!opts.fresh && !needsApproval && !execOk) {
       const prior = await this.findReusable(journey.id, profile.id, level, overrides, index, profiles);
       if (prior) return { run: prior, reused: true };
     }
@@ -262,16 +289,21 @@ export class Engine {
         run.limitations.push(
           "Computed from constants in source plus this profile's assumed pace; not observed in a running game.",
           ...FORMULAS,
+          multiplierNote(model.multiplierMode),
           ...index.economy.notes,
           ...r.ignored.map((x) => `Ignored value: ${x}`),
         );
         const v = this.validityEconomy(index, index.economy, profile, overrides);
         // static observations above depend on all files too
-        run.validity = { ...v, files: { ...this.validityAll(index).files, ...v.files } };
+        run.validity = { ...v, files: run.validity.files, fingerprints: { ...run.validity.fingerprints, ...v.fingerprints } };
       }
       if (covering.length > 0 && execOk) {
         const results: TestResult[] = [];
-        for (const t of covering) results.push(await runTestCommand(this.ws.root, t));
+        for (const t of covering) {
+          opts.signal?.throwIfAborted();
+          results.push(await runTestCommand(this.ws.root, t, opts.signal));
+        }
+        opts.signal?.throwIfAborted();
         for (const r of results) {
           run.observations.push({ at: new Date().toISOString(), level: "B-deterministic", source: `test:${r.name}`, summary: `${r.passed ? "PASSED" : r.timedOut ? "TIMED OUT" : "FAILED"} (exit ${r.exitCode}, ${r.durationMs} ms)`, data: { outputTail: r.outputTail, exitCode: r.exitCode, timedOut: r.timedOut, passed: r.passed }, status: "confirmed" });
         }
@@ -294,6 +326,11 @@ export class Engine {
       }
     }
     if (journey.unknowns.length) run.limitations.push(...journey.unknowns.map((u) => `Unknown: ${u}`));
+    if (index.unknowns.some((s) => s.startsWith("Partial analysis:"))) {
+      run.limitations.push("Partial analysis. Resolve scan warnings and repeat the experiment before relying on it.");
+      if (outcome === "pass") outcome = "inconclusive";
+      confidence = "low";
+    }
     if (outcome === "inconclusive") run.resolveBy = howToResolve(journey, profile, index, level);
     run.outcome = outcome;
     run.status = outcome === "inconclusive" ? "inconclusive" : "completed";
@@ -337,7 +374,7 @@ export class Engine {
     await this.ws.assertSafe();
     assertSafeId(id, "run id");
     const run = await readJson<ExperimentRun>(this.ws.p("runs", `${id}.json`));
-    if (!run) throw new EngineError(`run not found: ${id}`);
+    if (!run || run.id !== id) throw new EngineError(`run not found: ${id}`);
     return run;
   }
 
@@ -366,12 +403,12 @@ export class Engine {
     const run = await this.loadRun(runId);
     if (run.level !== "C-live") throw new EngineError("observations can only be added to live (level C) runs; offline runs record their own evidence");
     if (run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is already finished`);
-    if (!obs.source || !obs.summary) throw new EngineError("source and summary are required");
+    if (!obs.source?.trim() || !obs.summary?.trim()) throw new EngineError("source and summary are required");
     const o: Observation = {
       at: new Date().toISOString(),
       level: "C-live",
-      source: redact(obs.source.slice(0, 120)),
-      summary: redact(obs.summary.slice(0, 2000)),
+      source: redact(obs.source).slice(0, 120),
+      summary: redact(obs.summary).slice(0, 2000),
       status: obs.status === "inferred" ? "inferred" : "observed",
     };
     if (obs.data) {
@@ -386,15 +423,21 @@ export class Engine {
 
   async finishRun(runId: string, outcome: Outcome, notes?: string, metrics?: Record<string, number | string>): Promise<ExperimentRun> {
     const run = await this.loadRun(runId);
-    if (run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
+    if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
     if (!["pass", "fail", "inconclusive", "not-run"].includes(outcome)) throw new EngineError("outcome must be pass|fail|inconclusive|not-run");
     const observed = run.observations.filter((o) => o.status === "observed");
     if (observed.length === 0 && outcome !== "not-run") {
       run.limitations.push("No live observations were recorded, so the outcome was set to inconclusive.");
       outcome = "inconclusive";
     }
-    if (metrics) for (const [k, v] of Object.entries(metrics)) if (typeof v === "number" || typeof v === "string") run.metrics[k.slice(0, 64)] = v;
-    if (notes) run.limitations.push(`Notes: ${notes.slice(0, 1000)}`);
+    for (const [k, v] of Object.entries(metrics ?? {})) {
+      if (["__proto__", "prototype", "constructor"].includes(k)) continue;
+      const key = redact(k).slice(0, 64);
+      if (isSensitiveField(k)) run.metrics[key] = "[REDACTED]";
+      else if (typeof v === "string") run.metrics[key] = redact(v).slice(0, 500);
+      else if (Number.isFinite(v)) run.metrics[key] = v;
+    }
+    if (notes) run.limitations.push(`Notes: ${redact(notes).slice(0, 1000)}`);
     run.outcome = outcome;
     run.status = outcome === "not-run" ? "failed" : outcome === "inconclusive" ? "inconclusive" : "completed";
     run.confidence = observed.length >= 3 && outcome !== "inconclusive" ? "medium" : "low";
@@ -440,7 +483,11 @@ export class Engine {
     const stale: { fact: MemoryFact; reasons: string[] }[] = [];
     for (const f of facts) {
       const runId = f.evidence[0];
-      const run = runId ? await readJson<ExperimentRun>(this.ws.p("runs", `${runId}.json`)) : null;
+      const run = runId ? await this.loadRun(runId).catch(() => null) : null;
+      if (!run) {
+        stale.push({ fact: f, reasons: ["source run is missing or unreadable"] });
+        continue;
+      }
       const check = this.checkValidity(f.validity, index, profiles, run?.profileId);
       if (check.valid) valid.push(f);
       else stale.push({ fact: f, reasons: check.reasons });
@@ -450,26 +497,28 @@ export class Engine {
 
   // ---------- verify ----------
 
-  async verify(opts: { allowExec?: boolean } = {}): Promise<{
-    resolved: Finding[]; persisting: Finding[]; introduced: Finding[]; rerun: { before: ExperimentRun; after: ExperimentRun }[]; staleLive: { run: ExperimentRun; reasons: string[] }[];
+  async verify(opts: { allowExec?: boolean; signal?: AbortSignal } = {}): Promise<{
+    partial: string[]; unverified: Finding[];
+    skipped: { id: string; reason: string }[]; resolved: Finding[]; persisting: Finding[]; introduced: Finding[]; rerun: { before: ExperimentRun; after: ExperimentRun }[]; staleLive: { run: ExperimentRun; reasons: string[] }[];
   }> {
     await this.requireInit();
     const before = await readJson<FindingsFile>(this.ws.p("findings.json"));
     const runs = await this.listRuns();
-    const { findings } = await this.analyze();
-    const prevIds = new Set((before?.findings ?? []).map((f) => f.id));
-    const nowIds = new Set(findings.map((f) => f.id));
-    const resolved = (before?.findings ?? []).filter((f) => !nowIds.has(f.id));
-    const persisting = findings.filter((f) => prevIds.has(f.id));
-    const introduced = findings.filter((f) => !prevIds.has(f.id));
-    const index = (await this.loadIndex())!;
+    const analysis = await this.analyze();
+    const { findings, index } = analysis;
+    const partial = index.unknowns.filter((s) => s.startsWith("Partial analysis:"));
+    const { introduced, persisting, gone } = matchFindings(before?.findings ?? [], findings);
+    const resolved = partial.length ? [] : gone;
+    const unverified = partial.length ? gone : [];
     const { profiles } = await loadProfiles(this.ws);
     // latest run per (journey, profile, level, overrides)
     const latest = new Map<string, ExperimentRun>();
     for (const r of runs) latest.set(`${r.journeyId}|${r.profileId}|${r.level}|${stableStringify(r.validity.overrides ?? {})}`, r);
+    const skipped: { id: string; reason: string }[] = [];
     const rerun: { before: ExperimentRun; after: ExperimentRun }[] = [];
     const staleLive: { run: ExperimentRun; reasons: string[] }[] = [];
     for (const r of latest.values()) {
+      opts.signal?.throwIfAborted();
       if (r.status === "awaiting-observations") continue;
       const check = this.checkValidity(r.validity, index, profiles, r.profileId);
       if (check.valid) continue;
@@ -479,13 +528,16 @@ export class Engine {
       }
       try {
         const lvl: LevelRequest = r.level === "B-deterministic" ? "B" : "A";
-        const res = await this.experiment({ journeyId: r.journeyId, profileId: r.profileId, level: lvl, overrides: r.validity.overrides ?? {}, allowExec: !!opts.allowExec, fresh: true });
+        // Offline replays share the same source snapshot. Approved commands
+        // can change the project and require a fresh scan for each rerun.
+        const res = await this.runExperiment({ journeyId: r.journeyId, profileId: r.profileId, level: lvl, overrides: r.validity.overrides ?? {}, allowExec: !!opts.allowExec, signal: opts.signal, fresh: true }, opts.allowExec ? undefined : analysis);
         rerun.push({ before: r, after: res.run });
-      } catch {
-        // journey may no longer exist; that is reported through findings/journeys
+      } catch (e) {
+        opts.signal?.throwIfAborted();
+        skipped.push({ id: r.id, reason: e instanceof EngineError ? e.message : "rerun failed" });
       }
     }
-    return { resolved, persisting, introduced, rerun, staleLive };
+    return { resolved, persisting, introduced, rerun, staleLive, skipped, partial, unverified };
   }
 
   // ---------- friction ----------
@@ -525,7 +577,7 @@ export class Engine {
 }
 
 export function economyFingerprint(e: EconomyModel): string {
-  return sha256(stableStringify({ s: e.startingAmount, r: e.rewardPerAction ?? null, p: e.passiveIncomePerSecond ?? null, i: e.items.map((i) => [i.path, i.cost]) })).slice(0, 16);
+  return sha256(stableStringify(e)).slice(0, 16);
 }
 
 function projectName(root: string): string {
@@ -672,10 +724,10 @@ function economyFindings(index: ProjectIndex, profiles: Profile[]): Finding[] {
       severity: "medium",
       profiles: ["progression", "casual"],
       scenario: "progression",
-      evidence: `With constant income, the wait before "${wall.at}" is ${wall.ratio}x the previous wait (threshold ${THRESHOLDS.wallGapRatio}x).`,
+      evidence: `In the purchase model, the wait before "${wall.at}" is ${wall.ratio}x the previous wait (threshold ${THRESHOLDS.wallGapRatio}x).`,
       provenance: { sources: e.items.filter((i) => i.name === wall!.at).map((i) => i.source).slice(0, 1), method: "economy-model", confidence: "low", status: "inferred" },
       level: "B-deterministic",
-      suggestedFix: "Smooth the price curve, add an intermediate item, or make sure the previous upgrade increases income enough to bridge the gap (the model assumes constant income).",
+      suggestedFix: "Smooth the price curve, add an intermediate item, or make sure the previous upgrade increases income enough to bridge the gap (check the multiplier rule and item effects).",
       retest: "/playermind:experiment J-progression progression",
     });
   }

@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     18 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 22 tools, no network listener
+ ├─ skills/                     20 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 24 tools, no network listener
         │
         ▼
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
@@ -11,6 +11,7 @@ Claude Code
         │
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
    ├─ scan/scanner.ts       walk files: .gitignore, user excludes, secret deny-list, no symlink following
+   ├─ scan/xml.ts           optional bounded reader of exported Roblox instances and saved flags
    ├─ scan/rojo.ts          *.project.json → instance paths
    ├─ luau/lexer.ts         tokenizer (comments/strings never leak into code matching)
    ├─ luau/table.ts         constant tables without execution (arithmetic folding, field assignments)
@@ -25,6 +26,8 @@ Claude Code
    ├─ economy/simulate.ts   level B economy model and overrides
    ├─ economy/intel.ts      payback per item, buying strategies per profile, sell-back loops,
                             drop odds, Robux products kept apart, free-to-play vs paid
+   ├─ economy/forecast.ts   paired simulations, milestones and independent drop draws
+   ├─ metrics.ts            aggregate CSV validation, eligible cohorts and ordered funnel
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes
@@ -38,11 +41,12 @@ Claude Code
 
 ## Storage
 
-Everything lives in the project's `.playermind/` folder, which has its own `.gitignore` containing `*`:
+Analysis data lives in the project's `.playermind/` folder, which has its own `.gitignore` containing `*`:
 
 | Path | Contents |
 |---|---|
-| `config.json` | exclusions, file size limit, creator test commands |
+| `config.json` | exclusions, file size, XML opt-in, multiplier policy, call depth, creator tests |
+| `imports/*.csv` | creator-supplied aggregate data read only on explicit request |
 | `index.json` | latest project index (mechanics, requires, economy, unknowns) |
 | `findings.json` | latest static findings and the file hashes they were computed from |
 | `journeys.json` | proposed journeys |
@@ -55,6 +59,14 @@ Everything lives in the project's `.playermind/` folder, which has its own `.git
 | `history/scan-*.json` | one snapshot per analysis whose result changed (finding ids, rules, locations, file hashes; no source) |
 
 JSON files are written atomically (temp file + rename) with mode 0600. SQLite was considered and rejected for the MVP: the data is small, JSON keeps Node built-ins as the only dependency, and runs stay readable and diffable.
+
+## Evidence and comparisons
+
+An input hash covers the effective settings and Rojo data filenames. Run validity also checks additions and removals, profile content and the full economy model. Offline verification replays every stale scenario against a shared analysis. Approved commands can write files, so execution-enabled replays rescan. Impact follows dependencies in both revisions so a removed module still has known consumers.
+
+History, impact and verification use `compare/findings.ts`. They pair exact IDs first, then consume one matching rule, filename and title per occurrence. A line move can preserve a finding. A renamed file can still appear as two changes.
+
+The MCP server serialises operations. It tracks cancellation by request ID while reading the stream and discards oversized lines until the next newline. Commands with execution enabled receive an abort signal on disconnect.
 
 ## How a call chain is found
 
@@ -74,6 +86,6 @@ A chain stops at the first function that checks the value, at a call it can't re
 - **No runtime dependencies.** The MCP server is a small JSON-RPC implementation over stdio (initialize, tools/list, tools/call, ping). Fewer dependencies means less supply-chain risk for a tool that reads source code.
 - **No Studio bridge.** Live runs go through Roblox's official Studio MCP, driven by Claude. PlayerMind contributes the protocol, the probes and the evidence store.
 - **Deterministic first.** Mechanics come from tokens and parsed constants. Keyword hints are allowed but always labelled `inferred`.
-- **Incremental.** The scanner reuses files whose size and mtime are unchanged. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis. The cache file is only rewritten when something changed. Call sites (used to see whether a caller wraps a DataStore call in `pcall`) are stored as one compact string per file.
+- **Incremental.** Source reuse checks path, kind, size, mtime and ctime. Rojo and enabled XML are read each time. The scanner reserves its budget in traversal order and reads batches of up to 12 files. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis. The cache file is only rewritten when something changed. Call sites (used to see whether a caller wraps a DataStore call in `pcall`) are stored as one compact string per file.
 - **Small context.** Tools return compact text with ids and `file:line` pointers. `playermind_query` and `playermind_memory` let Claude fetch only what it needs.
 - **Cross-platform.** Paths are normalised to forward slashes internally. Path checks reject drive letters, UNC paths and `..` on every platform, and processes are spawned without a shell.

@@ -11,7 +11,7 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | You ask | PlayerMind does | How sure it is |
 |---|---|---|
 | `/playermind:start` | First run: sets up, analyses, and shows the three findings that matter most with evidence and a proposed fix | Each finding has a certainty (CONFIRMED, LIKELY, POTENTIAL or NOT_VERIFIED) and says what it rests on; nothing is called reproduced unless a live run did it |
-| `/playermind:analyze` | Indexes Luau + Rojo files, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
+| `/playermind:analyze` | Indexes Luau, Rojo and optionally Roblox XML exports, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
 | `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
 | `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP. PASS or FAIL only when something ran; a reading or a calculation is NOT_VERIFIED |
 | `/playermind:friction` | Writes a friction map (Markdown + an offline HTML page) | Severity, affected profiles, evidence, confidence, fix and retest steps for each finding |
@@ -19,6 +19,8 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
 | `/playermind:security` | Exploits grouped as confirmed in code, possible, or reproduced live. Follows client values across modules (`Remote -> Inventory.add -> Inventory.store -> write`), reads Knit services, data tables, receipts, admin remotes | Each finding has `file:line`, the full path, what an attacker needs, what they get, and a fix. "Reproduced" only comes from a live run |
 | `/playermind:economy` | Payback per item, shop order vs best buying order per profile, sell-back loops, egg and drop odds, Robux products kept apart, free-to-play vs paid | Every number shows its formula and assumptions. Calculated from config, not from players |
+| `/playermind:forecast` | Simulates variable pace and drop chances. Compare two prices using the same sample of sessions | Seeded model with P10, P50 and P90 timing and explicit assumptions |
+| `/playermind:metrics` | Reads daily cohort counts from a local CSV and reports D1/D7/D30, mean session time and losses between journey steps | Only supplied observations count. A blank day stays unknown |
 | `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
 | `/playermind:impact` | What an update touches: changed files, systems that depend on them, security findings resolved or new, broken requires, economy values that moved | Static comparison of two revisions; says what to retest live |
 | `/playermind:swarm` | Six player types (new, casual, competitive, exploit hunter, free-to-play, advanced) look at the same evidence with their own strategy | Every line is tagged code, calculated, hypothesis, seen live or live test needed. Nobody plays |
@@ -27,7 +29,20 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
-## Measured on real games
+## Try the 0.7.0 forecast
+
+Try a price change on a copy of the bundled simulator. Run these commands from the plugin directory with Node.js 20 or newer. The example creates a disposable game folder and uses the bundled CLI.
+
+```sh
+game=$(mktemp -d)
+cp -R test/fixtures/simulator/. "$game/"
+node dist/cli.js init --root "$game"
+node dist/cli.js forecast --root "$game" --seed 42 --trials 1000 --set 'Upgrades[1].Price=30'
+```
+
+The forecast shows both prices with the same sampled player speeds. For a measured funnel, use your own aggregate CSV. The [usage guide](USAGE.md#10-session-forecast) covers both commands and the optional XML reader. The [local benchmarks](BENCHMARKS.md) cover fixtures and synthetic scale tests.
+
+## Earlier measurements on real games
 
 Version 0.6.0 ([AUDIT.md](AUDIT.md)): every point of an outside review checked against the code; 6 real defects fixed with regression tests (the worst: test commands that kept running after PlayerMind stopped, and a linked profile file that leaked the start of any readable file). The held-out benchmark reproduces exactly from pinned commits (`node scripts/repro.mjs bench/set6.json`, 25 of 25 games).
 
@@ -42,7 +57,7 @@ Version 0.4.0, on 61 games:
 
 - **50%** of findings were correct on games PlayerMind had never seen (14 of 28, checked by hand). Security findings were right 14 of 14 times.
 - **830 of 830** planted bugs found, with **0** false alarms on 774 correct versions of the same code.
-- **27%** of player journeys get a pass or fail without playing: 74% of economy journeys, 2% of the ones that need a live test.
+- **27%** of journeys had a raw offline outcome in that version. Coverage was 74% for economy journeys and 2% for journeys that need a live test.
 - A median of **0.25 s** to analyse a game and **0.07 s** to re-check it. The summary Claude reads is a median of **95×** smaller than the code.
 
 After 0.4.0: **38% fewer findings** on the same 61 games (108 to 67) with no security finding lost, mostly from DataStore calls that every caller already wraps in `pcall`.

@@ -4,7 +4,8 @@ import { stripControl } from "./util/redact.js";
 import * as path from "node:path";
 import { promises as fs } from "node:fs";
 import { opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
-import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents } from "./ops-intel.js";
+import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
+import { opMetrics } from "./metrics.js";
 import { ENGINE_VERSION } from "./version.js";
 const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
 
@@ -26,6 +27,8 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   trust-tests [HASH]            show the configured test commands; approve them with their HASH
   security                      security report: confirmed in code / possible / reproduced live
   economy                       payback, useless upgrades, buying strategies, loops, drop odds, free-to-play
+  forecast [--profile ID] [--trials N] [--seed N] [--spread PERCENT] [--set key=value]...
+  metrics FILE.csv              aggregate retention, sessions and journey funnel from .playermind/imports
   map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
   impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
   swarm                         six player agents read the same evidence with different goals
@@ -37,18 +40,21 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
 Global: --root DIR  --json`;
 const BOOL = new Set(["force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 export function parseArgs(argv) {
-    const a = { _: [], flags: {}, multi: {} };
+    const a = { _: [], flags: Object.create(null), multi: Object.create(null) };
     for (let i = 0; i < argv.length; i++) {
         const t = argv[i];
         if (t.startsWith("--")) {
             const eq = t.indexOf("=");
             const key = eq > 0 ? t.slice(2, eq) : t.slice(2);
             if (BOOL.has(key)) {
-                a.flags[key] = true;
+                const literal = eq > 0 ? t.slice(eq + 1) : "true";
+                if (literal !== "true" && literal !== "false")
+                    throw new Error(`--${key} expects true or false`);
+                a.flags[key] = literal === "true";
                 continue;
             }
             const val = eq > 0 ? t.slice(eq + 1) : argv[++i];
-            if (val === undefined)
+            if (val === undefined || (eq < 0 && val.startsWith("--")))
                 throw new Error(`--${key} needs a value`);
             a.flags[key] = val;
             (a.multi[key] ??= []).push(val);
@@ -166,6 +172,27 @@ export async function main(argv) {
             case "economy":
                 res = await opEconomy(root);
                 break;
+            case "forecast": {
+                const numeric = (key) => {
+                    const value = str(args, key);
+                    if (value === undefined)
+                        return undefined;
+                    if (!value.trim())
+                        throw new Error(`--${key} needs a number`);
+                    return Number(value);
+                };
+                res = await opForecast(root, {
+                    profile: str(args, "profile"), trials: numeric("trials"), spread: numeric("spread"), seed: numeric("seed"),
+                    set: parseOverrides(args.multi.set ?? []),
+                });
+                break;
+            }
+            case "metrics": {
+                if (rest.length !== 1)
+                    throw new Error("usage: metrics FILE.csv");
+                res = await opMetrics(root, rest[0]);
+                break;
+            }
             case "map": {
                 const f = str(args, "file"), r = str(args, "remote");
                 res = await opMap(root, { ...(f ? { file: f } : {}), ...(r ? { remote: r } : {}) });

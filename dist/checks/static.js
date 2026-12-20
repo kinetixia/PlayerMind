@@ -19,7 +19,7 @@ const RULE_LIMITS = {
     "monetization/receipt-grants-missing-player": "Recognises an if-not-player branch that returns PurchaseGranted inside the ProcessReceipt callback in the same file.",
     "monetization/receipt-not-idempotent": "Looks for PurchaseId anywhere in the callback (also inside strings). Only callbacks that return PurchaseGranted themselves are checked; one that hands the whole receipt to a helper is skipped, because the helper may deduplicate.",
     "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
-    "data/unprotected-datastore-call": "pcall is followed in the same file and through functions handed to pcall anywhere. Callers several steps away aren't, which is why calls inside named functions are only inferred.",
+    "data/unprotected-datastore-call": "Checks pcall callbacks and aliases in the same file, and through resolved require aliases. Dynamic registration and ambiguous names can obscure the caller.",
     "data/loaded-never-saved": "Session libraries are recognised by name (ProfileStore, ProfileService, DataStore2 and others). Saving through an unrecognised wrapper isn't seen.",
     "data/no-save-on-leave": "Looks for save calls in files with a PlayerRemoving handler. Saves triggered indirectly, e.g. through events, aren't followed.",
     "data/no-bindtoclose": "Looks for game:BindToClose anywhere in the project. Whether it actually waits for the saves needs a live shutdown test.",
@@ -384,18 +384,40 @@ export function runStaticChecks(pa, opts = {}) {
     const dsCalls = facts.flatMap(({ path, f }) => f.dataStoreCalls.map((c) => ({ ...c, path })));
     const usesSessionLib = facts.some(({ f }) => f.usesSessionLibrary) || analyses.some((a) => a.library && a.facts.dataStoreCalls.length > 0);
     const libraryFiles = new Set(analyses.filter((a) => a.library).map((a) => a.path));
-    // functions the project hands to pcall somewhere (pcall(io.readV1), pcall(backupWriter, ...)), plus their aliases
-    const pcalled = new Set(analyses.flatMap((a) => a.facts.pcallTargets ?? []));
-    const aliasPairs = analyses.flatMap((a) => a.facts.nameAliases ?? []);
-    for (let changed = true; changed;) {
-        changed = false;
-        for (const [a, b] of aliasPairs)
-            if (pcalled.has(a) && !pcalled.has(b)) {
-                pcalled.add(b);
-                changed = true;
-            }
+    // Scope protected callbacks to their file or the actual imported module.
+    // A pcall(save) elsewhere says nothing about a local function also named save.
+    const protectedTargets = new Set();
+    const imports = new Map();
+    for (const edge of index.requires) {
+        if (edge.alias && edge.status === "resolved" && edge.resolvedTo)
+            imports.set(`${edge.from}\0${edge.alias}`, edge.resolvedTo);
     }
-    const callerSafe = protectedByCallers(analyses, pcalled, new Set(dsCalls.filter((c) => c.fn && !c.protected && !pcalled.has(c.fn)).map((c) => c.fn)));
+    for (const a of analyses) {
+        if (!a.facts.pcallTargets?.length)
+            continue;
+        const aliases = new Map();
+        for (const [alias, name] of a.facts.nameAliases ?? []) {
+            if (!aliases.has(alias))
+                aliases.set(alias, []);
+            aliases.get(alias).push(name);
+        }
+        const names = new Set();
+        for (const target of a.facts.pcallTargets) {
+            const parts = target.split(".");
+            const name = parts.at(-1);
+            const module = parts.length > 1 && imports.get(`${a.path}\0${parts[0]}`);
+            if (module)
+                protectedTargets.add(`${module}\0${name}`);
+            else
+                names.add(name);
+        }
+        for (const name of names) {
+            protectedTargets.add(`${a.path}\0${name}`);
+            for (const alias of aliases.get(name) ?? [])
+                names.add(alias);
+        }
+    }
+    const callerSafe = protectedByCallers(analyses, protectedTargets, new Set(dsCalls.flatMap((c) => c.fn && !c.protected ? [c.fn] : [])), imports);
     // one finding per file and enclosing function, listing every unprotected call in it
     const groups = new Map();
     for (const c of dsCalls) {
@@ -405,7 +427,7 @@ export function runStaticChecks(pa, opts = {}) {
         // every call of the enclosing function (in its own file, or through a require of its module) is protected
         if (c.fn && callerSafe(c.path, c.fn))
             continue;
-        if (c.protected || (c.fn && pcalled.has(c.fn)))
+        if (c.protected)
             continue;
         const key = `${c.path}|${c.fn ?? ""}`;
         const g = groups.get(key);
@@ -443,7 +465,8 @@ export function runStaticChecks(pa, opts = {}) {
     const loads = dsCalls.filter((c) => !c.memory && c.method === "GetAsync");
     // Only session-style saving (save when the player leaves) loses data on shutdown;
     // games that write immediately on every change don't need BindToClose.
-    const leaveSaves = saves.filter((s) => facts.find((x) => x.path === s.path)?.f.playerRemoving);
+    const leaveHandlers = new Set(facts.filter((x) => x.f.playerRemoving).map((x) => x.path));
+    const leaveSaves = saves.filter((s) => leaveHandlers.has(s.path));
     if (!usesSessionLib && leaveSaves.length > 0 && !facts.some(({ f }) => f.bindToClose)) {
         out.push(finding({
             rule: "data/no-bindtoclose",
@@ -700,9 +723,9 @@ export function moduleNameOf(file) {
  * A function counts as protected by its callers when it has at least one caller and every caller
  * is protected (pcall around it, or inside a function that is itself protected this way).
  * Callers are looked for in the function's own file (except calls through another module's
- * require alias) and in any file that calls it through an alias named after its module.
+ * require alias) and in modules with a resolved require alias. Unresolved aliases fall back to the module name.
  */
-export function protectedByCallers(analyses, pcalled, asked = new Set()) {
+export function protectedByCallers(analyses, pcalled, asked = new Set(), imports = new Map()) {
     // One pass groups call sites by callee as packed numbers (file index, site index); site objects
     // are only built for the callees reached breadth-first from the functions asked about.
     const packed = new Map();
@@ -728,12 +751,12 @@ export function protectedByCallers(analyses, pcalled, asked = new Set()) {
                     const [, qual = "", fn = "", prot, ext] = lines[Math.floor(ref / 4096)][ref % 4096].split("\t");
                     const site = { file: a.path, qual, fn, prot: prot === "1", ext: ext === "1" };
                     // by callee and file (calls in the function's own file) and by callee and qualifier (calls through a require alias)
-                    for (const k of [`${callee}\u0000f${a.path}`, `${callee}\u0000q${qual}`]) {
-                        let list = byCallee.get(k);
-                        if (!list)
-                            byCallee.set(k, (list = []));
-                        list.push(site);
-                    }
+                    const target = site.ext ? imports.get(`${a.path}\0${qual}`) : undefined;
+                    const destination = target ? `f${target}` : site.ext ? `q${qual}` : `f${a.path}`;
+                    const k = `${callee}\u0000${destination}`;
+                    if (!byCallee.has(k))
+                        byCallee.set(k, []);
+                    byCallee.get(k).push(site);
                     if (fn && !indexed.has(fn))
                         next.push(fn);
                 }
@@ -745,15 +768,13 @@ export function protectedByCallers(analyses, pcalled, asked = new Set()) {
     const memo = new Map();
     const sitesOf = (file, fn) => {
         const mod = moduleNameOf(file);
-        const own = (byCallee.get(`${fn}\u0000f${file}`) ?? []).filter((s) => !(s.ext && s.qual !== mod));
+        const own = byCallee.get(`${fn}\u0000f${file}`) ?? [];
         const viaAlias = (byCallee.get(`${fn}\u0000q${mod}`) ?? []).filter((s) => s.file !== file);
         return [...own, ...viaAlias];
     };
     // fixpoint: start from "not safe" and only ever add, so recursion and cycles end
     const pending = new Set();
     const safe = (file, fn, depth = 0) => {
-        if (pcalled.has(fn))
-            return true;
         const key = `${file}|${fn}`;
         const known = memo.get(key);
         if (known !== undefined)
@@ -762,14 +783,12 @@ export function protectedByCallers(analyses, pcalled, asked = new Set()) {
             return false;
         pending.add(key);
         const sites = sitesOf(file, fn);
-        const ok = sites.length > 0 && sites.every((s) => s.prot || (s.fn !== "" && s.fn !== fn && safe(s.file, s.fn, depth + 1)));
+        const ok = (sites.length > 0 || pcalled.has(`${file}\0${fn}`)) && sites.every((s) => s.prot || (s.fn !== "" && s.fn !== fn && safe(s.file, s.fn, depth + 1)));
         pending.delete(key);
         memo.set(key, ok);
         return ok;
     };
     return (file, fn) => {
-        if (pcalled.has(fn))
-            return true;
         index(new Set([fn]));
         return safe(file, fn);
     };

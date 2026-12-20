@@ -112,17 +112,21 @@ export async function readFileNoFollow(file, max, opts = {}) {
     }
 }
 /** Atomic JSON write: temp file in the same dir, then rename. */
-export async function writeJsonAtomic(file, data) {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-    await fs.rename(tmp, file);
+export async function writeJsonAtomic(file, data, pretty = true) {
+    await writeTextAtomic(file, JSON.stringify(data, null, pretty ? 2 : 0) + "\n");
 }
 export async function writeTextAtomic(file, text) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-    await fs.writeFile(tmp, text, { encoding: "utf8", mode: 0o600 });
-    await fs.rename(tmp, file);
+    try {
+        await fs.writeFile(tmp, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        await fs.rename(tmp, file);
+    }
+    catch (e) {
+        if (e.code !== "EEXIST")
+            await fs.unlink(tmp).catch(() => { });
+        throw e;
+    }
 }
 /**
  * Read a JSON file PlayerMind owns. Symlinks are refused (a hostile project

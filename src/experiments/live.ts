@@ -32,12 +32,30 @@ for i, p in ipairs(Players:GetPlayers()) do
   local ls = p:FindFirstChild("leaderstats")
   if ls then
     for _, v in ipairs(ls:GetChildren()) do
-      if v:IsA("ValueBase") then stats[v.Name] = v.Value end
+      if (v:IsA("IntValue") or v:IsA("NumberValue")) and math.abs(v.Value) < math.huge then
+        stats[v.Name] = v.Value
+      end
     end
   end
   out[i] = stats
 end
 return HttpService:JSONEncode(out)`;
+
+/** Counts only Tools in the standard Roblox containers, without inventory or player identifiers. */
+export const PROBE_INVENTORY = `-- PlayerMind read-only probe: inventory counts
+local function countTools(container)
+  if not container then return nil end
+  local count = 0
+  for _, child in ipairs(container:GetChildren()) do
+    if child:IsA("Tool") then count += 1 end
+  end
+  return count
+end
+local out = {}
+for i, player in ipairs(game:GetService("Players"):GetPlayers()) do
+  out[i] = {stored = countTools(player:FindFirstChildOfClass("Backpack")), equipped = countTools(player.Character)}
+end
+return game:GetService("HttpService"):JSONEncode(out)`;
 
 /** Read-only probe: lists RemoteEvents/RemoteFunctions by path. */
 export const PROBE_REMOTES = `-- PlayerMind read-only probe: list remotes
@@ -53,6 +71,7 @@ return game:GetService("HttpService"):JSONEncode(found)`;
 export const LIVE_RULES = [
   "Ask the creator which Studio instance to use before calling any tool (list_roblox_studios).",
   "Discover the available Studio MCP tools first; tool names below are from Roblox's docs and may change. If a capability is missing, record the step as not-run instead of improvising.",
+  "Use an isolated test place with test data. Skip steps requiring a real payment, a production data write or a production account.",
   "Only run the read-only probes listed here with execute_luau. Do not edit scripts, insert assets or publish during an experiment.",
   "Record every observation with playermind_record_observation, quoting what the tool returned (short). Never record expectations as observations.",
   "A step you could not perform is 'not run', not 'pass'.",
@@ -78,6 +97,17 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
       probe: PROBE_LEADERSTATS,
     });
   }
+  const countInventory = (when: string) => {
+    if (!["first-upgrade", "shop", "inventory"].includes(journey.scenario)) return;
+    push({
+      intent: `Count stored and equipped tools ${when}`,
+      capability: "run read-only Luau in the Server datamodel",
+      suggestedTools: ["execute_luau"],
+      observe: "Tool counts in Backpack and Character. Missing containers are unknown. Verify custom inventories through the UI.",
+      probe: PROBE_INVENTORY,
+    });
+  };
+  countInventory("before the journey");
   for (const s of journey.steps) {
     const movement = /reach|find|open|join|spawn|buy|perform|acquire|equip|die|leave|rejoin/i.test(s.intent);
     push({
@@ -86,6 +116,7 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
       suggestedTools: movement ? ["character_navigation", "user_keyboard_input", "user_mouse_input", "screen_capture"] : ["screen_capture", "get_console_output", "search_game_tree"],
       observe: s.expect,
     });
+    if (journey.scenario === "inventory" || s.n === journey.steps.length) countInventory(`after step ${s.n}`);
   }
   if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
     push({

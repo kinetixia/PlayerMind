@@ -5,10 +5,9 @@
 // buying beat all others, can a player loop currency, what do drop odds cost,
 // and how much slower is free-to-play. It never observes real players.
 import { shortId } from "../util/hash.js";
-import { sanitizeModel } from "./simulate.js";
+import { sanitizeModel, nextMultiplier, multiplierNote } from "./simulate.js";
 export const INTEL_ASSUMPTIONS = [
     "Income is constant: rewardPerAction x actionsPerMinute / 60 plus passive income per second, from the profile's pace.",
-    "Multipliers from items don't stack: the highest owned applies (same as the timeline model).",
     "Income items add their income per second as soon as they're bought.",
     "Items without an effect next to their price are treated as unlocks: they cost money and change nothing in the model.",
     "Robux items are kept out of the in-game timeline; free-to-play means none of them.",
@@ -32,7 +31,7 @@ function walk(model, o) {
         if (!fx || !(fx.value > 0))
             return 0;
         if (fx.kind === "multiplier")
-            return fx.value > mult ? active * (fx.value - mult) : 0;
+            return active * (nextMultiplier(mult, fx.value, model.multiplierMode) - mult);
         return fx.value;
     };
     while (left.length && t <= o.horizon) {
@@ -50,16 +49,17 @@ function walk(model, o) {
         }
         const it = left.splice(idx, 1)[0];
         const income = active * mult + passive + extra;
-        if (!(income > 0))
+        if (!Number.isFinite(income) || (income <= 0 && balance < it.cost))
             break;
-        t += Math.max(0, it.cost - balance) / income;
+        if (balance < it.cost)
+            t += (it.cost - balance) / income;
         if (t > o.horizon)
             break;
         balance = Math.max(balance, it.cost) - it.cost;
         const fx = it.effect;
         if (fx && fx.value > 0) {
-            if (fx.kind === "multiplier" && fx.value > mult)
-                mult = fx.value;
+            if (fx.kind === "multiplier")
+                mult = nextMultiplier(mult, fx.value, model.multiplierMode);
             else if (fx.kind === "income")
                 extra += fx.value;
         }
@@ -81,7 +81,7 @@ export function economyIntel(input, profiles) {
     const reward = model.rewardPerAction && model.rewardPerAction > 0 ? model.rewardPerAction : 0;
     const passive = model.passiveIncomePerSecond && model.passiveIncomePerSecond > 0 ? model.passiveIncomePerSecond : 0;
     if (!reward && !passive)
-        notes.push("No per-action reward or passive income was found, so times can't be computed; prices, loops and odds still can.");
+        notes.push("No base income found. Check the starting balance and any starter income items.");
     // --- value of each item, at a reference pace (the progression profile, or the first one) ---
     const ref = profiles.find((p) => p.id === "progression") ?? profiles[0];
     const refActive = ref && reward ? (reward * ref.params.actionsPerMinute) / 60 : 0;
@@ -93,11 +93,11 @@ export function economyIntel(input, profiles) {
         let useless;
         if (fx && fx.value > 0) {
             if (fx.kind === "multiplier") {
-                if (fx.value <= mult)
+                const next = nextMultiplier(mult, fx.value, model.multiplierMode);
+                if (next === mult)
                     useless = `its x${fx.value} multiplier is not higher than the x${mult} from a cheaper item, and multipliers are assumed not to stack`;
-                gain = fx.value > mult && refActive ? refActive * (fx.value - mult) : 0;
-                if (fx.value > mult)
-                    mult = fx.value;
+                gain = refActive * (next - mult);
+                mult = next;
             }
             else
                 gain = fx.value;
@@ -131,12 +131,13 @@ export function economyIntel(input, profiles) {
         const horizon = Math.max(session * 50, 3600);
         const apm = Math.max(0, p.params.actionsPerMinute);
         const income = (reward * apm) / 60 + passive;
-        if (!(income > 0) || model.items.length === 0)
+        if (!model.items.length || (!(income > 0) && model.startingAmount < model.items[0].cost))
             continue;
         const strategies = [];
         const effectItems = model.items.filter((i) => i.effect && i.effect.value > 0).length;
+        const shop = walk(model, { apm, horizon, session, order: "shop" });
         for (const order of ["shop", "payback"]) {
-            const w = walk(model, { apm, horizon, session, order });
+            const w = order === "shop" ? shop : walk(model, { apm, horizon, session, order });
             const upgradesOwned = w.bought.filter((b) => b.item.effect && b.item.effect.value > 0);
             strategies.push({
                 id: order === "shop" ? "shop-order" : "best-payback",
@@ -147,7 +148,6 @@ export function economyIntel(input, profiles) {
                 order: w.bought.slice(0, 12).map((b) => b.item.name),
             });
         }
-        const shop = walk(model, { apm, horizon, session, order: "shop" });
         out.push({
             profileId: p.id,
             incomePerSecond: round(income),
@@ -168,7 +168,17 @@ export function economyIntel(input, profiles) {
         const scale = Math.abs(total - 100) < 0.5 ? "percent" : Math.abs(total - 1) < 0.005 ? "fraction" : "weights";
         const rare = entries.reduce((a, e) => (e.weight < a.weight ? e : a));
         const chance = rare.weight / total;
-        const r = { group: g.group, total: round(total), scale, rarest: { name: rare.name, chance: Math.round(chance * 1e6) / 1e6, expectedOpens: round(1 / chance) }, source: g.source };
+        // Independent draws with replacement. Keep tiny probabilities at full precision.
+        const logMiss = Math.log1p(-chance);
+        const quantile = (p) => Math.max(1, Math.ceil(Math.log1p(-p) / logMiss));
+        if (!Number.isFinite(total) || !Number.isSafeInteger(quantile(0.95))) {
+            notes.push(`${g.group} is outside the numeric range for reliable opening counts.`);
+            continue;
+        }
+        const r = {
+            group: g.group, total, scale, rarest: { name: rare.name, chance, expectedOpens: round(1 / chance) }, source: g.source,
+            opens: { p50: quantile(0.5), p90: quantile(0.9), p95: quantile(0.95) }, session: [],
+        };
         if (g.price !== undefined && g.price > 0) {
             r.price = g.price;
             const currency = g.price / chance;
@@ -177,6 +187,11 @@ export function economyIntel(input, profiles) {
                 const inc = (reward * Math.max(0, p.params.actionsPerMinute)) / 60 + passive;
                 if (inc > 0)
                     secondsByProfile[p.id] = round(currency / inc);
+                if (inc > 0 || model.startingAmount >= g.price) {
+                    const opens = Math.floor((model.startingAmount + inc * p.params.sessionMinutes * 60) / g.price);
+                    if (Number.isSafeInteger(opens))
+                        r.session.push({ profileId: p.id, opens, chance: opens ? -Math.expm1(opens * logMiss) : 0 });
+                }
             }
             r.expected = { currency: round(currency), secondsByProfile };
         }
@@ -206,7 +221,9 @@ export function economyIntel(input, profiles) {
         odds,
         paid,
         freeVsPaid,
-        assumptions: INTEL_ASSUMPTIONS,
+        multiplierMode: model.multiplierMode ?? "highest",
+        multiplierEvidence: model.multiplierEvidence,
+        assumptions: [...INTEL_ASSUMPTIONS, multiplierNote(model.multiplierMode)],
         notes: [...input.notes, ...notes],
         confidence: input.confidence,
     };
@@ -249,9 +266,13 @@ export function economyIntelMarkdown(x) {
         L.push("");
     }
     if (x.odds.length) {
-        L.push("## Drop odds");
-        for (const o of x.odds)
-            L.push(`- ${o.group}: rarest is ${o.rarest.name} at ${(o.rarest.chance * 100).toFixed(o.rarest.chance < 0.01 ? 3 : 1)}% (about ${Math.round(o.rarest.expectedOpens)} opens on average)${o.expected ? `, ${Math.round(o.expected.currency)} currency at ${o.price} each; ${Object.entries(o.expected.secondsByProfile).map(([p, s]) => `${p} ${dur(s)}`).join(", ")}` : ""} (${o.source.file}:${o.source.lineStart})`);
+        L.push("## Drop odds", "Independent draws with replacement, no pity. Session odds spend the full starting balance and base earnings on draws.");
+        for (const o of x.odds) {
+            L.push(`- ${o.group}: rarest is ${o.rarest.name} at ${Number((o.rarest.chance * 100).toPrecision(4))}% (about ${Math.round(o.rarest.expectedOpens)} opens on average)${o.expected ? `, ${Math.round(o.expected.currency)} currency at ${o.price} each; ${Object.entries(o.expected.secondsByProfile).map(([p, s]) => `${p} ${dur(s)}`).join(", ")}` : ""} (${o.source.file}:${o.source.lineStart})`);
+            L.push(`  Opens for 50% / 90% / 95% chance of at least one: ${o.opens.p50} / ${o.opens.p90} / ${o.opens.p95}.`);
+            if (o.session.length)
+                L.push(`  One session: ${o.session.slice(0, 3).map((p) => `${p.profileId} ${p.opens} draws (${Number((p.chance * 100).toPrecision(3))}%)`).join(", ")}.`);
+        }
         L.push("");
     }
     if (x.paid.length) {
@@ -341,7 +362,7 @@ export function economyIntelFindings(x) {
                 severity: "info",
                 profiles: ["collector", "progression"],
                 scenario: "progression",
-                evidence: `${o.rarest.name} has a ${(o.rarest.chance * 100).toFixed(3)}% chance in ${o.group}. At ${o.price} per open that's about ${Math.round(o.expected.currency)} currency on average, or ${dur(s)} at the progression profile's pace. Half of players need longer than the average.`,
+                evidence: `${o.rarest.name} has a ${Number((o.rarest.chance * 100).toPrecision(4))}% chance in ${o.group}. At ${o.price} per open that's about ${Math.round(o.expected.currency)} currency on average, or ${dur(s)} at the progression profile's pace. Reaching a 90% chance takes ${o.opens.p90} independent opens.`,
                 sources: [o.source],
                 status: "inferred",
                 confidence: "medium",

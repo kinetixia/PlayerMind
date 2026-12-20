@@ -26,10 +26,10 @@ export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): 
   const uiEntries = by("ui-entry");
   const lifecycle = by("lifecycle");
 
-  if (index.stats.luauFiles > 0) {
+  if (index.stats.luauFiles > 0 || index.xml?.some((x) => x.instances)) {
     const unknowns: string[] = [];
     if (guidance.length === 0) unknowns.push("No tutorial/quest code found; whether players get guidance (e.g. from place-file UI) is unknown offline.");
-    if (uiEntries.length === 0) unknowns.push("No UI entry points found in scripts.");
+    if (uiEntries.length === 0) unknowns.push("No UI entry points found in the scanned sources.");
     journeys.push({
       id: "J-onboarding",
       scenario: "onboarding",
@@ -41,13 +41,13 @@ export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): 
         step(2, "Look for the first objective", "A hint, quest, arrow or obvious interactable exists", ids(guidance)),
         step(3, "Reach the first reward source", "Player can reach and use it without outside help", ids(rewardSources)),
       ],
-      evidence: ids([...lifecycle, ...guidance, ...rewardSources]),
-      levels: levelsFor("onboarding", !!economy?.rewardPerAction),
+      evidence: ids([...lifecycle, ...guidance, ...rewardSources, ...uiEntries]),
+      levels: levelsFor("onboarding", !!(economy?.rewardPerAction || economy?.passiveIncomePerSecond)),
       unknowns,
     });
   }
 
-  if (currency.length > 0 || economy?.rewardPerAction) {
+  if (currency.length > 0 || economy?.rewardPerAction || economy?.passiveIncomePerSecond) {
     journeys.push({
       id: "J-first-reward",
       scenario: "first-reward",
@@ -59,8 +59,8 @@ export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): 
         step(2, "Notice the change", "Visible feedback beyond a leaderboard number (sound, popup, tween)", []),
       ],
       evidence: ids([...currency, ...rewardSources]),
-      levels: levelsFor("first-reward", !!economy?.rewardPerAction),
-      unknowns: economy?.rewardPerAction ? [] : ["Reward amount not found as a constant; only live testing can measure it."],
+      levels: levelsFor("first-reward", !!(economy?.rewardPerAction || economy?.passiveIncomePerSecond)),
+      unknowns: economy?.rewardPerAction || economy?.passiveIncomePerSecond ? [] : ["Reward amount not found as a constant; only live testing can measure it."],
     });
   }
 
@@ -78,7 +78,7 @@ export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): 
         step(3, `Buy ${first.name}`, "Purchase succeeds and the effect is visible", ids(shops)),
       ],
       evidence: ids([...shops, ...currency, ...uiEntries]),
-      levels: levelsFor("first-upgrade", !!(economy.rewardPerAction || economy.passiveIncomePerSecond)),
+      levels: levelsFor("first-upgrade", !!(economy.rewardPerAction || economy.passiveIncomePerSecond || economy.startingAmount >= economy.items[0]!.cost)),
       unknowns: shops.length ? [] : ["Purchase logic was not located; costs come from a data module only."],
     });
   }
@@ -95,8 +95,8 @@ export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): 
         step(2, "Check for sudden walls", "No cost jump far larger than the reward growth", ids(by("config"))),
       ],
       evidence: ids(shops),
-      levels: levelsFor("progression", !!(economy.rewardPerAction || economy.passiveIncomePerSecond)),
-      unknowns: ["Upgrade effects on income are not modelled unless the config states them; the curve assumes constant income."],
+      levels: levelsFor("progression", !!(economy.rewardPerAction || economy.passiveIncomePerSecond || economy.startingAmount >= economy.items[0]!.cost)),
+      unknowns: ["Income changes at purchase only for identified item effects. Check the multiplier rule and any scripted rewards."],
     });
   }
 

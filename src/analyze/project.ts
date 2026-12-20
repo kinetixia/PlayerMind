@@ -3,6 +3,7 @@
 
 import { analyzeLuauFile, FileAnalysis, EconomyCandidate } from "./fileAnalysis.js";
 import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, isRojoDataFile, DEFAULT_TEMPLATE_MAPPINGS, RojoMapping } from "../scan/rojo.js";
+import { readInstances, type XmlSummary } from "../scan/xml.js";
 import { sha256 } from "../util/hash.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { readFileSync } from "node:fs";
@@ -49,6 +50,7 @@ export async function analyzeProject(
   files: SourceFile[],
   opts: {
     cache?: AnalysisCache;
+    multiplierMode?: "auto" | "highest" | "stack";
     excluded?: { path: string; reason: string }[];
     /** non-script files Rojo can sync as instances (names only, never read) */
     dataFiles?: string[];
@@ -61,7 +63,7 @@ export async function analyzeProject(
 ): Promise<ProjectAnalysis> {
   const unknowns: string[] = [];
   // say plainly when the scan stopped early: every result below is then partial
-  for (const e of opts.excluded ?? []) if (/^(more than|nested deeper)/.test(e.reason)) unknowns.push(`Partial analysis: ${e.path}: ${e.reason}.`);
+  for (const e of opts.excluded ?? []) if (/^(more than|nested deeper|unreadable|larger than)/.test(e.reason)) unknowns.push(`Partial analysis: ${e.path}: ${e.reason}.`);
   // Rojo mappings
   // One Rojo project per folder: a repo can hold several places (Lobby/, Game/), each
   // with its own default.project.json. Within a folder prefer default > build > serve.
@@ -80,7 +82,7 @@ export async function analyzeProject(
     const d = dirOf(rf.path);
     if (d && mappings.some((m) => m.fsPath === "" || d === m.fsPath || d.startsWith(m.fsPath + "/"))) continue;
     const proj = parseRojoProject(rf.path, rf.text);
-    if (proj.errors.length) unknowns.push(...proj.errors.map((e) => `${rf.path}: ${e}`));
+    if (proj.errors.length) unknowns.push(...proj.errors.map((e) => `Partial analysis: ${rf.path}: ${e}`));
     const real = proj.mappings.filter((m) => !m.fsPath.endsWith(".project.json"));
     if (real.length) {
       mappings.push(...real);
@@ -101,9 +103,24 @@ export async function analyzeProject(
   const records: FileRecord[] = [];
   const analyses: FileAnalysis[] = [];
   const failed: string[] = [];
+  const xml: XmlSummary[] = [];
+  const instanceMechanics: Mechanic[] = [];
+  let xmlCount = 0;
   const cache = opts.cache;
   for (const f of files) {
     const rec: FileRecord = { path: f.path, size: f.size, sha256: f.sha256, kind: f.kind };
+    if (f.kind === "roblox-xml") {
+      try {
+        if (xmlCount >= 100_000 || instanceMechanics.length >= 20_000) throw new Error("project XML limit reached");
+        const parsed = readInstances(f.path, f.text ?? "");
+        if (xmlCount + parsed.summary.instances > 100_000 || instanceMechanics.length + parsed.mechanics.length > 20_000) throw new Error("project XML limit reached");
+        xmlCount += parsed.summary.instances;
+        xml.push(parsed.summary);
+        instanceMechanics.push(...parsed.mechanics);
+      } catch {
+        unknowns.push(`Partial analysis: ${f.path} skipped. Malformed or unsupported Roblox XML, or instance limit reached.`);
+      }
+    }
     if (f.kind === "luau" || f.kind === "test") {
       const ip = instancePathFor(f.path, mappings);
       const st = scriptTypeOf(f.path);
@@ -112,7 +129,8 @@ export async function analyzeProject(
       if (f.kind === "luau") {
         const key = cacheKey(f, ip, st);
         let a = cache?.get(key);
-        if (!a) {
+        if (!a || a.path !== f.path) {
+          a = undefined;
           // One file must never stop the whole scan: a file that vanished or was swapped since the
           // scan, or input the analyser can't handle, is reported as not analysed and skipped.
           try {
@@ -153,7 +171,7 @@ export async function analyzeProject(
     const parts = ip.split(".");
     for (let i = 1; i <= parts.length; i++) instancePrefixes.add(parts.slice(0, i).join("."));
   }
-  const mappingHasFiles = new Map(mappings.map((m) => [m, records.some((r) => r.path === m.fsPath || r.path.startsWith(m.fsPath + "/"))]));
+  const mappingHasFiles = new Map(mappings.map((m) => [m, records.some((r) => r.path === m.fsPath || !m.fsPath || r.path.startsWith(m.fsPath + "/"))]));
 
   const requires: RequireEdge[] = [];
   for (const a of analyses) {
@@ -207,8 +225,9 @@ export async function analyzeProject(
 
   if (failed.length) unknowns.push(`Partial analysis: ${failed.length} script(s) could not be analysed and are missing from every result below (${failed.slice(0, 5).join("; ")}${failed.length > 5 ? "; ..." : ""}).`);
 
-  const mechanics = mergeMechanics(analyses.flatMap((a) => a.mechanics));
-  const economy = buildEconomy(analyses, mechanics);
+  if (xml.some((s) => s.scripts)) unknowns.push("Embedded scripts in XML exports were counted only. Export their Luau sources separately for code analysis.");
+  const mechanics = mergeMechanics(analyses.flatMap((a) => a.mechanics).concat(instanceMechanics));
+  const economy = buildEconomy(analyses, mechanics, opts.multiplierMode);
   const candidates = guessGameTypes(mechanics, analyses.length);
   const gameType = candidates[0] ?? { type: "unknown" as GameType, score: 0, confidence: "low" as Confidence, evidence: [] };
 
@@ -222,6 +241,7 @@ export async function analyzeProject(
     indexedAt: new Date().toISOString(),
     files: records,
     mechanics,
+    ...(xml.length ? { xml } : {}),
     requires,
     gameType,
     gameTypeCandidates: candidates,
@@ -246,6 +266,11 @@ function mergeMechanics(all: Mechanic[]): Mechanic[] {
       continue;
     }
     prev.provenance.sources.push(...m.provenance.sources);
+    if (m.provenance.status === "confirmed" && prev.provenance.status !== "confirmed") {
+      prev.provenance.method = m.provenance.method;
+      prev.provenance.limits = m.provenance.limits;
+      prev.provenance.sources = [...m.provenance.sources, ...prev.provenance.sources.slice(0, -m.provenance.sources.length)];
+    }
     if (rank[m.provenance.confidence] > rank[prev.provenance.confidence]) prev.provenance.confidence = m.provenance.confidence;
     if (m.provenance.status === "confirmed") prev.provenance.status = "confirmed";
     // multiple independent files mentioning the same inferred mechanic raises confidence one notch
@@ -261,18 +286,18 @@ function pick(cands: FiledCandidate[]): FiledCandidate | undefined {
   return [...cands].sort((a, b) => rank[b.confidence] - rank[a.confidence] || (a.method.startsWith("config") ? -1 : 1) - (b.method.startsWith("config") ? -1 : 1) || a.path.localeCompare(b.path))[0];
 }
 
-export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): EconomyModel | null {
+export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[], policy: "auto" | "highest" | "stack" = "auto"): EconomyModel | null {
   const all: FiledCandidate[] = analyses.flatMap((a) => a.economy.map((e) => ({ ...e, file: a.path })));
   if (all.length === 0) return null;
   // a "cost" below 1 (CostMultiplier = 0.03, a discount rate) is a rate, not a price anyone pays
-  const costs = all.filter((e) => e.role === "cost" && e.value >= 1);
+  const costs = all.filter((e) => e.role === "cost" && (e.value >= 1 || (e.value === 0 && e.effect)));
   // purchases and gamepasses grant currency too; those aren't what a player earns per action
   const paidFiles = new Set(analyses.filter((a) => a.mechanics.some((m) => m.kind === "monetization")).map((a) => a.path));
   const rewards = all.filter((e) => e.role === "reward" && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));
   // income that comes with a purchasable item (a dropper's Income next to its Price) is an item effect, not the base income
   const passives = all.filter((e) => e.role === "passive" && e.value > 0 && !e.itemIncome);
   const starts = all.filter((e) => e.role === "start" && e.value >= 0);
-  if (costs.length === 0 && rewards.length === 0 && !all.some((e) => e.role === "odds" || e.role === "paid")) return null;
+  if (costs.length === 0 && rewards.length === 0 && passives.length === 0 && !all.some((e) => e.role === "odds" || e.role === "paid")) return null;
   const notes: string[] = [];
   const passive = pick(passives);
   let reward = pick(rewards);
@@ -293,7 +318,7 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
     .map((c) => ({ path: c.path, name: c.name, cost: c.value, ...(currency ? { currency } : {}), ...(c.effect ? { effect: c.effect } : {}), source: { file: c.file, lineStart: c.line, lineEnd: c.line } }))
     .sort((a, b) => a.cost - b.cost || a.path.localeCompare(b.path));
   if (rewards.length > 1) notes.push(`Multiple reward values found (${rewards.map((r) => `${r.path}=${r.value}`).slice(0, 5).join(", ")}); using ${reward?.path}.`);
-  if (!reward && !passive) notes.push("No per-action reward or passive income value found; time-to-afford cannot be computed.");
+  if (!reward && !passive) notes.push("No base earning rate found. Only purchases funded by the starting balance or income from affordable items can be timed.");
   const confidence: Confidence = reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
   const model: EconomyModel = {
     startingAmount: start?.value ?? 0,
@@ -301,6 +326,24 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
     confidence,
     notes,
   };
+  if (items.some((item) => item.effect?.kind === "multiplier")) {
+    const evidence = analyses.filter((a) => !a.library).flatMap((a) => (a.multipliers ?? []).map(({ mode, line }) => ({
+      mode, source: { file: a.path, lineStart: line, lineEnd: line },
+    })));
+    const modes = new Set(evidence.map((e) => e.mode));
+    if (evidence.length) model.multiplierEvidence = evidence.slice(0, 20);
+    const first = evidence[0];
+    if (policy !== "auto") {
+      model.multiplierMode = policy;
+      notes.push(`Multiplier mode set to ${policy} in .playermind/config.json.`);
+    } else if (first && modes.size === 1) {
+      model.multiplierMode = first.mode;
+      notes.push(`Multiplier mode ${first.mode} inferred from ${first.source.file}:${first.source.lineStart}. Check that it applies to all upgrades.`);
+    } else {
+      model.multiplierMode = "highest";
+      notes.push(`${modes.size ? "Conflicting" : "No"} multiplier evidence. Assuming only the highest applies. Set multiplierMode to override.`);
+    }
+  }
   if (!start) notes.push("Starting balance not found; assuming 0.");
   if (currency) model.currency = currency;
   const src = (c: FiledCandidate) => ({ file: c.file, lineStart: c.line, lineEnd: c.line });
@@ -309,7 +352,9 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
   const oddsGroups = new Map<string, FiledCandidate[]>();
   for (const o of all.filter((e) => e.role === "odds" && Number.isFinite(e.value) && e.value >= 0)) {
     const k = `${o.file}|${o.group ?? ""}`;
-    oddsGroups.set(k, [...(oddsGroups.get(k) ?? []), o]);
+    const entries = oddsGroups.get(k);
+    if (entries) entries.push(o);
+    else oddsGroups.set(k, [o]);
   }
   const odds: EconomyExtras["odds"] = [];
   for (const list of oddsGroups.values()) {
@@ -317,8 +362,8 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[]): E
     const group = list[0]!.group ?? "";
     // the price of what is opened: a cost key next to the drop table (Eggs.Basic.Price beside Eggs.Basic.Pets)
     const parent = group.replace(/(\.[^.\[]+|\[[^\]]+\])$/, "");
-    const price = costs.find((c) => c.file === list[0]!.file && c.path.startsWith(parent) && c.path.slice(parent.length).replace(/^\./, "").split(/\.|\[/).length === 1);
-    odds.push({ group, entries: list.slice(0, 60).map((o) => ({ name: o.name, weight: o.value, path: o.path })), source: src(list[0]!), ...(price ? { price: price.value } : {}) });
+    const price = costs.find((c) => c.file === list[0]!.file && (parent === "" || c.path.startsWith(parent + ".")) && c.path.slice(parent.length).replace(/^\./, "").split(/\.|\[/).length === 1);
+    odds.push({ group, entries: list.map((o) => ({ name: o.name, weight: o.value, path: o.path })), source: src(list[0]!), ...(price ? { price: price.value, pricePath: price.path } : {}) });
   }
   if (paid.length || sells.length || odds.length) {
     model.extras = {

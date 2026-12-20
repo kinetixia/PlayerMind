@@ -31,7 +31,10 @@ export function childEnv(parent = process.env) {
 const running = new Set();
 let hooked = false;
 function killTree(child) {
-    if (child.exitCode !== null || child.signalCode !== null || !child.pid)
+    if (!child.pid)
+        return;
+    // A POSIX grandchild can still own the output pipe after its parent exits.
+    if (process.platform === "win32" && (child.exitCode !== null || child.signalCode !== null))
         return;
     try {
         if (process.platform === "win32") {
@@ -103,6 +106,8 @@ export function testCwd(root, cwd) {
 }
 export const DEFAULT_TEST_TIMEOUT_SEC = 300;
 export async function runTestCommand(root, t, signal) {
+    if (signal?.aborted)
+        return { name: t.name, command: t.command, exitCode: null, timedOut: false, durationMs: 0, outputTail: "[playermind] cancelled before start", passed: false };
     const started = Date.now();
     let cwd;
     try {

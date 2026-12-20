@@ -1,0 +1,499 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux-x64",
+  "cpu": "Intel Xeon Platinum 8573C",
+  "cpus": 3,
+  "base": "33b1dc4",
+  "fixture": "test/fixtures/simulator",
+  "repetitions": 7,
+  "scale": [
+    {
+      "round": 1,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1424,
+          "warmMs": 254,
+          "maxRssMb": 176
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4552,
+          "warmMs": 1167,
+          "maxRssMb": 352
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 957,
+          "warmMs": 178,
+          "maxRssMb": 135
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4001,
+          "warmMs": 1176,
+          "maxRssMb": 319
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1126,
+          "warmMs": 172,
+          "maxRssMb": 128
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3899,
+          "warmMs": 1027,
+          "maxRssMb": 312
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1246,
+          "warmMs": 334,
+          "maxRssMb": 159
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4181,
+          "warmMs": 1353,
+          "maxRssMb": 343
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1126,
+          "warmMs": 296,
+          "maxRssMb": 156
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3074,
+          "warmMs": 1079,
+          "maxRssMb": 355
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 960,
+          "warmMs": 169,
+          "maxRssMb": 133
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3651,
+          "warmMs": 1036,
+          "maxRssMb": 314
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 931,
+          "warmMs": 158,
+          "maxRssMb": 127
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3414,
+          "warmMs": 1079,
+          "maxRssMb": 317
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1259,
+          "warmMs": 285,
+          "maxRssMb": 171
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4501,
+          "warmMs": 981,
+          "maxRssMb": 343
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1125,
+          "warmMs": 330,
+          "maxRssMb": 156
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4426,
+          "warmMs": 1322,
+          "maxRssMb": 343
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1058,
+          "warmMs": 192,
+          "maxRssMb": 130
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3612,
+          "warmMs": 969,
+          "maxRssMb": 353
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1228,
+          "warmMs": 170,
+          "maxRssMb": 141
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3566,
+          "warmMs": 869,
+          "maxRssMb": 287
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1263,
+          "warmMs": 310,
+          "maxRssMb": 137
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 4529,
+          "warmMs": 1617,
+          "maxRssMb": 334
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "version": "0.6.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1281,
+          "warmMs": 359,
+          "maxRssMb": 170
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 5372,
+          "warmMs": 1297,
+          "maxRssMb": 331
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "version": "0.7.0",
+      "results": [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 685,
+          "warmMs": 204,
+          "maxRssMb": 157
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3625,
+          "warmMs": 992,
+          "maxRssMb": 339
+        }
+      ]
+    }
+  ],
+  "verify": [
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 41
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 150
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 156
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 109
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 74
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 156
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 166
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 66
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 110
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 186
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 174
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 78
+    },
+    {
+      "version": "0.7.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 66
+    },
+    {
+      "version": "0.6.0",
+      "rerun": 8,
+      "scans": 9,
+      "ms": 153
+    }
+  ],
+  "mcp": {
+    "simulator": {
+      "toolCalls": 17,
+      "errors": 0,
+      "experiments": 8,
+      "replays": 8,
+      "comparison": {
+        "item": "Upgrades[1].Price",
+        "verdict": "SUPPORTS"
+      }
+    },
+    "tycoon": {
+      "toolCalls": 15,
+      "errors": 0,
+      "experiments": 6,
+      "replays": 6,
+      "comparison": {
+        "item": "Buttons[1].Price",
+        "verdict": "SUPPORTS"
+      }
+    },
+    "obby": {
+      "toolCalls": 10,
+      "errors": 0,
+      "experiments": 2,
+      "replays": 2,
+      "comparison": null
+    },
+    "rounds": {
+      "toolCalls": 12,
+      "errors": 0,
+      "experiments": 4,
+      "replays": 4,
+      "comparison": null
+    },
+    "broken": {
+      "toolCalls": 13,
+      "errors": 0,
+      "experiments": 5,
+      "replays": 5,
+      "comparison": null
+    }
+  },
+  "pairedChecks": {
+    "simulator": {
+      "detected": 25,
+      "quiet": 26
+    },
+    "tycoon": {
+      "detected": 25,
+      "quiet": 26
+    },
+    "obby": {
+      "detected": 21,
+      "quiet": 22,
+      "n/a": 8
+    },
+    "rounds": {
+      "detected": 25,
+      "quiet": 26
+    },
+    "broken": {
+      "detected": 25,
+      "quiet": 26
+    }
+  }
+}

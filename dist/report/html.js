@@ -7,24 +7,31 @@
 // (Transparency 0.6), the way Studio shows things that aren't really there.
 import { basisOf, certaintyOf, checkedBy, verificationOf, CERTAINTY_MEANING } from "./verdict.js";
 import { createHash } from "node:crypto";
-import { simulateEconomy, THRESHOLDS } from "../economy/simulate.js";
+import { simulateEconomy, THRESHOLDS, multiplierNote } from "../economy/simulate.js";
 // The page's only script (filters). The CSP allows exactly this script by
 // hash, so even if some text slipped past escaping it could not run code.
 const FILTER_JS = `
 (function(){
   var parts=[].slice.call(document.querySelectorAll('.part'));
   var minis=[].slice.call(document.querySelectorAll('.plate-row li'));
+  var search=document.getElementById('f-search');
+  var content=parts.map(function(el){return el.textContent.toLowerCase();});
   var studs={'A-static':1,'B-deterministic':2,'C-live':3};
   function apply(){
     var p=document.getElementById('f-profile').value, l=+document.getElementById('f-level').value, g=document.getElementById('f-ghost').checked, shown=0;
+    var q=search.value.toLowerCase().trim(), sev=document.getElementById('f-severity').value;
     parts.forEach(function(el,i){
-      var ok=(!p||(' '+el.dataset.profiles+' ').indexOf(' '+p+' ')>=0)&&(studs[el.dataset.level]>=l)&&!(g&&el.dataset.status==='hypothetical');
+      var ok=(!sev||el.classList.contains("sev-"+sev))&&(!q||content[i].includes(q))&&(!p||(' '+el.dataset.profiles+' ').indexOf(' '+p+' ')>=0)&&(studs[el.dataset.level]>=l)&&!(g&&el.dataset.status==='hypothetical');
       el.classList.toggle('hidden',!ok); if(minis[i]) minis[i].classList.toggle('hidden',!ok); if(ok) shown++;
     });
     document.querySelectorAll('.group').forEach(function(s){s.classList.toggle('hidden',!s.querySelector('.part:not(.hidden)'));});
     document.getElementById('f-count').textContent=shown+' of '+parts.length+' shown';
   }
-  ['f-profile','f-level','f-ghost'].forEach(function(id){document.getElementById(id).addEventListener('change',apply);});
+  search.addEventListener('input',apply);
+  document.getElementById('f-clear').addEventListener('click',function(){
+    document.querySelector('.controls').reset(); apply(); search.focus();
+  });
+  ['f-profile','f-level','f-ghost','f-severity'].forEach(function(id){document.getElementById(id).addEventListener('change',apply);});
   var form=document.querySelector('.controls'); if(form) form.addEventListener('submit',function(e){e.preventDefault();});
   apply();
 })();
@@ -81,7 +88,7 @@ function plate(findings) {
 }
 function stairChart(index, profiles) {
     const e = index.economy;
-    if (!e || !(e.rewardPerAction || e.passiveIncomePerSecond) || e.items.length === 0)
+    if (!e || e.items.length === 0)
         return "";
     const p = profiles.find((x) => x.id === "first-time") ?? profiles[0];
     if (!p)
@@ -94,7 +101,6 @@ function stairChart(index, profiles) {
     const maxT = Math.max(...items.map((s) => s.atSecond), 1);
     const stepW = (W - padL - 12) / items.length;
     const y = (t) => H - padB - ((H - padB - padT) * t) / maxT;
-    let prevY = y(0);
     const blocks = items
         .map((s, i) => {
         const x = padL + i * stepW;
@@ -104,11 +110,9 @@ function stairChart(index, profiles) {
         const out = `<g class="step${isWall ? " wall" : ""}"><rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(stepW - 4).toFixed(1)}" height="${h.toFixed(1)}" rx="2"></rect>
 <text x="${(x + (stepW - 4) / 2).toFixed(1)}" y="${(H - padB + 16).toFixed(1)}" class="xl">${esc(s.name.length > 10 ? s.name.slice(0, 9) + "…" : s.name)}</text>
 <text x="${(x + (stepW - 4) / 2).toFixed(1)}" y="${(top - 5).toFixed(1)}" class="vl">${fmtTime(s.atSecond)}</text></g>`;
-        prevY = top;
         return out;
     })
         .join("");
-    void prevY;
     const patience = p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor;
     const line = patience <= maxT ? `<line class="limit" x1="${padL}" x2="${W - 8}" y1="${y(patience).toFixed(1)}" y2="${y(patience).toFixed(1)}"></line><text class="limit-label" x="${W - 10}" y="${(y(patience) - 6).toFixed(1)}">${esc(p.name)} patience ×${THRESHOLDS.firstUpgradePatienceFactor}</text>` : "";
     const rows = items.map((s) => `<tr><td>${esc(s.name)}</td><td>${s.cost}</td><td>${fmtTime(s.atSecond)}</td></tr>`).join("");
@@ -122,7 +126,7 @@ function stairChart(index, profiles) {
     ${blocks}${line}
   </svg>
   <details><summary>Show as a table</summary><table><thead><tr><th>Item</th><th>Cost</th><th>Affordable after</th></tr></thead><tbody>${rows}</tbody></table></details>
-  <p class="fine">Model only: constants from ${[...new Set([e.items[0].source.file, e.rewardSource?.file ?? e.passiveSource?.file].filter(Boolean))].map((f) => esc(f)).join(" and ")}, income assumed constant (upgrades that raise income are not modelled). Not observed in a running game.</p>
+  <p class="fine">Model only: constants from ${[...new Set([e.items[0].source.file, e.rewardSource?.file ?? e.passiveSource?.file].filter(Boolean))].map((f) => esc(f)).join(" and ")}. ${r.effectsApplied} income effects applied. ${multiplierNote(e.multiplierMode)}</p>
 </section>`;
 }
 function fmtTime(s) {
@@ -172,7 +176,7 @@ function comparisonsHtml(cs) {
 export function renderFrictionHtml(input) {
     const { index, findings, runs, journeys, profiles, comparisons } = input;
     const stale = new Set(input.staleRuns ?? []);
-    const liveRuns = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && !stale.has(r.id));
+    const liveRuns = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && r.outcome !== "not-run" && r.observations.some((o) => o.status === "observed") && !stale.has(r.id));
     const profileIds = [...new Set(findings.flatMap((f) => f.profiles))].sort();
     const groups = ["critical", "high", "medium", "low", "info"];
     const count = (s) => findings.filter((f) => f.severity === s).length;
@@ -242,7 +246,9 @@ code{font:13px/1.4 var(--mono);overflow-wrap:anywhere}
 /* controls */
 .controls{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:28px 0 14px;padding:12px 16px;background:var(--sheet);border-radius:6px}
 .controls label{font-size:14px;color:var(--ink-2);display:flex;gap:8px;align-items:center}
-.controls select,.controls input{font:inherit;color:var(--ink);background:var(--sheet);border:2px solid var(--line);border-radius:4px;padding:4px 8px}
+.controls button{cursor:pointer}
+.controls input[type="search"]{width:min(14em,52vw)}
+.controls select,.controls input,.controls button{font:inherit;color:var(--ink);background:var(--sheet);border:2px solid var(--line);border-radius:4px;padding:4px 8px}
 
 /* parts */
 h2{font:800 30px/1.15 var(--face);letter-spacing:-.01em;margin:0 0 6px}
@@ -324,7 +330,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
   <section class="hero" aria-labelledby="title">
     <h1 id="title">${esc(input.projectName)}</h1>
     <p class="sub">Player friction map. PlayerMind thinks this is <strong>${esc(index.gameType.type === "unknown" ? "a game it can't classify yet" : `a ${index.gameType.type} game`)}</strong> (${esc(index.gameType.confidence)} confidence) and placed <strong>${findings.length} part${findings.length === 1 ? "" : "s"}</strong> on the plate: ${count("critical") + count("high")} high or critical, ${count("medium")} medium, ${count("low") + count("info")} low.</p>
-    ${plate(findings)}
+    ${plate(groups.flatMap((s) => findings.filter((f) => f.severity === s)))}
     <p class="honesty">${esc(honesty)}</p>
     <ul class="key" aria-label="How to read the parts">
       <li>${studs(1)} read the code</li>
@@ -335,9 +341,12 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
   </section>
 
   <form class="controls" aria-label="Filter findings">
+    <label>Search <input type="search" id="f-search" maxlength="160" placeholder="File, title or evidence"></label>
+    <label>Severity <select id="f-severity"><option value="">All</option>${groups.map((s) => `<option value="${s}">${SEV_LABEL[s]}</option>`).join("")}</select></label>
     <label>Profile <select id="f-profile"><option value="">Everyone</option>${profileIds.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}</select></label>
     <label>Tested at least <select id="f-level"><option value="0">Any level</option><option value="2">Numbers or tests</option><option value="3">Studio playtest</option></select></label>
     <label><input type="checkbox" id="f-ghost"> Hide hypotheses</label>
+    <button type="button" id="f-clear">Clear filters</button>
     <span id="f-count" aria-live="polite"></span>
   </form>
 
@@ -346,6 +355,10 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
         .map((s) => `<section class="group" aria-labelledby="g-${s}"><h2 id="g-${s}">${SEV_LABEL[s]}<small>${count(s)}</small></h2>${findings.filter((f) => f.severity === s).map(findingHtml).join("")}</section>`)
         .join("")}
 
+  ${index.xml?.length ? `<section class="sheet"><h2>Roblox exports</h2>
+  <p class="lede">Saved visibility and enabled flags. Runtime behaviour requires Studio.</p>
+  <table><thead><tr><th>File</th><th>Parts</th><th>Controls</th><th>Hidden or disabled</th><th>Skipped scripts</th></tr></thead>
+  <tbody>${index.xml.map((x) => `<tr><td>${esc(x.file)}</td><td>${x.parts}</td><td>${x.entries}</td><td>${x.hiddenControls}</td><td>${x.scripts}</td></tr>`).join("")}</tbody></table></section>` : ""}
   ${stairChart(index, profiles)}
   ${journeysHtml(journeys, runs, stale)}
   ${comparisonsHtml(comparisons)}

@@ -20,8 +20,12 @@ export function buildFlow(pa, opts = {}) {
             continue;
         for (const s of a.facts.functionSinks ?? []) {
             const ref = { ...s, path: a.path };
-            byFile.set(a.path, [...(byFile.get(a.path) ?? []), ref]);
-            byName.set(s.fn, [...(byName.get(s.fn) ?? []), ref]);
+            if (!byFile.has(a.path))
+                byFile.set(a.path, []);
+            if (!byName.has(s.fn))
+                byName.set(s.fn, []);
+            byFile.get(a.path).push(ref);
+            byName.get(s.fn).push(ref);
         }
     }
     const aliasTarget = new Map();

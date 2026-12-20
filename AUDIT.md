@@ -1,5 +1,7 @@
 # Audit, 0.6.0 (18 December 2026)
 
+> **0.7.0 correction.** The conclusion below about Git was too broad. A local run of the existing regression test showed that `diff-index` could invoke a configured filter even without an explicit refresh. Revision tracking now compares raw bytes against the HEAD tree. The same test passes with the replacement. This document otherwise describes the earlier release.
+
 A check of every point in an outside review of 0.5.0, done on the whole repository at commit `898cd57`. For each point: what the code actually did, whether it was a real defect, the test that reproduces it, and what changed. Points that turned out not to be defects say so.
 
 Baseline before any change: `npm test` 108 of 108 pass, `tsc` clean, `npm run bench` on the fixtures all expected mechanics and rules found.

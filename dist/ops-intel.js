@@ -1,3 +1,4 @@
+import { matchFindings } from "./compare/findings.js";
 // Project-level intelligence on top of the engine: the security report, the
 // economy report, the system map, update impact and the player swarm. Each
 // returns compact text for Claude and structured data for programs, and each
@@ -7,6 +8,7 @@ import { buildFlow } from "./analyze/flow.js";
 import { runStaticChecks } from "./checks/static.js";
 import { snapshot } from "./compare/index.js";
 import { economyIntel, economyIntelMarkdown, economyIntelFindings } from "./economy/intel.js";
+import { forecast, forecastMarkdown } from "./economy/forecast.js";
 import { simulateEconomy } from "./economy/simulate.js";
 import { loadProfiles } from "./profiles/index.js";
 import { certaintyOf } from "./report/verdict.js";
@@ -57,6 +59,20 @@ export async function opSecurity(root) {
     L.push("To reproduce one: /playermind:experiment J-adversarial adversarial --level C with Roblox Studio connected, in a test place. Never point exploit tests at a live game's DataStores.");
     return { text: L.join("\n"), data: { live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
 }
+export async function opForecast(root, opts) {
+    const e = new Engine(root);
+    const { index } = await e.current();
+    if (index.unknowns.some((s) => s.startsWith("Partial analysis:")))
+        throw new EngineError("Resolve partial analysis warnings before forecasting.");
+    if (!index.economy)
+        throw new EngineError("Forecast needs an economy model. Check the analysis summary.");
+    const { profiles } = await loadProfiles(e.ws);
+    const profile = profiles.find((p) => p.id === (opts.profile ?? "first-time"));
+    if (!profile)
+        throw new EngineError("Unknown forecast profile. Use playermind profiles.");
+    const data = forecast(index.economy, profile, opts);
+    return { text: forecastMarkdown(data), data };
+}
 export async function opEconomy(root) {
     const e = new Engine(root);
     await e.requireInit();
@@ -80,6 +96,9 @@ function remoteMap(pa) {
             map.set(n, (r = { name: n, firedFrom: [], handledAt: [], checked: null, reaches: [] }));
         return r;
     };
+    for (const m of pa.index.mechanics)
+        if (m.kind === "remote" && m.provenance.method.startsWith("roblox-xml:"))
+            get(m.name);
     for (const a of pa.analyses) {
         for (const f of a.facts.remotesFiredFromClient)
             if (f.named !== false)
@@ -122,6 +141,13 @@ export async function opMap(root, o = {}) {
         L.push(`Requires (${deps.length}): ${deps.join(", ") || "nothing resolved"}`);
         L.push(`Required by (${users.length}): ${users.join(", ") || "nothing"}`);
         L.push(`A change here can reach ${affected.length - 1} other file(s) through requires and shared remotes.`);
+        const xml = index.xml?.find((x) => x.file === o.file);
+        if (xml) {
+            L.push(`${xml.instances} instances, ${xml.parts} parts, ${xml.entries} controls, ${xml.hiddenControls} hidden or disabled. Embedded scripts skipped: ${xml.scripts}.`);
+            for (const m of index.mechanics.filter((m) => m.provenance.sources.some((x) => x.file === o.file)).slice(0, 30)) {
+                L.push(`- ${m.kind} ${m.name} (${m.provenance.status}) ${where(m.provenance.sources.find((x) => x.file === o.file))}`);
+            }
+        }
         if (a) {
             const mech = a.mechanics.map((m) => `${m.kind}:${m.name}`);
             if (mech.length)
@@ -133,7 +159,7 @@ export async function opMap(root, o = {}) {
             if (a.facts.dataStoreCalls.length)
                 L.push(`DataStore calls: ${a.facts.dataStoreCalls.map((c) => `${c.method}:${c.line}${c.protected ? "" : " (no pcall here)"}`).join(", ")}`);
         }
-        return { text: L.join("\n"), data: { file: o.file, requires: deps, requiredBy: users, affected } };
+        return { text: L.join("\n"), data: { file: o.file, requires: deps, requiredBy: users, affected, xml } };
     }
     const remotes = remoteMap(analysis).filter((r) => !o.remote || r.name.toLowerCase().includes(o.remote.toLowerCase()));
     L.push(`# System map (${index.gameType.type}, ${index.stats.luauFiles} Luau files)`);
@@ -166,66 +192,76 @@ export async function opMap(root, o = {}) {
 }
 /** Files reached from `changed` through reverse requires and shared remote names, changed files included. */
 export function dependentsOf(pa, changed, maxDepth = 6) {
-    const flow = buildFlow(pa);
+    const reverse = new Map();
+    const namesByFile = new Map();
+    const filesByName = new Map();
+    for (const edge of pa.index.requires) {
+        if (edge.status !== "resolved" || !edge.resolvedTo)
+            continue;
+        if (!reverse.has(edge.resolvedTo))
+            reverse.set(edge.resolvedTo, new Set());
+        reverse.get(edge.resolvedTo).add(edge.from);
+    }
+    for (const { path, facts } of pa.analyses) {
+        const names = new Set([...facts.remotesHandledOnServer, ...facts.remotesFiredFromClient.map((r) => r.name), ...facts.remotesFiredToClient, ...facts.remotesListenedOnClient]);
+        namesByFile.set(path, names);
+        for (const name of names) {
+            if (!filesByName.has(name))
+                filesByName.set(name, new Set());
+            filesByName.get(name).add(path);
+        }
+    }
     const seen = new Set(changed);
-    let frontier = [...changed];
-    const remotesOf = (file) => {
-        const a = pa.analyses.find((x) => x.path === file);
-        if (!a)
-            return [];
-        return [...a.facts.remotesHandledOnServer, ...a.facts.remotesFiredFromClient.map((r) => r.name), ...a.facts.remotesFiredToClient, ...a.facts.remotesListenedOnClient];
-    };
+    let frontier = [...seen];
     for (let d = 0; d < maxDepth && frontier.length; d++) {
         const next = [];
-        for (const f of frontier) {
-            const linked = new Set(flow.requiredBy(f));
-            const names = new Set(remotesOf(f));
-            if (names.size)
-                for (const a of pa.analyses)
-                    if (remotesOf(a.path).some((n) => names.has(n)))
-                        linked.add(a.path);
-            for (const l of linked)
-                if (!seen.has(l)) {
-                    seen.add(l);
-                    next.push(l);
-                }
+        const visit = (file) => {
+            if (seen.has(file))
+                return;
+            seen.add(file);
+            next.push(file);
+        };
+        for (const file of frontier) {
+            reverse.get(file)?.forEach(visit);
+            for (const name of namesByFile.get(file) ?? []) {
+                filesByName.get(name)?.forEach(visit);
+                filesByName.delete(name);
+            }
         }
         frontier = next;
     }
     return [...seen].sort();
 }
-const findingKey = (f) => `${f.rule}|${f.provenance.sources[0]?.file ?? ""}|${f.title}`;
 /** What an update changes: files, systems reached, and the security / economy / reference picture before and after. */
 export async function opImpact(root, o = {}) {
     const e = new Engine(root);
-    await e.requireInit();
+    const config = await e.requireInit();
     const baseSpec = o.base ?? "HEAD";
     const headSpec = o.head ?? "WORKTREE";
     const base = await snapshot(e, baseSpec);
     const head = await snapshot(e, headSpec);
     const { profiles } = await loadProfiles(e.ws);
-    const hashes = (idx) => new Map(idx.files.filter((f) => f.kind === "luau" || f.kind === "rojo-project").map((f) => [f.path, f.sha256]));
+    const hashes = (idx) => new Map(idx.files.filter((f) => f.kind === "luau" || f.kind === "rojo-project" || f.kind === "roblox-xml").map((f) => [f.path, f.sha256]));
     const bh = hashes(base.pa.index);
     const hh = hashes(head.pa.index);
     const added = [...hh.keys()].filter((p) => !bh.has(p));
     const removed = [...bh.keys()].filter((p) => !hh.has(p));
     const modified = [...hh.keys()].filter((p) => bh.has(p) && bh.get(p) !== hh.get(p));
     const changed = [...added, ...modified];
-    const reach = dependentsOf(head.pa, changed.filter((p) => head.pa.analyses.some((a) => a.path === p)));
-    const touched = new Set([...reach, ...removed]);
+    const touched = new Set([...dependentsOf(base.pa, [...removed, ...modified]), ...dependentsOf(head.pa, changed)]);
+    const reach = [...touched].filter((file) => hh.has(file)).sort();
     const systems = new Map();
-    for (const m of head.pa.index.mechanics) {
+    for (const m of [...base.pa.index.mechanics, ...head.pa.index.mechanics]) {
         const files = [...new Set(m.provenance.sources.map((s) => s.file))].filter((f) => touched.has(f));
         if (files.length && m.kind !== "lifecycle")
             systems.set(`${m.kind}: ${m.name}`, files);
     }
-    const allFindings = (pa) => [...runStaticChecks(pa), ...(pa.index.economy ? economyIntelFindings(economyIntel(pa.index.economy, profiles)) : [])];
+    const allFindings = (pa) => [...runStaticChecks(pa, config), ...(pa.index.economy ? economyIntelFindings(economyIntel(pa.index.economy, profiles)) : [])];
     const bf = allFindings(base.pa);
     const hf = allFindings(head.pa);
-    const bk = new Set(bf.map(findingKey));
-    const hk = new Set(hf.map(findingKey));
-    const introduced = hf.filter((f) => !bk.has(findingKey(f)));
-    const resolved = bf.filter((f) => !hk.has(findingKey(f)));
+    const { introduced, gone } = matchFindings(bf, hf);
+    const partial = [...new Set([base, head].flatMap(({ pa }) => pa.index.unknowns.filter((x) => x.startsWith("Partial analysis:"))))];
+    const resolved = partial.length ? [] : gone;
     const sec = (l) => l.filter((f) => SECURITY_RULE.test(f.rule));
     const broken = (pa) => pa.index.requires.filter((r) => r.status === "unresolved").length;
     const econRows = [];
@@ -250,9 +286,10 @@ export async function opImpact(root, o = {}) {
             priceChanges.push(`${i.name}: ${before} -> ${i.cost}`);
     }
     const L = [`# Update impact: ${base.label} -> ${head.label}`];
+    L.push(...partial.slice(0, 5));
     L.push(`Files: ${modified.length} changed, ${added.length} added, ${removed.length} removed. Reaches ${Math.max(0, reach.length - changed.length)} more file(s) through requires and shared remotes.`);
     if (!changed.length && !removed.length)
-        L.push("No Luau or Rojo file differs between the two versions.");
+        L.push("No indexed script, XML or Rojo file differs between the two versions.");
     for (const f of [...modified.map((x) => `~ ${x}`), ...added.map((x) => `+ ${x}`), ...removed.map((x) => `- ${x}`)].slice(0, 20))
         L.push(`  ${f}`);
     L.push("");
@@ -281,8 +318,11 @@ export async function opImpact(root, o = {}) {
     const regressions = sec(introduced).length + other(introduced).filter((f) => f.severity === "high" || f.severity === "critical").length + Math.max(0, broken(head.pa) - broken(base.pa));
     const gains = sec(resolved).length + other(resolved).filter((f) => f.severity === "high" || f.severity === "critical").length;
     L.push("");
-    L.push(`Summary: ${regressions ? `${regressions} possible regression(s)` : "no new high-impact problems found"}${gains ? `, ${gains} high-impact problem(s) fixed` : ""}. Static and calculated only: to confirm, run /playermind:verify (and your own tests with --allow-exec), then replay the affected journeys in Studio.`);
-    return { text: L.join("\n"), data: { added, removed, modified, reach, systems: Object.fromEntries(systems), introduced: introduced.map((f) => f.id), resolved: resolved.map((f) => f.id), economy: econRows, priceChanges } };
+    if (partial.length)
+        L.push("Coverage is incomplete. Resolve the scan warnings before judging regressions or fixes.");
+    else
+        L.push(`Summary: ${regressions ? `${regressions} possible regression(s)` : "no new high-impact problems found"}${gains ? `, ${gains} high-impact problem(s) fixed` : ""}. Static and calculated only: to confirm, run /playermind:verify (and your own tests with --allow-exec), then replay the affected journeys in Studio.`);
+    return { text: L.join("\n"), data: { partial, added, removed, modified, reach, systems: Object.fromEntries(systems), introduced: introduced.map((f) => f.id), resolved: resolved.map((f) => f.id), economy: econRows, priceChanges } };
 }
 const SWARM = [
     { agent: "New player", profile: "first-time", strategy: "Doesn't know the game. Looks for the first reward and the first upgrade, and gives up when nothing tells it what to do." },
@@ -331,7 +371,7 @@ export async function opSwarm(root) {
         else if (a.profile === "competitive") {
             const [shop, best] = pe?.strategies ?? [];
             if (shop && best)
-                r.conclusions.push({ tag: "calculated", text: `All upgrades: ${dur(shop.secondsToAllUpgrades)} in shop order vs ${dur(best.secondsToAllUpgrades)} by best payback (${best.order.slice(0, 4).join(", ")}...), assuming multipliers don't stack.` });
+                r.conclusions.push({ tag: "calculated", text: `All upgrades: ${dur(shop.secondsToAllUpgrades)} in shop order vs ${dur(best.secondsToAllUpgrades)} by best payback (${best.order.slice(0, 4).join(", ")}...), multiplier mode ${x?.multiplierMode}.` });
             const ranked = (x?.items ?? []).filter((i) => i.paybackSeconds !== null).sort((m, n) => m.paybackSeconds - n.paybackSeconds).slice(0, 3);
             if (ranked.length)
                 r.conclusions.push({ tag: "calculated", text: `Best value: ${ranked.map((i) => `${i.name} (pays back in ${dur(i.paybackSeconds)})`).join(", ")}.`, evidence: where(ranked[0].source) });
@@ -362,7 +402,7 @@ export async function opSwarm(root) {
             if (pe)
                 r.conclusions.push({ tag: "calculated", text: `Without paying: ${pe.strategies[0]?.itemsInSession ?? 0} item(s) per ${p.params.sessionMinutes}-minute session, everything after ${dur(pe.allItemsAt)}.` });
             for (const o of (x?.odds ?? []).filter((q) => q.expected))
-                r.conclusions.push({ tag: "calculated", text: `${o.rarest.name} from ${o.group}: ${(o.rarest.chance * 100).toFixed(2)}% per open, about ${dur(o.expected.secondsByProfile[p.id])} of play on average.`, evidence: where(o.source) });
+                r.conclusions.push({ tag: "calculated", text: `${o.rarest.name} from ${o.group}: ${Number((o.rarest.chance * 100).toPrecision(4))}% per open, about ${dur(o.expected.secondsByProfile[p.id])} of play on average.`, evidence: where(o.source) });
         }
         else if (a.profile === "advanced") {
             if (econ?.wallAt)

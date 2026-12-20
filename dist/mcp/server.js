@@ -3,10 +3,8 @@
 // No network listeners, no dependencies. Logs go to stderr only.
 import { stripControl } from "../util/redact.js";
 import * as path from "node:path";
-import { createInterface } from "node:readline";
 import { TOOLS, validate } from "./tools.js";
 import { ENGINE_VERSION } from "../version.js";
-import { stopAllTests } from "../checks/tests.js";
 const MAX_MESSAGE_CHARS = 4_000_000;
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export function projectRoot(argv, env) {
@@ -15,7 +13,7 @@ export function projectRoot(argv, env) {
     const candidate = fromArg && !fromArg.includes("${") ? fromArg : env.CLAUDE_PROJECT_DIR && !env.CLAUDE_PROJECT_DIR.includes("${") ? env.CLAUDE_PROJECT_DIR : process.cwd();
     return path.resolve(candidate);
 }
-export async function handle(req, root) {
+export async function handle(req, root, signal) {
     if (req === null || typeof req !== "object" || Array.isArray(req))
         return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     const id = typeof req.id === "string" || typeof req.id === "number" ? req.id : null;
@@ -24,6 +22,10 @@ export async function handle(req, root) {
     if (req.jsonrpc !== "2.0" || typeof req.method !== "string")
         return fail(-32600, "invalid request");
     const isNotification = req.id === undefined;
+    if (isNotification)
+        return null;
+    if (id === null)
+        return fail(-32600, "invalid request id");
     switch (req.method) {
         case "initialize": {
             const asked = typeof req.params?.protocolVersion === "string" ? req.params.protocolVersion : SUPPORTED_VERSIONS[0];
@@ -43,7 +45,7 @@ export async function handle(req, root) {
             return ok({ tools: TOOLS.map(({ run: _run, ...t }) => t) });
         case "tools/call": {
             const name = req.params?.name;
-            const rawArgs = req.params?.arguments ?? {};
+            const rawArgs = req.params?.arguments === undefined ? {} : req.params.arguments;
             if (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs))
                 return fail(-32602, "arguments must be an object");
             const args = rawArgs;
@@ -54,7 +56,7 @@ export async function handle(req, root) {
             if (errors.length)
                 return ok({ content: [{ type: "text", text: `Invalid arguments: ${errors.join("; ")}` }], isError: true });
             try {
-                const res = await tool.run(root, args);
+                const res = await tool.run(root, args, signal);
                 return ok({ content: [{ type: "text", text: stripControl(res.text) }] });
             }
             catch (e) {
@@ -62,63 +64,105 @@ export async function handle(req, root) {
             }
         }
         default:
-            return isNotification ? null : fail(-32601, `method not found: ${req.method}`);
+            return fail(-32601, `method not found: ${req.method}`);
     }
 }
 export function serve(root, input = process.stdin, output = process.stdout) {
-    return new Promise((resolve) => {
-        const rl = createInterface({ input, crlfDelay: Infinity });
+    return new Promise((resolve, reject) => {
         let chain = Promise.resolve();
-        rl.on("line", (line) => {
-            if (line.length > MAX_MESSAGE_CHARS) {
-                output.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "message too large" } }) + "\n");
+        let buffer = "";
+        let oversized = false;
+        const pending = new Map();
+        const executing = new Set();
+        const send = (message) => output.write(JSON.stringify(message) + "\n");
+        const error = (code, message) => send({ jsonrpc: "2.0", id: null, error: { code, message } });
+        function enqueue(line) {
+            if (!line.trim())
+                return;
+            let req;
+            try {
+                req = JSON.parse(line);
+            }
+            catch {
+                chain = chain.then(() => { error(-32700, "parse error"); });
                 return;
             }
-            const trimmed = line.trim();
-            if (!trimmed)
+            if (req?.jsonrpc === "2.0" && req.method === "notifications/cancelled" && req.id === undefined) {
+                const target = req.params?.requestId;
+                if (typeof target === "number" || typeof target === "string")
+                    pending.get(target)?.abort();
                 return;
-            // Cancellation can't wait its turn behind the request it cancels: requests run one at a
-            // time, so handle it now. The only long-running work is the creator's test commands.
-            if (trimmed.includes('"notifications/cancelled"')) {
-                try {
-                    if (JSON.parse(trimmed)?.method === "notifications/cancelled") {
-                        const n = stopAllTests();
-                        if (n)
-                            process.stderr.write(`[playermind] request cancelled: stopped ${n} test command(s)\n`);
-                        return;
-                    }
-                }
-                catch {
-                    /* fall through to the normal parse error */
-                }
             }
+            const id = typeof req?.id === "string" || typeof req?.id === "number" ? req.id : null;
+            if (id !== null && pending.has(id)) {
+                error(-32600, "duplicate pending request id");
+                return;
+            }
+            const controller = new AbortController();
+            if (id !== null)
+                pending.set(id, controller);
+            if (req?.method === "tools/call" && req.params?.arguments?.allow_exec === true)
+                executing.add(controller);
             chain = chain.then(async () => {
-                let req;
                 try {
-                    req = JSON.parse(trimmed);
+                    if (controller.signal.aborted)
+                        return;
+                    const res = await handle(req, root, controller.signal);
+                    if (res && !controller.signal.aborted)
+                        send(res);
                 }
                 catch {
-                    output.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }) + "\n");
-                    return;
+                    error(-32603, "internal error");
                 }
-                let res;
-                try {
-                    res = await handle(req, root);
+                finally {
+                    executing.delete(controller);
+                    if (id !== null)
+                        pending.delete(id);
                 }
-                catch (e) {
-                    // Never let one bad message stop the server or leak a stack trace.
-                    process.stderr.write(`[playermind] internal error: ${e?.message ?? e}\n`);
-                    res = { jsonrpc: "2.0", id: null, error: { code: -32603, message: "internal error" } };
-                }
-                if (res)
-                    output.write(JSON.stringify(res) + "\n");
             });
+        }
+        function finishLine() {
+            if (oversized)
+                chain = chain.then(() => { error(-32600, "message too large"); });
+            else
+                enqueue(buffer);
+            oversized = false;
+            buffer = "";
+        }
+        input.setEncoding("utf8");
+        input.on("data", (chunk) => {
+            let start = 0;
+            while (start < chunk.length) {
+                const newline = chunk.indexOf("\n", start);
+                const end = newline < 0 ? chunk.length : newline;
+                if (buffer.length + end - start > MAX_MESSAGE_CHARS)
+                    oversized = true;
+                if (!oversized)
+                    buffer += chunk.slice(start, end);
+                if (newline >= 0)
+                    finishLine();
+                start = end + 1;
+            }
         });
-        rl.on("close", () => {
-            // the client went away: nobody will read the result of a test that is still running
-            stopAllTests();
-            chain.then(() => resolve());
+        let closed = false;
+        function close() {
+            if (closed)
+                return;
+            closed = true;
+            if (buffer || oversized)
+                finishLine();
+            for (const controller of executing)
+                controller.abort();
+            chain.then(resolve, reject);
+        }
+        input.once("error", (err) => {
+            closed = true;
+            for (const controller of pending.values())
+                controller.abort();
+            reject(err);
         });
+        input.once("end", close);
+        input.once("close", close);
     });
 }
 const isMain = process.argv[1] && path.basename(process.argv[1]) === "server.js" && process.argv[1].includes("mcp");

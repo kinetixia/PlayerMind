@@ -6,14 +6,21 @@ export function parseRojoProject(file, text) {
     try {
         json = JSON.parse(text);
     }
-    catch (e) {
-        return { file, name: "?", mappings: [], errors: [`invalid JSON: ${e.message}`] };
+    catch {
+        return { file, name: "?", mappings: [], errors: ["invalid JSON"] };
     }
+    if (!json || typeof json !== "object" || Array.isArray(json))
+        return { file, name: "?", mappings: [], errors: ["expected a project object"] };
     const baseDir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
     const mappings = [];
     const walk = (node, instancePath) => {
         if (!node || typeof node !== "object")
             return;
+        if (instancePath.length > 128) {
+            if (!errors.includes("tree exceeds 128 levels"))
+                errors.push("tree exceeds 128 levels");
+            return;
+        }
         const n = node;
         const rawPath = typeof n.$path === "string" ? n.$path : n.$path && typeof n.$path === "object" ? n.$path.optional : undefined;
         if (typeof rawPath === "string") {
@@ -74,8 +81,8 @@ export function instancePathFor(file, mappings) {
     for (const m of mappings) {
         if (file === m.fsPath)
             return m.instancePath;
-        if (file.startsWith(m.fsPath + "/")) {
-            const rest = file.slice(m.fsPath.length + 1).split("/");
+        if (!m.fsPath || file.startsWith(m.fsPath + "/")) {
+            const rest = file.slice(m.fsPath ? m.fsPath.length + 1 : 0).split("/");
             const last = rest.pop();
             const stem = last.replace(SCRIPT_EXT, "").replace(/\.(luau|lua)$/, "").replace(ROJO_DATA_EXT, "");
             if (stem !== "init")

@@ -2,7 +2,7 @@
 // constants extracted from source plus explicit profile assumptions.
 // It is NOT a runtime observation and says so in every result.
 
-import type { EconomyModel, Profile } from "../types.js";
+import type { EconomyModel, MultiplierMode, Profile } from "../types.js";
 
 export const THRESHOLDS = {
   /** first upgrade "passes" if affordable within patienceSeconds x this factor */
@@ -17,8 +17,16 @@ export const FORMULAS = [
   `first-upgrade passes when secondsToAfford(cheapest) <= patienceSeconds x ${THRESHOLDS.firstUpgradePatienceFactor}`,
   `progression wall when one gap is >= ${THRESHOLDS.wallGapRatio}x the previous gap (and > 60 s)`,
   "first-reward passes when the time to the first reward (60 / actionsPerMinute, or 1 s of passive income) <= patienceSeconds",
-  "after buying an item with a Multiplier next to its price, rewardPerAction is multiplied by the highest multiplier owned (multipliers are assumed not to stack); an item with an income key next to its price adds that much income/s",
+  "income items add their effect to passive income at purchase",
 ];
+
+export function multiplierNote(mode?: MultiplierMode): string {
+  return mode === "stack" ? "Owned multipliers multiply together on active rewards." : "Only the highest owned multiplier applies to active rewards.";
+}
+
+export function nextMultiplier(current: number, value: number, mode?: MultiplierMode): number {
+  return mode === "stack" ? current * value : Math.max(current, value);
+}
 
 export type Overrides = Record<string, number>;
 
@@ -33,9 +41,14 @@ export function applyOverrides(model: EconomyModel, overrides: Overrides = {}): 
     else if (key === "start") m.startingAmount = value;
     else if (key === "passive") m.passiveIncomePerSecond = value;
     else {
-      const item = m.items.find((i) => i.path === key || i.name === key);
+      const matches = m.items.filter((i) => i.path === key || i.name === key || `${i.source.file}:${i.path}` === key);
+      if (matches.length > 1) throw new OverrideError(`ambiguous economy key "${key}". Use file:path, e.g. ${matches[0]!.source.file}:${matches[0]!.path}`);
+      const item = matches[0];
       if (!item) throw new OverrideError(`unknown economy key "${key}". Use reward, start, passive or one of: ${m.items.slice(0, 8).map((i) => i.path).join(", ")}`);
       item.cost = value;
+      for (const table of m.extras?.odds ?? []) {
+        if (table.source.file === item.source.file && table.pricePath === item.path) table.price = value;
+      }
     }
   }
   m.items.sort((a, b) => a.cost - b.cost || a.path.localeCompare(b.path));
@@ -89,7 +102,7 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
   const income = active + passive;
   const res: EconomyResult = {
     incomePerSecond: income > 0 && Number.isFinite(income) ? round(income) : null,
-    secondsToFirstReward: active > 0 ? round(60 / apm) : passive > 0 ? 1 : null,
+    secondsToFirstReward: active > 0 ? round(Math.min(60 / apm, passive ? 1 : Infinity)) : passive > 0 ? 1 : null,
     firstItem: model.items[0]?.name ?? null,
     firstItemCost: model.items[0]?.cost ?? null,
     actionsToFirstItem: null,
@@ -102,11 +115,16 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
     unreachableAfter: null,
     effectsApplied: 0,
   };
-  if (!(income > 0) || !Number.isFinite(income) || model.items.length === 0) return res;
+  if (!Number.isFinite(income) || model.items.length === 0) return res;
   const first = model.items[0]!;
   const need = Math.max(0, first.cost - model.startingAmount);
   if (active > 0 && passive === 0) res.actionsToFirstItem = Math.ceil(need / reward);
-  res.secondsToFirstItem = round(need / income);
+  if (need > 0 && !income) return res;
+  if (need && !Number.isFinite(need / income)) {
+    res.ignored.push("First purchase time is outside the numeric range.");
+    return res;
+  }
+  res.secondsToFirstItem = need ? round(need / income) : 0;
 
   // buy in price order, spending the balance each time
   let t = 0;
@@ -119,16 +137,22 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
   let extraIncome = 0;
   for (const item of model.items) {
     const now = active * multiplier + passive + extraIncome;
-    const gap = Math.max(0, item.cost - balance) / now;
+    const gap = item.cost <= balance ? 0 : (item.cost - balance) / now;
+    if (!Number.isFinite(now) || !Number.isFinite(t + gap)) {
+      res.ignored.push(`Stopped at ${item.path}: missing income or calculation out of range.`);
+      res.unreachableAfter ??= item.name;
+      break;
+    }
     t += gap;
     balance = Math.max(balance, item.cost) - item.cost;
     const fx = item.effect;
     if (fx && Number.isFinite(fx.value) && fx.value > 0) {
-      if (fx.kind === "multiplier" && active > 0 && fx.value > multiplier) {
-        multiplier = fx.value;
+      if (fx.kind === "multiplier" && active > 0 && nextMultiplier(multiplier, fx.value, model.multiplierMode) > multiplier) {
+        multiplier = nextMultiplier(multiplier, fx.value, model.multiplierMode);
         res.effectsApplied++;
       } else if (fx.kind === "income") {
         extraIncome += fx.value;
+        if (t === 0) res.secondsToFirstReward = Math.min(1, res.secondsToFirstReward ?? 1);
         res.effectsApplied++;
       }
     }
@@ -150,5 +174,5 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
 }
 
 function round(n: number): number {
-  return Math.round(n * 100) / 100;
+  return n > Number.MAX_SAFE_INTEGER / 100 ? n : Math.round(n * 100) / 100;
 }

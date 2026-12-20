@@ -8,7 +8,7 @@ import { analyzeProject, ProjectAnalysis, SourceFile } from "../analyze/project.
 import { runStaticChecks } from "../checks/static.js";
 import { proposeJourneys } from "../journeys/index.js";
 import { loadProfiles } from "../profiles/index.js";
-import { simulateEconomy, applyOverrides, Overrides, FORMULAS } from "../economy/simulate.js";
+import { simulateEconomy, applyOverrides, Overrides, FORMULAS, multiplierNote } from "../economy/simulate.js";
 import { sourcesFromGit, sourcesFromDir, assertAllowedDir } from "./sources.js";
 import { writeJsonAtomic } from "../util/fsSafe.js";
 import { timestampId } from "../util/hash.js";
@@ -41,24 +41,15 @@ export interface CompareOptions {
 
 export async function snapshot(engine: Engine, spec: string): Promise<{ label: string; pa: ProjectAnalysis; files: SourceFile[] }> {
   const config = await engine.ws.config();
-  let files: SourceFile[];
-  let label: string;
-  if (spec === "WORKTREE") {
-    const r = await sourcesFromDir(engine.ws.root, config.exclude, config.maxFileBytes);
-    files = r.files;
-    label = "working tree";
-  } else if (spec.startsWith("dir:")) {
-    const dir = path.resolve(engine.ws.root, spec.slice(4));
-    await assertAllowedDir(engine.ws.root, dir);
-    const r = await sourcesFromDir(dir, config.exclude, config.maxFileBytes);
-    files = r.files;
-    label = `directory ${spec.slice(4)}`;
-  } else {
-    const r = await sourcesFromGit(engine.ws.root, spec, config.exclude, config.maxFileBytes);
-    files = r.files;
-    label = r.label;
-  }
-  const pa = await analyzeProject(engine.ws.root, files);
+  const local = spec === "WORKTREE" || spec.startsWith("dir:");
+  const dir = spec.startsWith("dir:") ? path.resolve(engine.ws.root, spec.slice(4)) : engine.ws.root;
+  if (spec.startsWith("dir:")) await assertAllowedDir(engine.ws.root, dir);
+  const source = local
+    ? await sourcesFromDir(dir, config.exclude, config.maxFileBytes, config.readXml)
+    : await sourcesFromGit(engine.ws.root, spec, config.exclude, config.maxFileBytes, config.readXml);
+  const { files, dataFiles, excluded } = source;
+  const label = "label" in source ? source.label : spec === "WORKTREE" ? "working tree" : `directory ${spec.slice(4)}`;
+  const pa = await analyzeProject(dir, files, { dataFiles, excluded, multiplierMode: config.multiplierMode });
   return { label, pa, files };
 }
 
@@ -77,8 +68,8 @@ export async function compare(engine: Engine, opts: CompareOptions): Promise<Com
     return p;
   });
 
-  const bFind = runStaticChecks(base.pa);
-  const vFind = runStaticChecks(vari.pa);
+  const bFind = runStaticChecks(base.pa, config);
+  const vFind = vari === base ? bFind : runStaticChecks(vari.pa, config);
   const bJ = proposeJourneys(base.pa.index, config);
   const vJ = proposeJourneys(vari.pa.index, config);
   const journeyIds = bJ.map((j) => j.id).filter((id) => vJ.some((v) => v.id === id));
@@ -129,10 +120,13 @@ export async function compare(engine: Engine, opts: CompareOptions): Promise<Com
   if (newJourneys.length) confounders.push(`New journeys in variant: ${newJourneys.join(", ")}`);
   if (bEco && vEco && bEco.rewardPerAction !== vEco.rewardPerAction && !(opts.set && "reward" in opts.set)) confounders.push(`Reward per action also changed (${bEco.rewardPerAction} -> ${vEco.rewardPerAction}).`);
 
-  const { verdict, reasoning } = judge(rows, opts.expect);
+  const partial = [...new Set([base, vari].flatMap(({ pa }) => pa.index.unknowns.filter((x) => x.startsWith("Partial analysis:"))))];
+  const { verdict, reasoning } = partial.length
+    ? { verdict: "cannot-determine" as const, reasoning: `Incomplete input. ${partial[0]}` }
+    : judge(rows, opts.expect);
   const limitations = [
     "This compares offline analysis of two snapshots. It does not show how real players would respond to the change.",
-    ...(level === "B-deterministic" ? FORMULAS : ["Static metrics count detected code patterns; fewer findings does not mean a better game."]),
+    ...(level === "B-deterministic" ? [...FORMULAS, `Baseline. ${multiplierNote(bEco?.multiplierMode)}`, `Variant. ${multiplierNote(vEco?.multiplierMode)}`] : ["Static metrics count detected code patterns; fewer findings does not mean a better game."]),
   ];
   if (opts.set) limitations.push("Variant uses parameter overrides on the economy model only; game code was not changed or run.");
   const cmp: Comparison = {
@@ -154,7 +148,7 @@ export async function compare(engine: Engine, opts: CompareOptions): Promise<Com
 
 export function judge(rows: Comparison["rows"], expect: Comparison["hypothesis"]["expect"]): { verdict: Comparison["verdict"]; reasoning: string } {
   const numeric = rows.filter((r) => typeof r.baseline === "number" && typeof r.variant === "number") as { baseline: number; variant: number; profileId: string }[];
-  if (numeric.length === 0) return { verdict: "cannot-determine", reasoning: "The metric could not be computed for both snapshots." };
+  if (!numeric.length || numeric.length !== rows.length || numeric.some((r) => !Number.isFinite(r.baseline) || !Number.isFinite(r.variant))) return { verdict: "cannot-determine", reasoning: "The metric could not be computed for both snapshots for every requested profile." };
   const dirs = numeric.map((r) => Math.sign(r.variant - r.baseline));
   const want = expect === "increase" ? 1 : expect === "decrease" ? -1 : null;
   const describe = numeric.map((r) => `${r.profileId}: ${r.baseline} -> ${r.variant}`).join(", ");

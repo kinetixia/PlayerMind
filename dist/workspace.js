@@ -21,7 +21,7 @@ export function validateConfig(raw) {
         cfg.exclude = r.exclude;
     }
     if (r.maxFileBytes !== undefined) {
-        if (typeof r.maxFileBytes !== "number" || !(r.maxFileBytes > 0) || r.maxFileBytes > 20_000_000)
+        if (typeof r.maxFileBytes !== "number" || !Number.isInteger(r.maxFileBytes) || r.maxFileBytes < 1 || r.maxFileBytes > 20_000_000)
             throw new ConfigError("maxFileBytes must be a number between 1 and 20000000");
         cfg.maxFileBytes = r.maxFileBytes;
     }
@@ -29,6 +29,17 @@ export function validateConfig(raw) {
         if (typeof r.maxCallDepth !== "number" || !Number.isInteger(r.maxCallDepth) || r.maxCallDepth < 1 || r.maxCallDepth > 32)
             throw new ConfigError("maxCallDepth must be a whole number between 1 and 32");
         cfg.maxCallDepth = r.maxCallDepth;
+    }
+    if (r.readXml !== undefined) {
+        if (typeof r.readXml !== "boolean")
+            throw new ConfigError("readXml must be a boolean");
+        cfg.readXml = r.readXml;
+    }
+    if (r.multiplierMode !== undefined) {
+        if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {
+            throw new ConfigError("multiplierMode must be auto, highest or stack");
+        }
+        cfg.multiplierMode = r.multiplierMode;
     }
     if (r.tests !== undefined) {
         if (!Array.isArray(r.tests))
@@ -49,7 +60,7 @@ export function validateConfig(raw) {
                 out.cwd = o.cwd;
             }
             if (o.timeoutSec !== undefined) {
-                if (typeof o.timeoutSec !== "number" || o.timeoutSec <= 0 || o.timeoutSec > 3600)
+                if (typeof o.timeoutSec !== "number" || !Number.isFinite(o.timeoutSec) || o.timeoutSec <= 0 || o.timeoutSec > 3600)
                     throw new ConfigError(`tests[${i}].timeoutSec must be 1..3600`);
                 out.timeoutSec = o.timeoutSec;
             }
@@ -83,7 +94,7 @@ export class Workspace {
      */
     async assertSafe() {
         const realRoot = await fs.realpath(this.root);
-        for (const d of ["", "profiles", "runs", "comparisons", "reports", "cache", "history"]) {
+        for (const d of ["", "profiles", "runs", "comparisons", "reports", "imports", "cache", "history"]) {
             const full = this.p(d);
             const st = await fs.lstat(full).catch(() => null);
             if (!st)
@@ -98,7 +109,7 @@ export class Workspace {
     async init() {
         await this.assertSafe();
         const created = [];
-        for (const d of ["", "profiles", "runs", "comparisons", "reports"]) {
+        for (const d of ["", "profiles", "runs", "comparisons", "reports", "imports"]) {
             const full = this.p(d);
             if (!(await exists(full))) {
                 await fs.mkdir(full, { recursive: true });

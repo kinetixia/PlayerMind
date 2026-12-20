@@ -15,10 +15,20 @@ export function indexSummary(index, journeys) {
     lines.push(`Game type: ${g.type} (confidence ${g.confidence}${g.score ? `, score ${g.score}` : ""})${index.gameTypeCandidates.length > 1 ? `; also scored: ${index.gameTypeCandidates.filter((c) => c !== g && c.type !== "unknown").map((c) => `${c.type} ${c.score}`).join(", ")}` : ""}`);
     lines.push(`Files: ${index.stats.filesScanned} indexed (${index.stats.luauFiles} Luau), ${index.stats.filesReused} reused from cache, ${index.excluded.length} excluded.${index.revision ? ` Revision ${index.revision}.` : ""}`);
     lines.push("");
+    if (index.xml?.length) {
+        lines.push(`Roblox XML exports (${index.xml.length}). Visibility reflects saved properties.${index.xml.length > 8 ? " Showing the first eight." : ""}`);
+        for (const x of index.xml.slice(0, 8))
+            lines.push(`- ${x.file} · ${x.instances} instances, ${x.parts} parts, ${x.entries} controls, ${x.hiddenControls} hidden or disabled, ${x.scripts} embedded scripts skipped`);
+    }
     lines.push("## Mechanics (kind: name [status/confidence] where)");
     const byKind = new Map();
-    for (const m of index.mechanics)
-        byKind.set(m.kind, [...(byKind.get(m.kind) ?? []), m]);
+    for (const m of index.mechanics) {
+        const group = byKind.get(m.kind);
+        if (group)
+            group.push(m);
+        else
+            byKind.set(m.kind, [m]);
+    }
     for (const [kind, ms] of [...byKind].sort()) {
         const items = ms.slice(0, 8).map((m) => `${m.name} [${m.provenance.status}/${m.provenance.confidence}] ${where(m.provenance.sources[0])}${m.provenance.sources.length > 1 ? ` +${m.provenance.sources.length - 1}` : ""}`);
         lines.push(`- ${kind}: ${items.join("; ")}${ms.length > 8 ? `; +${ms.length - 8} more` : ""}`);
@@ -64,7 +74,7 @@ export function frictionMarkdown(findings, index, runs, projectName, staleRuns =
     lines.push("");
     const count = (s) => findings.filter((f) => f.severity === s).length;
     lines.push(`Game type: **${index.gameType.type}** (${index.gameType.confidence} confidence). Findings: ${count("critical")} critical, ${count("high")} high, ${count("medium")} medium, ${count("low")} low.`);
-    const live = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && !stale.has(r.id));
+    const live = runs.filter((r) => r.level === "C-live" && r.status !== "awaiting-observations" && r.outcome !== "not-run" && r.observations.some((o) => o.status === "observed") && !stale.has(r.id));
     lines.push(`Live playtests recorded: ${live.length}. ${live.length === 0 ? "Nothing in this report was observed in a running game." : ""}`);
     if (stale.size)
         lines.push(`Stale experiments: ${stale.size} run(s) were made on code, profiles or settings that have changed since. Their outcomes are not used here; rerun them with /playermind:verify.`);

@@ -10,7 +10,7 @@
       "name": "playermind",
       "source": "./",
       "description": "Local experiment lab for Roblox games: map mechanics with evidence, test player journeys, find friction, compare design changes.",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "category": "development"
     }
   ]

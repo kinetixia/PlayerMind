@@ -118,7 +118,6 @@ export function collectCallSites(toks) {
     const stack = [{ prot: false, name: "" }];
     const seen = new Set();
     const out = [];
-    let pcallLine = -1;
     for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
         const top = stack[stack.length - 1];
@@ -149,14 +148,12 @@ export function collectCallSites(toks) {
                 stack.pop();
             continue;
         }
-        if (isName(t, "pcall") || isName(t, "xpcall"))
-            pcallLine = t.line;
         if (!isName(t) || !isOp(toks[i + 1], "("))
             continue;
         if (toks[i - 1]?.type === "keyword" && toks[i - 1].value === "function")
             continue; // a definition
         const dotted = isOp(toks[i - 1], ".") || isOp(toks[i - 1], ":");
-        if (dotted && toks[i - 2]?.type === "keyword")
+        if (dotted && (toks[i - 2]?.type === "keyword" || toks[i - 3]?.value === "function"))
             continue;
         const qual = dotted && isName(toks[i - 2]) ? toks[i - 2].value : "";
         if (!defined.has(t.value) && !(qual && requireAliases.has(qual)))
@@ -165,7 +162,7 @@ export function collectCallSites(toks) {
             continue;
         if (qual && BUILTIN_LIBS.has(qual))
             continue;
-        const prot = top.prot || pcallLine === t.line;
+        const prot = top.prot;
         const key = `${t.value}|${qual}|${top.name}|${prot ? 1 : 0}`;
         if (seen.has(key))
             continue;
@@ -177,17 +174,11 @@ export function collectCallSites(toks) {
     return out;
 }
 /**
- * Is the call at idx protected? True when a pcall/xpcall is on the same
- * statement line, or when any enclosing function is an anonymous function
+ * Is the call at idx protected? True when an enclosing function is an anonymous function
  * passed as an argument (pcall(function() ... end), or a retry/safe-call
  * helper like attempt(function() ... end)).
  */
 function lineHasPcall(toks, idx) {
-    const line = toks[idx].line;
-    for (let j = idx - 1; j >= 0 && toks[j].line >= line; j--) {
-        if (isName(toks[j], "pcall") || isName(toks[j], "xpcall"))
-            return true;
-    }
     let depth = 0;
     for (let j = idx - 1; j >= Math.max(0, idx - 20_000); j--) {
         const t = toks[j];
@@ -295,6 +286,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     const mechanics = [];
     const requires = [];
     const economy = [];
+    const multipliers = [];
     const facts = {
         dataStoreCalls: [],
         usesDataStoreService: false,
@@ -460,6 +452,32 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     };
     for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
+        // Only infer a policy for an explicit upgrade applied to an earning multiplier.
+        // Generic boosts (damage, speed, temporary bonuses) must not change the shop.
+        if (scriptType !== "client" && isName(t) && /^(?:click|coin|cash|reward|earnings?|income)Multiplier$/i.test(t.value)) {
+            let rhs = i + 2;
+            let mode;
+            if (isOp(toks[i + 1], "*="))
+                mode = "stack";
+            if (isOp(toks[i + 1], "=")) {
+                if (isName(toks[rhs], t.value) && isOp(toks[rhs + 1], "*")) {
+                    rhs += 2;
+                    mode = "stack";
+                }
+                else if (isName(toks[rhs], "math") && isOp(toks[rhs + 1], ".") && isName(toks[rhs + 2], "max") &&
+                    isOp(toks[rhs + 3], "(") && isName(toks[rhs + 4], t.value) && isOp(toks[rhs + 5], ",")) {
+                    rhs += 6;
+                    mode = "highest";
+                }
+            }
+            const end = rhs + (mode === "highest" ? 4 : 3);
+            if (mode && isName(toks[rhs]) && /^(?:upgrade|item|upgradeData|upgradeConfig)$/i.test(toks[rhs].value)
+                && isOp(toks[rhs + 1], ".") && isName(toks[rhs + 2]) && MULT_KEY.test(toks[rhs + 2].value)
+                && (mode === "stack" || isOp(toks[rhs + 3], ")"))
+                && (toks[end]?.type === "eof" || toks[end]?.line !== toks[end - 1]?.line || isOp(toks[end], ";"))) {
+                multipliers.push({ mode, line: t.line });
+            }
+        }
         // keyword notes from identifiers and short strings
         if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], ".")))
             noteKeyword(t.value, t.line);
@@ -469,13 +487,13 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
             stringSet.add(t.value);
         if ((isName(t, "pcall") || isName(t, "xpcall")) && isOp(toks[i + 1], "(") && isName(toks[i + 2])) {
             let k = i + 2;
-            let last = toks[k].value;
+            const target = [toks[k].value];
             while ((isOp(toks[k + 1], ".") || isOp(toks[k + 1], ":")) && isName(toks[k + 2])) {
                 k += 2;
-                last = toks[k].value;
+                target.push(toks[k].value);
             }
             if (isOp(toks[k + 1], ",") || isOp(toks[k + 1], ")"))
-                pcallTargets.add(last);
+                pcallTargets.add(target.join("."));
         }
         if (isName(t) && isOp(toks[i + 1], "=") && !isOp(toks[i - 1], ".") && isName(toks[i + 2])) {
             // A = B   or   A = B or C
@@ -489,7 +507,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                     break;
             }
             const after = toks[k + 1];
-            if (!after || after.type === "eof" || after.type === "name" || (after.type === "keyword" && after.value !== "and" && after.value !== "or"))
+            if (!after || after.type === "eof" || isOp(after, ",") || isOp(after, "}") || isOp(after, ";") || after.type === "name" || (after.type === "keyword" && after.value !== "and" && after.value !== "or"))
                 for (const n of names)
                     nameAliases.push([t.value, n]);
         }
@@ -839,7 +857,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     if (facts.usesMemoryStore && !facts.usesDataStoreService)
         for (const c of facts.dataStoreCalls)
             c.memory = true;
-    return { path: file, scriptType, mechanics, requires, economy, facts, ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
+    return { path: file, scriptType, mechanics, requires, economy, facts, ...(multipliers.length ? { multipliers } : {}), ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
 }
 /**
  * Read a ProcessReceipt callback. Two known mistakes: granting (PurchaseGranted) when the player

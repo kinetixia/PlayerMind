@@ -7,13 +7,17 @@
 //
 //   node scripts/simulate.mjs <project-dir> [...]      -> JSON on stdout
 //
-// It writes only inside each project's .playermind/ folder (removed at the
-// end unless --keep) and one appended comment line that it restores after.
+// Source edits and .playermind data live in an isolated temporary copy.
+// --keep prints the copy's location on stderr for manual inspection.
 // Nothing is sent over the network. Token counts are estimates (chars / 4).
 
 import { spawn } from "node:child_process";
 import { promises as fs, readFileSync } from "node:fs";
 import * as path from "node:path";
+import { tmpdir } from "node:os";
+import { scanProject } from "../dist/scan/scanner.js";
+import { Workspace } from "../dist/workspace.js";
+import { resolveInside, writeJsonAtomic } from "../dist/util/fsSafe.js";
 import { fileURLToPath } from "node:url";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,6 +41,7 @@ class Session {
     this.buf = "";
     this.waiting = new Map();
     this.nextId = 1;
+    this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (c) => {
       this.buf += c.toString("utf8");
       let nl;
@@ -44,16 +49,24 @@ class Session {
         const line = this.buf.slice(0, nl);
         this.buf = this.buf.slice(nl + 1);
         const msg = JSON.parse(line);
-        this.waiting.get(msg.id)?.(msg);
+        this.waiting.get(msg.id)?.resolve(msg);
         this.waiting.delete(msg.id);
       }
     });
-    this.child.stderr.on("data", () => {});
+    this.child.stderr.resume();
+    this.closed = new Promise((resolve) => this.child.once("close", resolve));
+    const fail = (error) => {
+      for (const { reject } of this.waiting.values()) reject(error);
+      this.waiting.clear();
+    };
+    this.child.on("error", fail);
+    this.child.stdin.on("error", fail);
+    this.closed.then(() => fail(new Error("MCP server exited before replying")));
   }
   request(method, params) {
     const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
       this.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
     });
   }
@@ -69,33 +82,48 @@ class Session {
   }
   close() {
     this.child.stdin.end();
-    return new Promise((r) => this.child.on("close", r));
+    return this.closed;
   }
 }
 
-async function sourceSize(root) {
-  // what Claude would read without PlayerMind: every Luau/Lua file outside package folders
-  let chars = 0, files = 0;
-  async function walk(d) {
-    for (const e of await fs.readdir(d, { withFileTypes: true })) {
-      if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) {
-        if ([".git", "node_modules", "Packages", "DevPackages", "ServerPackages", ".playermind"].includes(e.name)) continue;
-        await walk(path.join(d, e.name));
-      } else if (/\.(luau|lua)$/.test(e.name)) {
-        chars += (await fs.readFile(path.join(d, e.name), "utf8")).length;
+async function simulate(project) {
+  const ws = new Workspace(project);
+  await ws.assertSafe();
+  const config = await ws.config();
+  const root = await fs.mkdtemp(path.join(tmpdir(), "pm-session-"));
+  let session;
+  try {
+    const scan = await scanProject(ws.root, config);
+    let chars = 0, files = 0;
+    for (const f of scan.files) {
+      const dest = resolveInside(root, f.path);
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, f.text ?? "", { flag: "wx" });
+      if (f.kind === "luau" || f.kind === "test") {
+        chars += f.text.length;
         files++;
       }
     }
+    // Preserve Rojo resolution without copying data, private files or history.
+    for (const file of scan.dataFiles) {
+      const dest = resolveInside(root, file);
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, "", { flag: "wx" });
+    }
+    const copy = new Workspace(root);
+    await copy.init();
+    await writeJsonAtomic(copy.p("config.json"), { ...config, tests: [] });
+    session = new Session(root);
+    const result = await runSession(root, session);
+    return { project: path.basename(ws.root), source: { files, chars, tokens: Math.round(chars / 4) }, ...result };
+  } finally {
+    if (session) await session.close();
+    if (keep) process.stderr.write(`Kept benchmark copy in ${root}\n`);
+    else await fs.rm(root, { recursive: true, force: true });
   }
-  await walk(root);
-  return { files, chars, tokens: Math.round(chars / 4) };
 }
 
-async function simulate(root) {
-  root = path.resolve(root);
-  await fs.rm(path.join(root, ".playermind"), { recursive: true, force: true });
-  const s = new Session(root);
+async function runSession(root, s) {
   const calls = [];
   const t0 = Date.now();
   await s.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "simulate", version: "1" } });
@@ -110,8 +138,10 @@ async function simulate(root) {
   for (const j of journeys) {
     const c = await s.tool("playermind_experiment", { journey_id: j.id, profile_id: j.profiles[0] ?? "first-time" });
     calls.push({ ...c, name: "playermind_experiment" });
-    const m = /level (\S+) \| outcome \*\*(\w[\w-]*)\*\*/.exec(c.text);
-    runs.push({ journey: j.id, level: m?.[1] ?? "?", outcome: m?.[2] ?? "?", ms: c.ms });
+    const id = /^# Run (run-[\w-]+)/.exec(c.text)?.[1];
+    if (!id) throw new Error(`Missing experiment result for ${j.id}`);
+    const run = JSON.parse(await fs.readFile(path.join(root, ".playermind", "runs", id + ".json"), "utf8"));
+    runs.push({ journey: j.id, level: run.level, outcome: run.outcome, ms: c.ms });
   }
   // second identical run: should be reused, not recomputed
   if (journeys[0]) calls.push({ ...(await s.tool("playermind_experiment", { journey_id: journeys[0].id, profile_id: journeys[0].profiles[0] ?? "first-time" })), name: "playermind_experiment (reuse)" });
@@ -119,7 +149,7 @@ async function simulate(root) {
   const items = index.economy?.items ?? [];
   if (items.length && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond)) {
     const item = items[0];
-    const c = await s.tool("playermind_compare", { metric: "secondsToFirstItem", expect: "decrease", baseline: "WORKTREE", variant: "WORKTREE", set: { [item.path]: Math.max(1, Math.round(item.cost / 2)) } });
+    const c = await s.tool("playermind_compare", { metric: "secondsToFirstItem", expect: "decrease", baseline: "WORKTREE", variant: "WORKTREE", set: { [item.source.file + ":" + item.path]: Math.max(1, Math.round(item.cost / 2)) } });
     calls.push(c);
     compare = { item: item.path, verdict: /Verdict: \*\*(\w[\w-]*)\*\*/.exec(c.text)?.[1] ?? "?" };
   }
@@ -141,9 +171,7 @@ async function simulate(root) {
     }
   }
   const peakKb = s.peak();
-  await s.close();
   const totalMs = Date.now() - t0;
-  const src = await sourceSize(root);
   const findings = findingsFile.findings;
   const bySeverity = {};
   const byRule = {};
@@ -151,10 +179,7 @@ async function simulate(root) {
     bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  if (!keep) await fs.rm(path.join(root, ".playermind"), { recursive: true, force: true });
   return {
-    project: path.basename(root),
-    source: src,
     filesScanned: index.stats.filesScanned,
     luauFiles: index.stats.luauFiles,
     gameType: `${index.gameType.type} (${index.gameType.confidence})`,

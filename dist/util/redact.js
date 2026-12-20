@@ -16,6 +16,7 @@ export const SENSITIVE_PATTERNS = [
     "*credential*",
     "*.cookie",
     ".ROBLOSECURITY*",
+    ".roblosecurity*",
     ".npmrc",
     ".pypirc",
     ".netrc",
@@ -52,6 +53,9 @@ export function redact(text) {
         out = out.replace(re, "[REDACTED]");
     return out;
 }
+export function isSensitiveField(key) {
+    return /^(?:(?:access|refresh|auth|api|session|bearer|private)[_-]?)?(?:key|token|secret|password|passwd|cookie|authorization|webhook|credentials?)$/i.test(key);
+}
 /** Redact every string inside a JSON-like value (keys included) without re-parsing text. */
 export function redactDeep(value, depth = 0) {
     if (depth > 20)
@@ -65,7 +69,7 @@ export function redactDeep(value, depth = 0) {
         for (const [k, v] of Object.entries(value)) {
             if (k === "__proto__" || k === "constructor" || k === "prototype")
                 continue;
-            out[redact(k)] = redactDeep(v, depth + 1);
+            out[redact(k)] = isSensitiveField(k) ? "[REDACTED]" : redactDeep(v, depth + 1);
         }
         return out;
     }

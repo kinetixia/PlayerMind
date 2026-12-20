@@ -56,11 +56,11 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 | Item | Status | How it's measured |
 |---|---|---|
 | Economy intelligence: payback per upgrade, strategy comparison per profile, sell-back loops, egg/drop odds, Robux prices kept apart | done (0.5.0) | unit tests with hand-computed numbers. "Adds nothing" and "dominant strategy" were wrong on real games and are calculations only, not findings |
-| Economy findings that hold up on real games: know whether multipliers stack by reading the code that applies them | next | economy findings were 0 of 2 on held-out games |
+| Economy findings that hold up on real games: know whether multipliers stack by reading the code that applies them | partial (0.7.0), explicit assignments and override | real-game accuracy still needs remeasurement |
 | System map: remote -> handler -> functions -> state written, module dependents | done (0.5.0) | tests on fixtures |
 | Update impact: changed files, systems affected through dependencies, security/economy/reference diff against a git revision | done (0.5.0) | tests with a git baseline |
-| Reduce `unprotected-datastore-call` noise (follow callbacks registered in tables) | next | 61-game re-run |
-| Read `.rbxmx` place/model XML for UI and parts (bounded, no execution) | next | onboarding hypotheses that become checkable |
+| Reduce `unprotected-datastore-call` noise (follow callbacks registered in tables) | partial (0.7.0), local tables and resolved imports | regression fixtures pass, 61-game re-run pending |
+| Read `.rbxmx` and `.rbxlx` place/model XML for UI and parts | done (0.7.0), optional bounded subset | hierarchy, visibility and malformed-input tests |
 
 ### P2: advanced
 
@@ -68,18 +68,18 @@ Status: **done** = in this release with tests, **next** = planned, **later** = n
 |---|---|---|
 | Player swarm: six agents (new, casual, competitive, exploit hunter, free-to-play, advanced), each with its own strategy over the same evidence | done (0.5.0), offline part | Every conclusion links to a finding, a calculation or a journey result. Agents don't "play"; anything that needs a running game is listed as a live test to run |
 | Bug hunter workflow: rank suspects, generate scenarios, run live probes when Studio is connected, collect evidence, propose a fix and a regression check, stop for approval before sensitive changes | done (0.5.0) as the `/playermind:hunt` workflow; no live hunt has been recorded yet | Builds on the live protocol and `verify`. Destructive scenarios only in a throwaway place, never against real DataStores |
-| Reusable live test scenarios (shop, inventory, rewards, progression) | next | Needs a tester with Studio to validate the probes |
+| Reusable live test scenarios (shop, inventory, rewards, progression) | partial (0.7.0), numeric leaderstats and inventory count checkpoints | Studio validation pending |
 | Player agents with written decision rules, measurable goals and decision logs, played through the economy model | done (0.6.0), model only | Problems withheld unless the economy is read with high confidence in a simulator or tycoon: on 25 held-out games every ungated problem came from a misread economy |
 | Scan history: snapshots, diff, findings that came back after a fix | done (0.6.0) | tests: identical scans stored once, fixed and returning findings told apart |
-| Read the code that applies multipliers and rewards, so agents and economy work on games whose config isn't a plain price table | next | the agents' held-out result above is the baseline |
+| Read the code that applies multipliers and rewards, so agents and economy work on games whose config isn't a plain price table | partial (0.7.0) | the agents' held-out result above is the baseline |
 
 ### P3: long term
 
 | Item | Status | Notes |
 |---|---|---|
-| Retention import: D1/D7/D30, session length, funnel step drop-off from a CSV the creator exports | later | Opt-in, local only, never invented. Linked to journey milestones by name |
+| Retention import: D1/D7/D30, session length, funnel step drop-off from a CSV the creator exports | done (0.7.0) | Opt-in, local only, never invented. Linked to journey milestones by name |
 | Analytics connectors | later | Only after the import format is proven |
-| Monte Carlo runs for random rewards and variable income | later | The closed-form odds maths ships first |
+| Monte Carlo runs for random rewards and variable income | done (0.7.0) for pace variation and independent drop groups | seeded variants compared against exact drop probabilities |
 
 ## Results for 0.5.0
 

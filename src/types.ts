@@ -82,7 +82,7 @@ export interface FileRecord {
   path: string;
   size: number;
   sha256: string;
-  kind: "luau" | "rojo-project" | "doc" | "test" | "config" | "other";
+  kind: "luau" | "roblox-xml" | "rojo-project" | "doc" | "test" | "config" | "other";
   instancePath?: string;
   scriptType?: "server" | "client" | "module" | "unknown";
 }
@@ -145,7 +145,11 @@ export interface EconomyItem {
   source: SourceRef;
 }
 
+export type MultiplierMode = "stack" | "highest";
+
 export interface EconomyModel {
+  multiplierMode?: MultiplierMode;
+  multiplierEvidence?: { mode: MultiplierMode; source: SourceRef }[];
   currency?: string;
   startingAmount: number;
   startingAmountSource?: SourceRef;
@@ -166,11 +170,13 @@ export interface EconomyExtras {
   /** sell-back values, with the buy price of the same entry when there is one */
   sells: { path: string; name: string; sell: number; cost?: number; source: SourceRef }[];
   /** drop tables: chances or weights that belong together (one egg, crate or spin) */
-  odds: { group: string; entries: { name: string; weight: number; path: string }[]; source: SourceRef; price?: number }[];
+  odds: { group: string; entries: { name: string; weight: number; path: string }[]; source: SourceRef; price?: number; pricePath?: string }[];
 }
 
 export interface ProjectIndex {
   engineVersion: string;
+  inputHash?: string;
+  xml?: import("./scan/xml.js").XmlSummary[];
   root: string;
   indexedAt: string;
   revision?: string;

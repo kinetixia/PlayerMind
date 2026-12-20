@@ -1,6 +1,52 @@
 # Benchmarks
 
-Everything here is measured offline with `npm run bench` over the fixtures in `test/fixtures/`. Token counts are **estimates** (about 4 characters per token). They are not counted by a model's tokenizer.
+## 0.7.0 local benchmarks (20 December 2026)
+
+Compared with 0.6.0 (`33b1dc4`) on Linux x64, Node v24.22.3, Intel Xeon Platinum 8573C, 3 logical CPUs visible. These results cover the bundled fixtures and synthetic scale tests. No downloaded games, paid model calls, CI runners or Studio sessions were used for this comparison. Historical real-game results follow in separate sections.
+
+### Time and memory
+
+Medians from seven runs per version. Parentheses give the full range. The last column is the percentage decrease relative to the baseline median. See [the raw measurements](bench/local-070.json).
+
+| Workload | 0.6.0 | 0.7.0 | Reduction |
+|---|---:|---:|---:|
+| 1,000 scripts, cold | 1,259 ms (1,125–1,424) | 960 ms (685–1,228) | 23.7% |
+| 1,000 scripts, warm | 310 ms (254–359) | 172 ms (158–204) | 44.5% |
+| 1,000 scripts, peak RSS | 159 MiB (137–176) | 133 MiB (127–157) | 16.4% |
+| 5,000 scripts, cold | 4,501 ms (3,074–5,372) | 3,625 ms (3,414–4,001) | 19.5% |
+| 5,000 scripts, warm | 1,297 ms (981–1,617) | 1,027 ms (869–1,176) | 20.8% |
+| 5,000 scripts, peak RSS | 343 MiB (331–355) | 317 MiB (287–353) | 7.6% |
+| Verify 8 stale journeys | 156 ms (150–186) | 74 ms (41–110) | 52.6% |
+| Analyses per verification | 9 | 1 | 88.9% |
+
+The scale harness copies scripts from the simulator into distinct folders and adds one Rojo project file. Both builds found 18 mechanics and 126 findings at 1,000 scripts, and 18 mechanics and 626 findings at 5,000. Each size starts in a fresh Node process. The first scan forces a rebuild and the second uses the cache. Peak RSS covers both scans. Versions ran sequentially, reversing order on each round. The filesystem cache was left alone. Some timing ranges overlap, so a single run can favour either version.
+
+Verification used the original small simulator fixture in a temporary directory. Each journey ran once, a comment was appended to the config module, and the harness timed `verify` only. Every run repeated eight experiments. Creator commands were disabled. This case measures the benefit of sharing the current scan across offline replays.
+
+### Correctness and coverage
+
+- `npm test` passed **155/155**, including 28 added tests. The baseline passed 126/127 on this machine. Its Git filter regression failed. The same test passes in 0.7.0. Type checking also passed.
+- `npm run bench` matched 5/5 expected game types, 26/26 mechanic expectations and 9/9 rule expectations on the five distinct fixtures. There were five additional findings outside that checklist. The checklist does not establish whether those five are correct. All six rows, including the simulator with 150 generated modules, were repeatable. Its second scan reused 158/159 files.
+- Synthetic rule checks on those five fixtures detected **121/121** applicable planted defects. All **126/126** applicable controls remained quiet for the target rule. Eight of the 255 cases required a client folder missing from the obby fixture and were excluded. These checks cover known patterns and do not estimate precision on unseen games.
+- Five stdio MCP sessions made **67 tool calls with zero errors**, ran **25 experiments** and replayed all 25 after edits. Both applicable price comparisons supported the proposed decrease.
+- For a 1% rare reward and 60 independent draws the exact probability is 45.2843%. A fixed-pace forecast of 10,000 sessions with seed 33 gave 44.95%. The minimum draws for 50%, 90% and 95% are 69, 230 and 299.
+
+### Reproduce offline
+
+Use a local build of each revision and run its scale command in turn. Use the 0.7.0 verification harness with each trusted build directory. No API credentials are required. The commands below assume development dependencies are already installed for the test suite.
+
+```sh
+npm run typecheck
+npm test
+npm run bench
+node scripts/scale.mjs test/fixtures/simulator 1000 5000
+node scripts/verify-bench.mjs
+node scripts/verify-bench.mjs ../PlayerMind-0.6.0
+node scripts/simulate.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
+node scripts/inject.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
+```
+
+Token figures in the fixture benchmark are estimates using roughly four characters per token.
 
 ## 0.6.0, run on 18 December 2026 (Node v22.23.5, same machine)
 

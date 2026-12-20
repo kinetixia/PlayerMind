@@ -9,7 +9,7 @@
 // before it means anything.
 
 import type { EconomyItem, EconomyModel, Profile, SourceRef } from "../types.js";
-import { sanitizeModel, THRESHOLDS } from "../economy/simulate.js";
+import { sanitizeModel, nextMultiplier, multiplierNote, THRESHOLDS } from "../economy/simulate.js";
 
 export type AgentId = "beginner" | "casual" | "competitive" | "explorer" | "grinder" | "exploit-tester";
 
@@ -86,6 +86,7 @@ interface State {
   t: number;
   balance: number;
   mult: number;
+  mode: EconomyModel["multiplierMode"];
   extra: number;
   active: number;
   passive: number;
@@ -98,7 +99,7 @@ const income = (s: State) => s.active * s.mult + s.passive + s.extra;
 const gainOf = (it: EconomyItem, s: State): number => {
   const fx = it.effect;
   if (!fx || !(fx.value > 0)) return 0;
-  if (fx.kind === "multiplier") return fx.value > s.mult ? s.active * (fx.value - s.mult) : 0;
+  if (fx.kind === "multiplier") return s.active * (nextMultiplier(s.mult, fx.value, s.mode) - s.mult);
   return fx.value;
 };
 /** the shop section an item belongs to: Upgrades[3].Price -> Upgrades */
@@ -192,7 +193,7 @@ function trimLog(log: Decision[]): { decisions: Decision[]; omitted: number } {
 
 const ASSUMPTIONS = [
   "Income per second = reward per action x the profile's actions per minute / 60, plus passive income, plus income items owned.",
-  "Multipliers don't stack: the highest owned applies. Items with no effect next to their price change nothing in the model.",
+  "Items with no effect next to their price change nothing in the model.",
   "Play time is continuous; sessions are the profile's session length back to back. Offline earnings, events, codes and trading aren't modelled.",
   "Robux items aren't bought (they're outside the in-game economy).",
 ];
@@ -205,6 +206,7 @@ function runTimeline(spec: Spec, model: EconomyModel, profile: Profile): AgentRu
     t: 0,
     balance: model.startingAmount,
     mult: 1,
+    mode: model.multiplierMode,
     extra: 0,
     active: reward && apm ? (reward * apm) / 60 : 0,
     passive: model.passiveIncomePerSecond && model.passiveIncomePerSecond > 0 ? model.passiveIncomePerSecond : 0,
@@ -256,7 +258,9 @@ function runTimeline(spec: Spec, model: EconomyModel, profile: Profile): AgentRu
     if (s.t + wait > s.horizon) {
       log.push({ t: s.t, balance: s.balance, action: "wait", detail: `saving for ${item.name} (${fmt(item.cost)})`, reason: `${reason}; play time ends after ${dur(s.horizon - s.t)}, before it's affordable` });
       end = "out-of-time";
+      s.balance += now * (s.horizon - s.t);
       if (s.horizon - s.t > MONOTONY_SECONDS) problems.push({ kind: "monotony", at: s.t, text: `From ${dur(s.t)} on, ${dur(s.horizon - s.t)} of the same earning action with nothing new to buy (next: ${item.name}).`, source: item.source });
+      s.t = s.horizon;
       break;
     }
     if (wait > MONOTONY_SECONDS) problems.push({ kind: "monotony", at: s.t, text: `${dur(wait)} of the same earning action between ${dur(s.t)} and ${dur(s.t + wait)} before ${item.name}.`, source: item.source });
@@ -273,9 +277,9 @@ function runTimeline(spec: Spec, model: EconomyModel, profile: Profile): AgentRu
     const fx = item.effect;
     let effect = "no effect in the model";
     if (fx && fx.value > 0) {
-      if (fx.kind === "multiplier" && fx.value > s.mult) {
-        s.mult = fx.value;
-        effect = `multiplier now x${fmt(fx.value)}`;
+      if (fx.kind === "multiplier" && nextMultiplier(s.mult, fx.value, s.mode) > s.mult) {
+        s.mult = nextMultiplier(s.mult, fx.value, s.mode);
+        effect = `multiplier now x${fmt(s.mult)}`;
       } else if (fx.kind === "income") {
         s.extra += fx.value;
         effect = `+${fmt(fx.value)}/s`;
@@ -327,7 +331,7 @@ function runTimeline(spec: Spec, model: EconomyModel, profile: Profile): AgentRu
   let verdict = "";
   if (end === "no-model") {
     const { decisions, omitted } = trimLog(log);
-    return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No earning rate (reward per action, passive income or income item) was found next to the prices, so there is no timeline to play. Earning may be set in Studio or computed in code PlayerMind doesn't read as config.", end, metrics: { itemsTotal: model.items.length }, problems: [], decisions, decisionsOmitted: omitted, assumptions: ASSUMPTIONS };
+    return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No earning rate (reward per action, passive income or income item) was found next to the prices, so there is no timeline to play. Earning may be set in Studio or computed in code PlayerMind doesn't read as config.", end, metrics: { itemsTotal: model.items.length }, problems: [], decisions, decisionsOmitted: omitted, assumptions: [...ASSUMPTIONS, multiplierNote(model.multiplierMode)] };
   }
   switch (spec.id) {
     case "beginner": {
@@ -359,7 +363,7 @@ function runTimeline(spec: Spec, model: EconomyModel, profile: Profile): AgentRu
     }
   }
   const { decisions, omitted } = trimLog(log);
-  return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result, verdict, end, metrics, problems, decisions, decisionsOmitted: omitted, assumptions: ASSUMPTIONS };
+  return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result, verdict, end, metrics, problems, decisions, decisionsOmitted: omitted, assumptions: [...ASSUMPTIONS, multiplierNote(model.multiplierMode)] };
 }
 
 /** Checks a careful abuser would try first, on the model only. Each one needs a controlled test place to confirm. */
@@ -410,7 +414,7 @@ export function runAgents(economy: EconomyModel | null, profiles: Profile[], opt
     const p = profiles.find((x) => x.id === spec.profileId);
     if (!p) continue;
     if (!model.items.length) {
-      agents.push({ agent: spec.id, name: spec.name, profileId: p.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No in-game prices were found, so there is nothing to buy in the model.", end: "no-model", metrics: {}, problems: [], decisions: [], decisionsOmitted: 0, assumptions: ASSUMPTIONS });
+      agents.push({ agent: spec.id, name: spec.name, profileId: p.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No in-game prices were found, so there is nothing to buy in the model.", end: "no-model", metrics: {}, problems: [], decisions: [], decisionsOmitted: 0, assumptions: [...ASSUMPTIONS, multiplierNote(model.multiplierMode)] });
       continue;
     }
     agents.push(runTimeline(spec, model, p));
@@ -458,7 +462,7 @@ export function agentsMarkdown(r: AgentsReport, opts: { decisions?: number } = {
     }
     L.push("");
   }
-  L.push("Assumptions:", ...ASSUMPTIONS.map((x) => `- ${x}`));
+  L.push("Assumptions:", ...(r.agents[0]?.assumptions ?? ASSUMPTIONS).map((x) => `- ${x}`));
   L.push("", "To check a result in the real game, run the matching journey live: /playermind:experiment <journey> <profile> --level C.");
   return L.join("\n");
 }
