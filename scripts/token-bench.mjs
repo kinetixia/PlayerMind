@@ -30,6 +30,8 @@ async function call(root, name, args = {}) {
 // names and descriptions. These are payload sizes, not client billing data.
 process.env.PLAYERMIND_TOOLS = "core";
 const { tools: core } = await request(repo, "tools/list");
+process.env.PLAYERMIND_TOOLS = "studio";
+const { tools: studio } = await request(repo, "tools/list");
 process.env.PLAYERMIND_TOOLS = "all";
 const { instructions, serverInfo } = await request(repo, "initialize");
 const { tools } = await request(repo, "tools/list");
@@ -37,6 +39,7 @@ const selected = tools.filter((t) => ["playermind_init", "playermind_analyze"].i
 assert.equal(selected.length, 2);
 const discovery = {
   toolCount: tools.length, coreCount: core.length, coreCatalog: size(JSON.stringify({ tools: core }).length),
+  studioCount: studio.length, studioCatalog: size(JSON.stringify({ tools: studio }).length),
   instructions: size(instructions.length),
   fullCatalog: size(JSON.stringify({ tools }).length),
   selectedCatalog: size(JSON.stringify({ tools: selected }).length),
@@ -119,6 +122,7 @@ async function measure(base, expansion) {
           init: size(init.length), analyze: size(analysis.length),
           firstSelected: size(first + discovery.selectedCatalog.chars),
           firstCore: size(first + discovery.coreCatalog.chars),
+          firstStudio: size(first + discovery.studioCatalog.chars),
           firstFull: size(first + discovery.fullCatalog.chars),
         },
         gameType: expected.gameType, expectedMechanicsShown: expected.mechanics.length,
@@ -138,7 +142,7 @@ const output = {
   unit: "Estimated context tokens, rounded UTF-16 code units / 4. No model or billed usage.",
   overview: "Review game type and core mechanics. Compare full reads and whole-file keyword selection with the MCP overview.",
   filter: systems.source,
-  firstUse: "init + analyze replies + server instructions + two, core or all tool schemas. Skill file sizes reported separately.",
+  firstUse: "init + analyze replies + server instructions + two, core, Studio or all tool schemas. Skill file sizes reported separately.",
   lookup: "Locate the named stat assignment. Compare case-sensitive line matches or an exact assignment search with a query on an indexed project.",
   discovery, cases,
 };
@@ -147,10 +151,10 @@ if (process.argv.includes("--json")) {
   console.log(JSON.stringify(output, null, 2));
 } else {
   console.log(`\nPlayerMind ${output.version} vs no plugin. Estimated context tokens (characters / 4), no model calls.`);
-  console.log("| Project | Read all | Search then read | MCP analyze | First use, 2 tools | First use, core | First use, all tools |");
-  console.log("|---|---:|---:|---:|---:|---:|---:|");
+  console.log("| Project | Read all | Search then read | MCP analyze | First use, 2 tools | First use, core | First use, Studio | First use, all tools |");
+  console.log("|---|---:|---:|---:|---:|---:|---:|---:|");
   for (const { project, overview: o } of cases) {
-    console.log(`| ${project} | ${o.without.readAll.tokens} | ${o.without.searchThenRead.tokens} | ${o.with.analyze.tokens} | ${o.with.firstSelected.tokens} | ${o.with.firstCore.tokens} | ${o.with.firstFull.tokens} |`);
+    console.log(`| ${project} | ${o.without.readAll.tokens} | ${o.without.searchThenRead.tokens} | ${o.with.analyze.tokens} | ${o.with.firstSelected.tokens} | ${o.with.firstCore.tokens} | ${o.with.firstStudio.tokens} | ${o.with.firstFull.tokens} |`);
   }
   console.log(`\n${output.firstUse} Catalog of ${tools.length} tools: ~${discovery.fullCatalog.tokens} tokens. Both +150 cases are synthetic.\n`);
   console.log("| Project | Stat | Literal search | Assignment search | MCP query |");

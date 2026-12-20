@@ -1,7 +1,7 @@
 {
   "name": "roblox-playermind",
-  "version": "0.9.0",
-  "description": "Local-first experiment lab for Roblox creators: map player journeys, find friction with evidence, compare design changes.",
+  "version": "0.10.0",
+  "description": "Test Roblox player journeys, inspect UI and sound, trace friction to source and compare changes with local evidence.",
   "license": "MIT",
   "author": "Kinetixia <kinetixia@proton.me>",
   "private": true,
@@ -17,6 +17,7 @@
     "build:test": "tsc -p tsconfig.test.json",
     "test": "npm run build && npm run build:test && node scripts/run-tests.mjs",
     "bench": "npm run build && node scripts/bench.mjs && node scripts/token-bench.mjs",
+    "bench:senses": "npm run build && node scripts/senses-bench.mjs",
     "bench:tokens": "npm run build && node scripts/token-bench.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit"
   },

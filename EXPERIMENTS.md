@@ -138,6 +138,8 @@ An inconclusive run lists what would settle it (`resolveBy`): which handlers lac
 
 Roblox's own playtest subagent (a Studio beta) can be used for a step. Its verdict is recorded as one observation, with a note that it can give false passes.
 
+Before initial input and after the last action, check the viewport and run the [Player senses](USAGE.md#18-player-senses) probe on Client. Report the source of each reading and keep inferences separate. Capture intermediate states around important choices, especially menus and rewards. The numeric probe cannot establish whether a message was understood or a sound was heard. A local comparison has no authority to finish a run.
+
 Shop, inventory and upgrade plans count standard Roblox Tools before and after the journey. Inventory plans add checkpoints after each step. The probe only counts Tools in Backpack and Character. Missing containers and custom inventories require UI evidence. The leaderstat probe reads finite numeric values only. These templates need a Studio session for runtime validation.
 
 ## Economy intelligence

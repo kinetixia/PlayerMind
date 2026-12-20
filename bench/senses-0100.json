@@ -1,0 +1,135 @@
+{
+  "version": "0.10.0",
+  "node": "v24.22.3",
+  "platform": "linux-x64",
+  "note": "Local MCP handlers. Seven warm measurements after one untimed call. Synthetic data. Text length / 4, excluding image tokens and client overhead.",
+  "fixture": "96 controls (10 overflows), 16 sounds (2 muted). Two 1920×1080 synthetic PNGs, a 200×80 change. 10 seconds stereo PCM16 48 kHz, 250 ms lead-in.",
+  "rawJsonTextTokens": 954,
+  "probeReplyTextTokens": 1111,
+  "modes": {
+    "opus": {
+      "jsonFileArgs": 8,
+      "inlineArgs": 961,
+      "hud": {
+        "ms": [
+          2.65,
+          3.11,
+          2.28,
+          2.29,
+          1.89,
+          2.53,
+          1.7
+        ],
+        "medianMs": 2.29,
+        "textTokens": 224,
+        "previewBytes": []
+      },
+      "frames": {
+        "ms": [
+          108.41,
+          116.1,
+          144.61,
+          117.84,
+          143.31,
+          93.49,
+          159.11
+        ],
+        "medianMs": 117.84,
+        "textTokens": 79,
+        "previewBytes": []
+      },
+      "image": {
+        "ms": [
+          68,
+          68.35,
+          103.57,
+          68.41,
+          66.75,
+          82.52,
+          72.37
+        ],
+        "medianMs": 68.41,
+        "textTokens": 58,
+        "previewBytes": [
+          13910
+        ]
+      },
+      "audio": {
+        "ms": [
+          20.72,
+          12.85,
+          12.7,
+          12.41,
+          12.49,
+          13.09,
+          12.83
+        ],
+        "medianMs": 12.83,
+        "textTokens": 52,
+        "previewBytes": []
+      }
+    },
+    "sonnet": {
+      "jsonFileArgs": 9,
+      "inlineArgs": 961,
+      "hud": {
+        "ms": [
+          1.68,
+          1.68,
+          1.02,
+          0.88,
+          0.85,
+          1.28,
+          0.9
+        ],
+        "medianMs": 1.02,
+        "textTokens": 144,
+        "previewBytes": []
+      },
+      "frames": {
+        "ms": [
+          92.89,
+          155.15,
+          113.19,
+          83.66,
+          93.33,
+          80.95,
+          91.14
+        ],
+        "medianMs": 92.89,
+        "textTokens": 80,
+        "previewBytes": []
+      },
+      "image": {
+        "ms": [
+          53.52,
+          57.49,
+          59.12,
+          54.95,
+          54.28,
+          56.68,
+          56.42
+        ],
+        "medianMs": 56.42,
+        "textTokens": 59,
+        "previewBytes": [
+          5468
+        ]
+      },
+      "audio": {
+        "ms": [
+          11.94,
+          12.51,
+          12.53,
+          12.4,
+          11.93,
+          12.43,
+          11.68
+        ],
+        "medianMs": 12.4,
+        "textTokens": 53,
+        "previewBytes": []
+      }
+    }
+  }
+}

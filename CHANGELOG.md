@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 (20 December 2026)
+
+- Added `/playermind:senses`, `playermind_senses` and CLI `senses` for local capture analysis and live player checks. Studio plans now request viewport and Client readings before and after input. The CLI JSON result includes the live protocol.
+- Added checks for cropped, off-screen and overlapping controls, text fit, contrast, touch size, loading, muted sources, loop layering and zero loudness readings. Limited scans are marked partial.
+- Added bounded PNG region comparisons, opt-in MCP image previews, integer PCM WAV timing and level checks, and offline HTML diagrams. No new runtime dependencies.
+- Added Opus and Sonnet detail budgets and the 15-tool `PLAYERMIND_TOOLS=studio` catalog. Full and core modes remain available.
+- Corrected inferred-only live run memory and the treatment of locally analyzed captures. An imported file cannot create a passing Studio record through Senses.
+- Added [measurements](BENCHMARKS.md) for all catalogs, source reads without a plugin and synthetic media. The Studio probe still needs validation in Roblox Studio.
+
 ## 0.9.0 (20 December 2026)
 
 ### Player journeys and evidence

@@ -39,8 +39,10 @@ export function projectRoot(argv, env) {
 // A small optional catalog for clients that load every schema up front.
 // The same selection applies to discovery and dispatch.
 const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status"].map((n) => "playermind_" + n));
+const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction"].map(n => "playermind_" + n)]);
 export function catalog(mode = process.env.PLAYERMIND_TOOLS) {
-    return mode === "core" ? TOOLS.filter((t) => coreNames.has(t.name)) : TOOLS;
+    const names = mode === "core" ? coreNames : mode === "studio" ? studioNames : undefined;
+    return names ? TOOLS.filter(t => names.has(t.name)) : TOOLS;
 }
 export async function handle(req, root, signal) {
     if (req === null || typeof req !== "object" || Array.isArray(req))
@@ -91,7 +93,7 @@ export async function handle(req, root, signal) {
                 return ok({ content: [{ type: "text", text: stripControl(`Invalid arguments: ${errors.slice(0, 8).join("; ")}`).slice(0, 1500) }], isError: true });
             try {
                 const res = await tool.run(root, args, signal);
-                return ok({ content: [{ type: "text", text: stripControl(res.text) }] });
+                return ok({ content: [{ type: "text", text: stripControl(res.text) }, ...(res.images ?? [])] });
             }
             catch (e) {
                 return ok({ content: [{ type: "text", text: `PlayerMind error: ${stripControl(e.message)}` }], isError: true });

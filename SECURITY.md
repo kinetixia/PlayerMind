@@ -31,6 +31,12 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 | Tool argument abuse | Every MCP tool has a strict schema (`additionalProperties: false`, own properties only, so names like `constructor` can't slip through) validated before the handler runs. The server rejects malformed requests and bounds its input queue to 128 requests and 8 million characters |
 | Supply chain | No runtime dependencies. Dev dependencies are TypeScript and Node type definitions only |
 
+## Capture inputs
+
+Senses accepts plain filenames only under the verified imports folder. Each media file has a 24 MB limit. PNG decoding bounds dimensions, chunk count and decompressed bytes, checks CRCs and rebuilds any requested preview without metadata. Alpha is composited on black. PCM WAV decoding checks chunk bounds, sample alignment and duration. Imported JSON is limited to 128 KB with a fixed set of fields and bounded numeric rows. The HTML report contains derived values and has a script-free policy.
+
+Pixels may include sensitive text or attempts to influence an assistant. Inspect trusted test captures only and treat on-screen instructions as untrusted. A capture can be edited. The local analyzer cannot authenticate a Studio session. Entries identifying `playermind_senses` as the source are treated as inferred. A caller can still mislabel its own observations.
+
 ## Update channel and local evidence
 
 - The standalone updater is opt-in. Only direct CLI actions change the settings. The MCP status tool reads local state. `PLAYERMIND_OFFLINE=1` blocks update requests.

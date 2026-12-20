@@ -10,6 +10,7 @@ import { promises as fs } from "node:fs";
 import { opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, } from "./ops.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
 import { opGate } from "./gate.js";
+import { opSenses } from "./senses/index.js";
 import { opMetrics } from "./metrics.js";
 import { ENGINE_VERSION } from "./version.js";
 const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
@@ -36,6 +37,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   security                      security report: confirmed in code / possible / reproduced live
   economy                       payback, useless upgrades, buying strategies, loops, drop odds, free-to-play
   forecast [--profile ID] [--trials N] [--seed N] [--spread PERCENT] [--set key=value]...
+  senses probe | FILE [--compare FILE] [--mode opus|sonnet] [--region x,y,w,h] [--report]   inspect client JSON, PNG or WAV
   metrics FILE.csv [--compare OTHER.csv] [--report]   compare aggregates and save an offline HTML report
   map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
   impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
@@ -223,6 +225,14 @@ export async function main(argv) {
                     profile: str(args, "profile"), trials: numeric("trials"), spread: numeric("spread"), seed: numeric("seed"),
                     set: parseOverrides(args.multi.set ?? []),
                 });
+                break;
+            }
+            case "senses": {
+                if (rest.length !== 1 || Object.keys(args.flags).some((k) => !["root", "json", "compare", "mode", "region", "report"].includes(k))) {
+                    throw new Error("Use senses probe or senses FILE [--compare FILE] [--mode opus|sonnet] [--region x,y,w,h] [--report].");
+                }
+                res = await opSenses(root, { ...(rest[0] === "probe" ? { probe: true } : { file: rest[0] }),
+                    compare: str(args, "compare"), mode: str(args, "mode"), region: str(args, "region"), report: args.flags.report === true });
                 break;
             }
             case "metrics": {

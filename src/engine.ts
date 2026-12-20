@@ -469,7 +469,9 @@ export class Engine {
         level: "C-live",
         source: redact(obs.source).slice(0, 120),
         summary: redact(obs.summary).slice(0, 2000),
-        status: obs.status === "inferred" ? "inferred" : "observed",
+        // The local analyzer is never a direct Studio observation. Use the actual
+        // Studio capture or Client tool as source for a live measurement.
+        status: obs.status === "inferred" || /(?:^|__)playermind_senses\b/i.test(obs.source.trim()) ? "inferred" : "observed",
       };
       if (obs.data) {
         const json = JSON.stringify(obs.data);
@@ -527,7 +529,8 @@ export class Engine {
       id: `M-${shortId(run.journeyId, run.profileId, run.level, stableStringify(run.validity.overrides ?? {}))}`,
       statement: parts.join("; "),
       level: run.level,
-      status: run.level === "C-live" ? "observed" : run.level === "B-deterministic" ? "confirmed" : "inferred",
+      status: run.level === "C-live" && run.observations.some(o => o.status === "observed") ? "observed"
+        : run.level === "B-deterministic" ? "confirmed" : "inferred",
       evidence: [run.id],
       createdAt: new Date().toISOString(),
       validity: run.validity,

@@ -72,8 +72,8 @@ export const LIVE_RULES = [
   "Ask the creator which Studio instance to use before calling any tool (list_roblox_studios).",
   "Discover the available Studio MCP tools first; tool names below are from Roblox's docs and may change. If a capability is missing, record the step as not-run instead of improvising.",
   "Use an isolated test place with test data. Skip steps requiring a real payment, a production data write or a production account.",
-  "Only run the read-only probes listed here with execute_luau. Do not edit scripts, insert assets or publish during an experiment.",
-  "Record every observation with playermind_record_observation, quoting what the tool returned (short). Never record expectations as observations.",
+  "Run only the listed Server probes and the playermind_senses Client probe in their respective datamodels with execute_luau. Do not edit scripts, insert assets or publish during an experiment.",
+  "Record short measured facts via playermind_record_observation. Mark interpretations, missing capabilities and imports inferred. Never log raw screenshots or private content.",
   "A step you could not perform is 'not run', not 'pass'.",
   "Stop the playtest when finished (start_stop_play).",
 ];
@@ -107,7 +107,14 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
       probe: PROBE_INVENTORY,
     });
   };
+  const sense = (when: string) => push({
+    intent: "Check what the player can see and hear " + when,
+    capability: "game viewport capture and read-only Client Luau, independently if available",
+    suggestedTools: ["screen_capture", "playermind_senses", "execute_luau"],
+    observe: "Inspect screen for the next action and feedback. On Client run the code from playermind_senses({probe:true}), then pass its JSON as snapshot. Record viewport, UI and sound readings separately from inferences. Missing channels stay unknown.",
+  });
   countInventory("before the journey");
+  sense("before first input");
   for (const s of journey.steps) {
     const movement = /reach|find|open|join|spawn|buy|perform|acquire|equip|die|leave|rejoin/i.test(s.intent);
     push({
@@ -118,6 +125,7 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
     });
     if (journey.scenario === "inventory" || s.n === journey.steps.length) countInventory(`after step ${s.n}`);
   }
+  sense("after the last action");
   if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
     push({
       intent: "Record end state",

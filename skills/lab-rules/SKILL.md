@@ -26,7 +26,7 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 - Never publish a place, upload assets or send project data anywhere.
 
 ## Live experiments
-Read `references/live-experiments.md` before a level C run.
+Read `references/live-experiments.md` and `references/senses.md` before a level C run.
 
 ## Reports
 Read `references/reporting.md` when writing up results for the creator.

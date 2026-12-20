@@ -14,6 +14,7 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:analyze` | Indexes Luau, Rojo and optionally Roblox XML exports, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
 | `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
 | `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP. PASS or FAIL only when something ran; a reading or a calculation is NOT_VERIFIED |
+| `/playermind:senses` | Review Studio UI and sound or compare two PNG, PCM WAV or Client JSON captures | Separates measured signals, potential usability issues and direct Studio evidence |
 | `/playermind:friction` | Writes a friction map (Markdown + an offline HTML page) | Severity, affected profiles, evidence, confidence, fix and retest steps for each finding |
 | `/playermind:compare` | Compares a baseline with a variant: a git revision, your uncommitted edits, a worktree, or a "what if this price were 30" override | Reports `supports`, `rejects` or `cannot-determine`, plus every confounding change |
 | `/playermind:verify` | After a fix, shows what was resolved, what's new, and reruns stale experiments | Results tied to changed files are never reused |
@@ -32,11 +33,25 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
-## Fast project reviews in 0.9.0
+## Player senses in 0.10.0
+
+Try `/playermind:senses live` in a test place with Studio MCP connected. Claude checks the game view, reads UI geometry and sound state on the Client, and compares what happens after an action. For a shop test, look for a reachable buy button, a visible balance change and feedback when the purchase succeeds. Missing capture or Client access stays explicit.
+
+For offline comparisons place the requested captures in `.playermind/imports/` after initialization.
+
+```
+/playermind:senses before.png --compare after.png --region 120,80,240,64
+/playermind:senses old.wav --compare new.wav --report
+/playermind:senses phone.json --compare tablet.json --mode sonnet
+```
+
+Opus is the default detail budget. Sonnet gets a shorter review and smaller previews. The plugin never changes the active model. By default file imports return measurements only. Add `--image` in Claude Code only for images you want Claude to see. Review [capture limits, evidence and examples](USAGE.md#18-player-senses) and the [offline benchmarks](BENCHMARKS.md).
+
+## Fast project reviews
 
 - MCP analysis, mechanic lookup, journey lists and offline experiment results default to the short view. Request `full: true` for detailed evidence. The CLI keeps the detailed view and supports `--brief` for init, analysis, journeys and queries.
 - `/playermind:matrix` checks several player profiles and journeys from one scan. Compare the estimates with existing test and Studio records. Add `--report` for a local HTML table. See [the walkthrough](USAGE.md#16-journey-matrix).
-- For a small context window, [core mode](INSTALLATION.md#smaller-mcp-catalog) exposes seven MCP tools. All 27 remain available by default.
+- For a small context window, [core mode](INSTALLATION.md#smaller-mcp-catalog) exposes seven MCP tools. Studio mode exposes 15 tools for live testing. The default includes all 28.
 
 ## Automatic updates
 

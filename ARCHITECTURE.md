@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     23 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 27 tools (7 in core mode), no network listener
+ ├─ skills/                     24 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 28 tools (7 core, 15 studio), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -11,6 +11,8 @@ Claude Code
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
                             ops-intel: security, economy, map, impact, swarm
         │
+   senses/                 Client probe, numeric snapshot review, PNG and PCM WAV comparisons
+   report/senses.ts        local diagrams from measurements
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
    ├─ scan/scanner.ts       walk files: .gitignore, user excludes, secret deny-list, no symlink following
    ├─ scan/xml.ts           optional bounded reader of exported Roblox instances and saved flags

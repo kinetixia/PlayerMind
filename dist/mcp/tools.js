@@ -7,6 +7,7 @@ import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast }
 import { updater } from "../updates/manager.js";
 import { ENGINE_VERSION } from "../version.js";
 import { opGate } from "../gate.js";
+import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
 let launcher;
 export function setUpdateManager(manager) { launcher = manager; }
@@ -255,6 +256,24 @@ export const TOOLS = [
             profile: a.profile, trials: a.trials, seed: a.seed,
             spread: a.spread, set: a.overrides,
         }),
+    },
+    {
+        name: "playermind_senses",
+        title: "Player senses",
+        description: "Inspect UI and audio from a Client probe or compare PNG, PCM WAV or JSON in .playermind/imports.",
+        inputSchema: obj({
+            probe: b("Return read-only Client Luau"),
+            snapshot: { type: "object", description: "Probe result" },
+            after: { type: "object", description: "Second probe result" },
+            file: s("Input filename", { maxLength: 106 }),
+            compare: s("Second filename", { maxLength: 106 }),
+            mode: s("Detail budget", { enum: ["opus", "sonnet"] }),
+            region: s("PNG crop x,y,width,height", { maxLength: 19 }),
+            include_image: b("Return approved PNG previews to Claude"),
+            report: b("Save offline HTML"),
+        }),
+        annotations: { ...local, idempotentHint: false },
+        run: (root, a) => opSenses(root, a),
     },
     {
         name: "playermind_metrics",

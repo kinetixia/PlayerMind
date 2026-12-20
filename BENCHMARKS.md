@@ -1,5 +1,57 @@
 # Benchmarks
 
+## 0.10.0 local benchmarks (20 December 2026)
+
+### Context with and without PlayerMind
+
+These are estimates of text entering context. We measured UTF-16 code units divided by four and rounded after aggregation. No model calls, image token estimates, repeated context reads, billing data or answer-quality measurements are included.
+
+| Workload | Without plugin | 0.9.0 | 0.10.0 |
+|---|---:|---:|---:|
+| Five project overviews | 3,492 selected / 3,653 all | 1,521 | 1,521 |
+| Same projects, first use with two deferred schemas | 3,492 selected / 3,653 all | 2,647 | 2,647 |
+| Same projects, first use with core catalog | 3,492 selected / 3,653 all | 5,793 | 5,793 |
+| Same projects, first use with Studio catalog | 3,492 selected / 3,653 all | unavailable | 12,077 |
+| Same projects, first use with all schemas | 3,492 selected / 3,653 all | 19,037 | 20,283 |
+| Simulator plus 150 helper modules, overview | 1,460 selected / 22,340 all | 388 | 388 |
+| Simulator plus 150 upgrade modules, overview | 5,925 selected / 5,925 all | 391 | 391 |
+| Five precise stat lookups | 70 exact / 432 literal | 86 | 86 |
+| 67 replies across five scripted sessions | no equivalent | 11,573 | 11,574 |
+
+An overview after setup used **56.5% less text** than reading selected files across the five fixtures. All 26 expected mechanics, five classifications and five stat locations matched. The summaries omit source details and may require follow-up. A precise search is still cheaper when the exact assignment is known. Loading all schemas separately in each fresh session costs substantially more than reading these small projects. First use includes init, analyze, server instructions and the specified schemas. The two optional slash commands add about 260 tokens per project if both are loaded verbatim.
+
+The full catalog grew from 3,453 to 3,702 estimated tokens. Core still takes 804 and the new 15-tool Studio catalog takes 2,061. The 67 replies cover the previous offline workflow with 25 experiments, no tool errors and no Senses calls. [Raw token counts](bench/tokens-0100.json) · [Same-call and runtime samples](bench/local-0100.json)
+
+### Senses
+
+Seven warm measurements per preset following one untimed call. Both budgets run the same analysis. The presets run sequentially, so timing differences include warm-up and machine load. The tests used real local MCP handlers with synthetic inputs. They did not run Claude Opus, Claude Sonnet or Roblox Studio.
+
+| Synthetic capture | Opus reply | Sonnet reply | Median elapsed across the two presets |
+|---|---:|---:|---:|
+| 96 UI controls, 16 audio sources | 224 tokens | 144 tokens | 1.02–2.29 ms |
+| Difference between two 1920 × 1080 frames | 79 | 80 | 92.89–117.84 ms |
+| Single 1920 × 1080 frame with optional preview | 58 plus image | 59 plus image | 56.42–68.41 ms |
+| 10 seconds, stereo 48 kHz PCM16 | 52 | 53 | 12.40–12.83 ms |
+
+Both budgets reported 10 text overflows and two muted sources. The raw snapshot as compact JSON takes about 954 tokens. File imports need only 8–9 tokens of arguments. Live transfer is more expensive. The Client probe reply itself takes about 1,111 tokens. Calling Studio with that code, receiving the JSON, then forwarding it to Senses (about 961 argument tokens here) adds further context. Reuse the probe and avoid duplicate captures. This is a measurement of data volume, with no implied savings for live sessions.
+
+Both comparisons found the expected 16,000 changed pixels. The sound trigger at 250 ms fell inside the window starting at 240 ms. Separately, a locally generated portrait PNG and a WAV with a 300 ms delay were read through the CLI. A mock tree under Lua 5.4 exercised the Client template, including clipping, sample timing and caps. The mock cannot validate Roblox properties, actual routing or MCP access. [Raw Senses samples](bench/senses-0100.json)
+
+### Runtime and release checks
+
+Same Linux x64 host, Node v24.22.3, Intel Xeon Platinum 8573C. Medians from five alternating rounds on each version, seven for economy. The prior build is `61b6c33`. Counts and checksums matched. These are local observations with overlapping ranges. The 1,000-item shop took longer in this run.
+
+| Workload | 0.9.0 | 0.10.0 |
+|---|---:|---:|
+| 1,000 scripts, cold / warm | 817 / 149 ms | 748 / 127 ms |
+| 5,000 scripts, cold / warm | 2,908 / 783 ms | 2,877 / 689 ms |
+| 5,000 scripts, peak RSS | 316 MiB | 299 MiB |
+| Verify 8 offline experiments | 46 ms | 44 ms |
+| 1,000 shop items, 10 profiles | 6.20 ms | 7.46 ms |
+| 5,000 shop items, 10 profiles | 25.30 ms | 24.51 ms |
+
+All 219 local tests passed. A copy of the 0.9.0 launcher installed the 0.10.0 runtime from local files, listed 28 tools, ran the 19-pair matrix and rolled back. Marketplace delivery and live play were outside the test. Reproduce the offline workloads with `npm test`, `npm run bench`, `npm run bench:senses` and the scale, verify and economy scripts listed below.
+
 ## 0.9.0 local benchmarks (20 December 2026)
 
 ### PlayerMind versus direct reads

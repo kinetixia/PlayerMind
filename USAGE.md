@@ -253,6 +253,51 @@ MCP defaults to compact replies. Use `full: true` in `playermind_analyze`, `play
 
 Query offsets start at zero. Limits range from 1 to 100. Follow the next offset shown in text, filtering by kind, name or project-relative file. Each page checks the current project, so restart from zero if files change. For an older launcher, see [automatic updates](INSTALLATION.md#automatic-updates).
 
+## 18. Player senses
+
+### Live checks
+
+Run `/playermind:senses live` or `/playermind:experiment J-first-upgrade first-time --level C` in a test place. The Claude session needs a Studio MCP connection. PlayerMind provides a plan and a read-only Client probe. Claude uses the capabilities actually available in Studio. The plugin cannot call another MCP server by itself.
+
+1. Capture the game viewport and decide what control the player would try. Check occlusion, focus, contrast and whether the next action is discoverable.
+2. With `playermind_senses` request `{"probe":true}`. Run the returned code only in the Client datamodel during Play. Send its exact JSON object as `snapshot` and optionally another as `after`. The CLI equivalent `playermind senses probe` prints the code for manual use. Existing inventory and leaderstat probes still run on Server.
+3. Trigger the action through normal player input. Look for actual UI feedback, sound activity and the expected state change. Repeat on each requested device size in Studio. Record the viewport and limitations of each run. A PNG resized on disk cannot test a layout.
+4. Save brief direct observations under their actual Studio tool names. Label judgments as inferred. Stop the playtest. Make authorized changes outside the test and repeat the same action. Record missing evidence explicitly.
+
+The Client reads PlayerGui ScreenGuis and samples Sound and AudioPlayer objects discovered in PlayerGui, SoundService and Workspace. Traversal caps are 1,200, 400 and 1,600 instances respectively. At most 192 controls and 64 audio sources are sampled. A limit, a failed sound read or a rotated UI subtree makes the review partial. Disabled screens, hidden ancestors and fully scrolled-away rows are skipped. The probe does not cover every surface, 3D obstruction, CoreGui or sound route.
+
+### Interpreting signals
+
+- UI flags include zero dimensions, clipping outside scroll regions, `TextFits=false`, nominal text size below 14, and controls smaller than 44 pixels on either axis. Overlap requires at least 20% of the smaller fully visible sibling target. Numeric IDs are positions in a single capture. Never identify an element across captures by ordinal alone.
+- Contrast uses text and its own opaque background, with a threshold of 4.5 to 1 or 3 to 1 for nominal sizes of at least 24. Scaled text has unknown size. Gradients, transparency and rich text skip this calculation. Verify outlines, UI scale, canvas effects, hit testing and draw order with an actual screen and input.
+- The probe collects five samples about 50 ms apart when sound sources exist. Sound volume includes up to eight parent sound groups. Review playing sources at zero gain, loading, sustained zero `PlaybackLoudness` or four or more sampled loops. Peak loudness is in engine units. AudioPlayer exposes playback and readiness here, with downstream routing unknown. A short effect may finish before the first sample. Verify audibility and cue identity independently.
+- Comparisons show changes in counts. A different viewport or partial scan changes coverage. Fewer flags alone cannot establish that the same button was fixed.
+
+### Import a capture
+
+Place only approved test captures directly in `.playermind/imports/` after initialization. Use plain file names. CLI examples from the game directory follow.
+
+```sh
+playermind senses phone.json --compare desktop.json --report
+playermind senses before.png --compare after.png --region 120,80,240,64
+playermind senses cue.wav --compare fixed.wav --mode sonnet --report
+playermind senses cue.wav --json
+```
+
+| File | What is measured | Limits |
+|---|---|---|
+| Client JSON | Version 1 object returned by the probe | 128 KB. Preserve the exact numeric arrays |
+| PNG | Luma span, dark and bright shares, changed pixel count and bounds | Static non-interlaced 8-bit RGB, RGBA or grayscale with optional alpha. Up to 9 MP, 8192 per edge, 24 MB |
+| WAV | Peak, RMS, stereo balance, full-scale samples, quiet periods and first active window | Integer PCM, 8/16/24/32 bit, mono/stereo, 8–192 kHz, up to 60 s and 24 MB |
+
+PNG comparisons use a threshold of 16 on any RGB channel. Alpha is composited on black. Dark and bright cutoffs are 12 and 243 on an 8-bit luma scale. A `region` uses integer x,y,width,height from the top left, within both files. Bounds refer to the crop. Whole-frame comparisons skip pixel deltas for different dimensions. Keep the camera and timing fixed.
+
+WAV activity uses approximately 20 ms RMS windows at −60 dBFS. The start of the first active window estimates cue delay only if recording starts with the action and has no competing audio. Digital silence has null dBFS. Full-scale samples suggest a clipping risk. Intentional panning can explain channel differences of 12 dB or more.
+
+`--report` writes local HTML diagrams under `.playermind/reports/`. Source media is excluded. In Claude Code, `/playermind:senses before.png --compare after.png --image` opts into sharing PNG previews with Claude. The MCP equivalent is `{"file":"before.png","compare":"after.png","include_image":true}`. Omit the image option for measurements alone. File imports create no live verdicts.
+
+Opus mode returns up to 12 priority flags per snapshot and previews up to 1280 pixels on the long edge. Sonnet returns up to 4 and 768 pixels. Each preview is reduced further if it exceeds 1 MB. Measurements use the original pixels or specified region. JSON and reports keep the same counts in both modes. Examples are capped at 24 per category, with up to 100 shown per report panel. Mode selects a response budget and never switches models.
+
 ## Profiles
 
 ```

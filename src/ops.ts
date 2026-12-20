@@ -21,6 +21,7 @@ import type { Comparison, Outcome } from "./types.js";
 import type { Overrides } from "./economy/simulate.js";
 
 export interface OpResult {
+  images?: { type: "image"; mimeType: "image/png"; data: string }[];
   text: string;
   data?: unknown;
 }
@@ -121,7 +122,7 @@ export async function opExperiment(root: string, o: { journeyId: string; profile
       .map((s) => `${s.n}. ${s.intent} | needs: ${s.capability} | tools: ${s.suggestedTools.join(", ")} | observe: ${s.observe}${s.probe ? `\n   probe (Server datamodel, read-only):\n${s.probe.split("\n").map((l) => `     ${l}`).join("\n")}` : ""}`)
       .join("\n")}\nWhen done: playermind_finish_run with run_id=${res.run.id}.`;
   }
-  return { text, data: { run: res.run, reused: res.reused } };
+  return { text, data: { run: res.run, reused: res.reused, plan: res.plan } };
 }
 
 export async function opObserve(root: string, runId: string, obs: { source: string; summary: string; data?: Record<string, unknown>; status?: "observed" | "inferred" }): Promise<OpResult> {

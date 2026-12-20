@@ -1,0 +1,1282 @@
+{
+  "platform": "linux-x64",
+  "node": "v24.22.3",
+  "baseline": "61b6c33",
+  "notes": "Local runs. Alternating order across versions for scale, verify and economy. Sessions use the same calls, once per version. Text estimates divide total chars by four.",
+  "scale": [
+    [
+      0,
+      "0.9.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 960,
+          "warmMs": 145,
+          "maxRssMb": 125
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2908,
+          "warmMs": 991,
+          "maxRssMb": 316
+        }
+      ]
+    ],
+    [
+      0,
+      "0.10.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 659,
+          "warmMs": 151,
+          "maxRssMb": 140
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3007,
+          "warmMs": 656,
+          "maxRssMb": 287
+        }
+      ]
+    ],
+    [
+      1,
+      "0.10.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 748,
+          "warmMs": 122,
+          "maxRssMb": 156
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2798,
+          "warmMs": 890,
+          "maxRssMb": 313
+        }
+      ]
+    ],
+    [
+      1,
+      "0.9.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 858,
+          "warmMs": 141,
+          "maxRssMb": 165
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3149,
+          "warmMs": 726,
+          "maxRssMb": 289
+        }
+      ]
+    ],
+    [
+      2,
+      "0.9.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 817,
+          "warmMs": 149,
+          "maxRssMb": 141
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2399,
+          "warmMs": 665,
+          "maxRssMb": 285
+        }
+      ]
+    ],
+    [
+      2,
+      "0.10.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 776,
+          "warmMs": 116,
+          "maxRssMb": 140
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3046,
+          "warmMs": 689,
+          "maxRssMb": 292
+        }
+      ]
+    ],
+    [
+      3,
+      "0.10.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 722,
+          "warmMs": 127,
+          "maxRssMb": 125
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2877,
+          "warmMs": 661,
+          "maxRssMb": 299
+        }
+      ]
+    ],
+    [
+      3,
+      "0.9.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 762,
+          "warmMs": 149,
+          "maxRssMb": 151
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2821,
+          "warmMs": 783,
+          "maxRssMb": 323
+        }
+      ]
+    ],
+    [
+      4,
+      "0.9.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 663,
+          "warmMs": 161,
+          "maxRssMb": 147
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 3132,
+          "warmMs": 947,
+          "maxRssMb": 343
+        }
+      ]
+    ],
+    [
+      4,
+      "0.10.0",
+      [
+        {
+          "requested": 1000,
+          "files": 1001,
+          "mechanics": 18,
+          "findings": 126,
+          "coldMs": 1144,
+          "warmMs": 134,
+          "maxRssMb": 143
+        },
+        {
+          "requested": 5000,
+          "files": 5001,
+          "mechanics": 18,
+          "findings": 626,
+          "coldMs": 2563,
+          "warmMs": 775,
+          "maxRssMb": 362
+        }
+      ]
+    ]
+  ],
+  "verify": [
+    {
+      "version": "0.10.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 42
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 39
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 43
+    },
+    {
+      "version": "0.10.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 44
+    },
+    {
+      "version": "0.10.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 57
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 50
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 50
+    },
+    {
+      "version": "0.10.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 77
+    },
+    {
+      "version": "0.10.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 40
+    },
+    {
+      "version": "0.9.0",
+      "rerun": 8,
+      "scans": 1,
+      "ms": 46
+    }
+  ],
+  "economy": [
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.46,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 23.12,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.09,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 26.99,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.26,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 26.93,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.34,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 24.51,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 9.56,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 33.04,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.16,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 25.3,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.2,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 23.27,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 7.24,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 21.77,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 8.78,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 50.14,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.62,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 23.02,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 6.2,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 29.86,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 5.9,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 27.47,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 9.83,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 24.13,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "n": 1000,
+          "ms": 5.94,
+          "profiles": 10,
+          "checksum": "5b20d29a97c338475b523a1904a79293221ef3e8c951a99174f68c0090596b02"
+        },
+        {
+          "n": 5000,
+          "ms": 22.79,
+          "profiles": 10,
+          "checksum": "43ff30876a212d8eb20ab1c218fa714046db38f2281ab984747a4758b1371220"
+        }
+      ]
+    }
+  ],
+  "sessions": [
+    {
+      "version": "0.9.0",
+      "results": [
+        {
+          "project": "simulator",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 74,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1552,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1552,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 863,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 574,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 517,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 480,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 518,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 456,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 448,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 570,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 439,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 616,
+              "error": false
+            },
+            {
+              "name": "playermind_compare",
+              "chars": 1509,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 237,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 350,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 556,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "tycoon",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 71,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1235,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1235,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 749,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 792,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 514,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 462,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 546,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 534,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 603,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 834,
+              "error": false
+            },
+            {
+              "name": "playermind_compare",
+              "chars": 1510,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 1421,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 347,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 442,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "obby",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 69,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 852,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 852,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 286,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 485,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 705,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 237,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 345,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 201,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "rounds",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 78,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1398,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1398,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 483,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 672,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 454,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 705,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 1424,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 354,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 330,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "broken",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 71,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1046,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1046,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 677,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 700,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 845,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 646,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 678,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 568,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 742,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 2640,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 347,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 363,
+              "error": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "results": [
+        {
+          "project": "simulator",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 74,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1552,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1552,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 863,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 574,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 517,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 480,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 518,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 456,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 448,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 570,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 439,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 616,
+              "error": false
+            },
+            {
+              "name": "playermind_compare",
+              "chars": 1509,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 237,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 351,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 556,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "tycoon",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 71,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1235,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1235,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 749,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 792,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 514,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 462,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 546,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 534,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 603,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 834,
+              "error": false
+            },
+            {
+              "name": "playermind_compare",
+              "chars": 1510,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 1421,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 348,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 442,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "obby",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 69,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 852,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 852,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 286,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 485,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 705,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 237,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 346,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 201,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "rounds",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 78,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1398,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1398,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 483,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 672,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 454,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 663,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 705,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 1424,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 355,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 330,
+              "error": false
+            }
+          ]
+        },
+        {
+          "project": "broken",
+          "calls": [
+            {
+              "name": "playermind_init",
+              "chars": 71,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (cold)",
+              "chars": 1046,
+              "error": false
+            },
+            {
+              "name": "playermind_analyze (warm)",
+              "chars": 1046,
+              "error": false
+            },
+            {
+              "name": "playermind_journeys",
+              "chars": 677,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 700,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 845,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 646,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 678,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment",
+              "chars": 568,
+              "error": false
+            },
+            {
+              "name": "playermind_experiment (reuse)",
+              "chars": 742,
+              "error": false
+            },
+            {
+              "name": "playermind_friction",
+              "chars": 2640,
+              "error": false
+            },
+            {
+              "name": "playermind_status",
+              "chars": 348,
+              "error": false
+            },
+            {
+              "name": "playermind_verify",
+              "chars": 363,
+              "error": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

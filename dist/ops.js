@@ -114,7 +114,7 @@ export async function opExperiment(root, o) {
             .map((s) => `${s.n}. ${s.intent} | needs: ${s.capability} | tools: ${s.suggestedTools.join(", ")} | observe: ${s.observe}${s.probe ? `\n   probe (Server datamodel, read-only):\n${s.probe.split("\n").map((l) => `     ${l}`).join("\n")}` : ""}`)
             .join("\n")}\nWhen done: playermind_finish_run with run_id=${res.run.id}.`;
     }
-    return { text, data: { run: res.run, reused: res.reused } };
+    return { text, data: { run: res.run, reused: res.reused, plan: res.plan } };
 }
 export async function opObserve(root, runId, obs) {
     const e = new Engine(root);

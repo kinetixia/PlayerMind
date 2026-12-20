@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.9.0_
+_Applies to version 0.10.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -41,6 +41,13 @@ When Claude calls a PlayerMind tool, the tool's text result (summaries, `file:li
 ## Live playtests
 
 Live runs use Roblox's own Studio MCP server, which is covered by Roblox's privacy policy. The read-only probes can return numeric leaderstat values with stat labels, Tool counts and remote paths. They don't collect player names or user ids.
+
+## Screens and sound
+
+- In a live session, Claude can use Studio MCP to request game viewport images. They can contain usernames, chat, purchase details or private content. Use a test place with synthetic accounts and no personal information. Studio images and Client tool outputs may enter the conversation independently of PlayerMind imports.
+- The PlayerMind Client probe reads local UI properties and sound playback state. It returns numeric rows, viewport size and sampling flags. It omits displayed text, names, IDs, paths and audio samples. The probe creates no listeners and records no microphone, system audio or desktop video.
+- The Senses importer reads only the one or two files you name inside `.playermind/imports/`. Its default response contains measurements. The optional report contains derived diagrams and measurements. Raw capture files stay where you put them. Delete the inputs and reports separately when done.
+- With `include_image: true` (the `--image` slash command option), the MCP reply includes regenerated PNG previews for Claude. A specified region crops the preview. Metadata is removed. Visible pixels can still contain personal information or secrets. Check the image before sharing. WAV bytes never enter the response.
 
 ## Real player analytics
 

@@ -46,13 +46,15 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 ## Smaller MCP catalog
 
-The default server exposes all 27 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
+The default server exposes all 28 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
 
 ```sh
 PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
 ```
 
-Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. Other tool calls are rejected until you unset the variable and restart. This reduces the schema list for clients that load it all. The CLI is unaffected. Claude Code can still display skills that require tools outside this set. Use the default mode for `start`, experiment execution, approval management, friction reports and other full workflows.
+Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. The optional `PLAYERMIND_TOOLS=studio` catalog includes those seven plus `profiles`, `doctor`, `experiment`, `memory`, `record_observation`, `finish_run`, `senses` and `friction`. Both limited catalogs reject calls outside their list. Unset the variable and restart for all tools, including command approvals. Claude Code may still show skills requiring other tools. The CLI always exposes the full command set.
+
+`PLAYERMIND_MODEL=sonnet` selects the compact Senses budget when a request omits `mode`. The default is `opus`. These settings control output only. Choose the active model in Claude Code. Live PlayerMind Senses checks rely on the connected Studio integration for game viewport captures and Client Luau. If either is missing, Claude can still inspect the data that is available. See [Player senses](USAGE.md#18-player-senses).
 
 ## Automatic updates
 
