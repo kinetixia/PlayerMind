@@ -480,6 +480,8 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 multipliers.push({ mode, line: t.line });
             }
         }
+        if ((t.type === "name" || t.type === "string") && /^(?:\w*Sound|SoundId|SoundService|SoundGroup|AudioPlayer|PlaybackLoudness|\w*SFX)$/.test(t.value))
+            facts.audioSignal = true;
         // keyword notes from identifiers and short strings
         if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], ".")))
             noteKeyword(t.value, t.line);

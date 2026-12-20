@@ -21,6 +21,7 @@ import type { Comparison, Outcome } from "./types.js";
 import type { Overrides } from "./economy/simulate.js";
 
 export interface OpResult {
+  tools?: string[];
   images?: { type: "image"; mimeType: "image/png"; data: string }[];
   text: string;
   data?: unknown;

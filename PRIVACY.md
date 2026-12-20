@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.10.0_
+_Applies to version 0.11.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -27,6 +27,12 @@ When you approve your own test commands, PlayerMind saves the project's folder p
 Use `playermind trust-tests --revoke` to remove the current project's approval. To erase local project data, also remove its `.playermind/` folder. Save any original imports or custom profiles you wish to keep first.
 
 The matrix uses the same local analysis and history as a scan. It creates no experiment or memory records. The optional report stores profile IDs, model outcomes, brief evidence and test statuses under `.playermind/reports/`. Review a report before sharing. Live observation text is excluded from that table.
+
+## Autopilot
+
+While the Autopilot skill is active, the local edit hook receives the Claude Code event on standard input. It uses the event type, tool name and file path to decide whether to scan the initialized project. It does not persist the event or copy edit text into its reply. The hook returns fixed labels and counts to the conversation. Explicit reviews can also return finding titles, source locations and suggested fixes.
+
+The normal scan retains its usual index and history. The extra `.playermind/autopilot.json` stores engine version, checksums, journey/profile keys and pending area labels. It contains no scripts or captures. Delete it to start a new baseline. Adaptive tool choices stay in the current MCP process. There is no background daemon.
 
 ## Optional update checks
 

@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     24 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 28 tools (7 core, 15 studio), no network listener
+ ├─ skills/                     25 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 29 tools (7 core, 15 studio, 3 initially in auto), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -11,6 +11,7 @@ Claude Code
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
                             ops-intel: security, economy, map, impact, swarm
         │
+   autopilot/              scoped edit hook, dependency-based selection and offline review
    senses/                 Client probe, numeric snapshot review, PNG and PCM WAV comparisons
    report/senses.ts        local diagrams from measurements
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
@@ -46,6 +47,8 @@ Claude Code
                             verdict.ts: certainty (CONFIRMED / LIKELY / POTENTIAL / NOT_VERIFIED) for findings,
                             test status (PASS / FAIL / BLOCKED / NOT_VERIFIED) for runs, sort by impact
 ```
+
+Autopilot computes area membership from mechanic evidence and per-file facts. It propagates caller areas through resolved Luau dependencies, including cycles. Comparing per-area file digests catches edits, deletion and lost membership. Per-pair fingerprints include the journey, relevant findings, applicable model or contract and profile. Unclassified files and global configuration changes trigger broad checks. The review shares one analysis between the gate and unsaved previews. A scoped hook carries forward only allowlisted area labels for the next foreground review. Adaptive MCP catalogs are scoped to one stdio connection.
 
 ## Storage
 

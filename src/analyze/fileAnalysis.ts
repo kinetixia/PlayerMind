@@ -124,6 +124,7 @@ export interface FileFacts {
   waitForChild: { name: string; line: number }[];
   promptsProductPurchase: number[];
   processReceipt: boolean;
+  audioSignal?: boolean;
   feedbackSignals: { kind: string; line: number }[];
   tutorialSignals: { kind: string; line: number }[];
   leaderstatsLine: number | null;
@@ -580,6 +581,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       }
     }
 
+    if ((t.type === "name" || t.type === "string") && /^(?:\w*Sound|SoundId|SoundService|SoundGroup|AudioPlayer|PlaybackLoudness|\w*SFX)$/.test(t.value)) facts.audioSignal = true;
     // keyword notes from identifiers and short strings
     if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], "."))) noteKeyword(t.value, t.line);
     if (t.type === "string" && t.value.length <= 40) noteKeyword(t.value, t.line);

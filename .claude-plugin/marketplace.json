@@ -9,8 +9,8 @@
     {
       "name": "playermind",
       "source": "./",
-      "description": "Test Roblox player journeys, inspect UI and sound, trace friction to source and compare changes with local evidence.",
-      "version": "0.10.0",
+      "description": "Automatically review Roblox changes, select player journey checks, inspect UI and sound, and verify fixes with local evidence.",
+      "version": "0.11.0",
       "category": "development"
     }
   ]

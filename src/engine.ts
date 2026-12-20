@@ -608,9 +608,9 @@ export class Engine {
 
   // ---------- friction ----------
 
-  async frictionFindings(): Promise<{ findings: Finding[]; index: ProjectIndex; journeys: Journey[]; runs: ExperimentRun[]; profiles: Profile[]; staleRuns: string[] }> {
-    const { index, findings, journeys } = await this.current();
-    const { profiles } = await loadProfiles(this.ws);
+  async frictionFindings(snapshot?: AnalyzeResult, loaded?: Awaited<ReturnType<typeof loadProfiles>>): Promise<{ findings: Finding[]; index: ProjectIndex; journeys: Journey[]; runs: ExperimentRun[]; profiles: Profile[]; staleRuns: string[] }> {
+    const { index, findings, journeys } = snapshot ?? await this.current();
+    const { profiles } = loaded ?? await loadProfiles(this.ws);
     const out = [...findings];
     if (index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond)) out.push(...economyFindings(index, profiles));
     if (index.economy) out.push(...economyIntelFindings(economyIntel(index.economy, profiles)));

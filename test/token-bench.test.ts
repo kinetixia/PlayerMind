@@ -15,6 +15,8 @@ test("the offline context benchmark compares raw files, filtered reads and the r
   assert.equal(d.toolCount, TOOLS.length);
   assert.equal(d.coreCount, 7);
   assert.equal(d.studioCount, 15);
+  assert.equal(d.adaptiveCount, 3);
+  assert.ok(d.adaptiveEntry.chars < d.coreCatalog.chars);
   assert.ok(d.coreCatalog.chars < d.studioCatalog.chars && d.studioCatalog.chars < d.fullCatalog.chars);
   assert.ok(d.coreCatalog.chars < d.fullCatalog.chars / 2);
   assert.ok(d.fullCatalog.chars > d.selectedCatalog.chars);

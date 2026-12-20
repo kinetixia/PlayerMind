@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- Added `/playermind:autopilot`, `playermind_autopilot` and CLI `autopilot`. The first review checks all recommended pairs. Later checks use code dependencies, changed inputs and profile fingerprints. Partial scans preserve the previous baseline.
+- Added a scoped Claude Code PostToolUse hook for supported edits, guidance for authorized repairs and targeted follow-ups, and a switch to disable automatic checks.
+- Added optional `PLAYERMIND_TOOLS=auto` with three initial tools, per-session expansion and retirement, and MCP list change notifications. Full, core and Studio catalogs remain available.
+- Added an offline benchmark comparing a matrix plus gate against incremental review. Results include reply lengths, changing tool catalogs and a simulated save regression.
+
 ## 0.10.0 (20 December 2026)
 
 - Added `/playermind:senses`, `playermind_senses` and CLI `senses` for local capture analysis and live player checks. Studio plans now request viewport and Client readings before and after input. The CLI JSON result includes the live protocol.

@@ -8,7 +8,7 @@ argument-hint: "live | FILE [--compare FILE] [--image] [--region x,y,w,h] [--rep
 
 Arguments: $ARGUMENTS
 
-Read `../lab-rules/SKILL.md`. Use `playermind_senses` from the full or Studio tool catalog. If missing, explain how to restart with `PLAYERMIND_TOOLS=studio`. Use Opus detail by default. When running on Sonnet, pass `mode: "sonnet"` unless the creator chose otherwise. This option sets budgets only.
+Read `../lab-rules/SKILL.md`. Use `playermind_senses` from the full or Studio tool catalog. If hidden in the adaptive catalog, request `playermind_autopilot` with `focus: "live"`. Otherwise explain how to restart with `PLAYERMIND_TOOLS=studio`. Use Opus detail by default. When running on Sonnet, pass `mode: "sonnet"` unless the creator chose otherwise. This option sets budgets only.
 
 ## Live
 

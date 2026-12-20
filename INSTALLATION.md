@@ -46,7 +46,7 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 ## Smaller MCP catalog
 
-The default server exposes all 28 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
+The default server exposes all 29 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
 
 ```sh
 PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
@@ -55,6 +55,12 @@ PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
 Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. The optional `PLAYERMIND_TOOLS=studio` catalog includes those seven plus `profiles`, `doctor`, `experiment`, `memory`, `record_observation`, `finish_run`, `senses` and `friction`. Both limited catalogs reject calls outside their list. Unset the variable and restart for all tools, including command approvals. Claude Code may still show skills requiring other tools. The CLI always exposes the full command set.
 
 `PLAYERMIND_MODEL=sonnet` selects the compact Senses budget when a request omits `mode`. The default is `opus`. These settings control output only. Choose the active model in Claude Code. Live PlayerMind Senses checks rely on the connected Studio integration for game viewport captures and Client Luau. If either is missing, Claude can still inspect the data that is available. See [Player senses](USAGE.md#18-player-senses).
+
+### Adaptive selection
+
+Set `PLAYERMIND_TOOLS=auto` on the MCP server to start with `init`, `status` and `autopilot`. After each Autopilot review the server adds or removes tools and emits `notifications/tools/list_changed` when the set changes. This requires a client that refreshes its tool list. Use `focus: "live"` before Studio and `focus: "all"` to expose all tools. For clients without list refresh, keep the default full catalog. Check selection and the edit hook work independently of catalog mode. Core and Studio catalogs omit the Autopilot tool.
+
+Install the updated skills along with the runtime to get the scoped Claude Code edit hook. On a standalone managed upgrade, check which plugin directory Claude loads with `node dist/cli.js updates path`. Restart Claude Code with the updated plugin directory for new skills. The hook runs only during an active Autopilot skill and needs Node on PATH and Claude's project and plugin root variables. Set `PLAYERMIND_AUTOPILOT=off` to disable hook checks. Explicit reviews remain available.
 
 ## Automatic updates
 

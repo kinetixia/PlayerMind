@@ -12,6 +12,7 @@ import {
   opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
 } from "./ops.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
+import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
 import { opSenses } from "./senses/index.js";
 import { opMetrics } from "./metrics.js";
@@ -24,6 +25,7 @@ const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (off
 Usage: playermind <command> [options]   (run inside your Roblox project, or pass --root <dir>)
 
   updates [status|enable|disable|check|apply|rollback|path]  manage this installation
+  autopilot [--focus AREA] [--mode opus|sonnet]   check changes, choose retests and flag regressions
   matrix [--profiles IDs] [--journeys IDs] [--report]   preview offline journey/profile pairs (comma-separated IDs)
   init                          create .playermind/ and index the project
   analyze [--force] [--brief]             detect mechanics, game type, economy, findings
@@ -177,6 +179,13 @@ export async function main(argv: string[]): Promise<number> {
       case "trust-tests": {
         if (rest.length > 1 || Object.keys(args.flags).some((k) => !["root", "json", "revoke"].includes(k))) throw new Error("Use trust-tests [HASH|--revoke].");
         res = await opTrustTests(root, rest[0], args.flags.revoke === true);
+        break;
+      }
+      case "autopilot": {
+        if (rest.length || Object.keys(args.flags).some(k => !["root", "json", "focus", "mode"].includes(k))) {
+          throw new Error("Use autopilot [--focus AREA] [--mode opus|sonnet] [--json].");
+        }
+        res = await opAutopilot(root, { focus: str(args, "focus"), mode: str(args, "mode") });
         break;
       }
       case "matrix": {

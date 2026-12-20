@@ -298,6 +298,31 @@ WAV activity uses approximately 20 ms RMS windows at −60 dBFS. The start of th
 
 Opus mode returns up to 12 priority flags per snapshot and previews up to 1280 pixels on the long edge. Sonnet returns up to 4 and 768 pixels. Each preview is reduced further if it exceeds 1 MB. Measurements use the original pixels or specified region. JSON and reports keep the same counts in both modes. Examples are capped at 24 per category, with up to 100 shown per report panel. Mode selects a response budget and never switches models.
 
+## 19. Autopilot
+
+After setup, ask Claude Code to review a Roblox change or invoke `/playermind:autopilot` explicitly. Natural-language skill selection depends on the client. The workflow checks the whole project first and then refreshes affected estimates. The default focus is `auto`. An explicit focus adds checks to those already required by edits.
+
+```sh
+playermind autopilot
+playermind autopilot --focus shop --mode sonnet
+playermind autopilot --focus all --json
+```
+
+| Focus | What it adds |
+|---|---|
+| `shop`, `economy` | Purchases, affordability, progression and relevant inventory or save paths |
+| `ui`, `audio` | First view, reward or menu journeys, plus a Studio feedback follow-up |
+| `saves`, `inventory` | Session continuity and ownership checks |
+| `multiplayer`, `gameplay`, `remotes` | Related player journeys supported by the project |
+| `live` | All supported pairs and a tool set for an authorized Studio session |
+| `all` | All supported pairs and the full adaptive catalog |
+
+Every review refreshes static checks and assesses current release evidence. Only affected estimates are repeated. The JSON result includes pairs, change counts, findings, follow-ups and the gate decision. `gate` remains the command to use for a blocking exit code. The optional `sonnet` budget limits top findings to two instead of five. Neither budget changes the active model.
+
+**During an edit** the scoped Claude Code hook checks supported project files after Edit, Write or MultiEdit. It runs only in an initialized project while the skill is active. It skips unrelated edits and sends a compact summary. The next explicit review may have zero new pairs because the hook already refreshed them. Edits through a shell, another editor or an unsupported client are picked up on the next review. To suppress the hook set `PLAYERMIND_AUTOPILOT=off`. The skill instructs Claude to verify a suspected cause and retry authorized fixes at most twice, stopping when no progress is made.
+
+**Limits** include dynamic Luau dependencies, Studio-only assets and behavior outside the source model. Changes without a known area cause a broad refresh. Use `all` after a large refactor. Counts of findings that disappear reflect changes to static evidence. Review missing coverage and confirm important fixes with an actual test. Autopilot never executes project commands, even trusted ones, and never opens Studio or reads captures automatically. Use the existing experiment workflow for requested tests and Studio access.
+
 ## Profiles
 
 ```

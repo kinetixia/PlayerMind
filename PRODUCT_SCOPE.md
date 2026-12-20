@@ -19,12 +19,13 @@ Most AI tools help write game code. PlayerMind helps with a different question: 
 - Baseline/variant comparison with confounder reporting
 - A friction map in Markdown and as an offline HTML page
 - Experiment memory with automatic invalidation, so results are reused only while they're still valid
-- A Claude Code plugin with 24 commands, 1 background skill, and an MCP server with 28 tools, 15 in Studio mode or 7 in core mode
+- A Claude Code plugin with 25 commands, 1 background skill, and an MCP server with 29 tools, 15 in Studio mode, 7 in core mode or an adaptive list starting with 3
 - Since 0.5.0: a security report (confirmed in code / possible / reproduced live), economy intelligence (payback, strategies, sell-back loops, drop odds, Robux products), a system map, an update impact report and a six-agent player swarm over the same evidence
 - A CLI exposing the same operations
 - Local scan history, agent decision logs, seeded economy forecasts and an aggregate CSV reader
 - Optional Roblox XML instance summaries
 - A configurable release gate, two-export cohort comparisons and local HTML reports
+- Autopilot reviews for scoped edits, dependency-aware offline retests and optional adaptive tool discovery
 - A single-scan journey and profile matrix with current test evidence and optional offline HTML
 - Optional daily updates for standalone installations with rollback and offline mode
 

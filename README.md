@@ -11,6 +11,7 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | You ask | PlayerMind does | How sure it is |
 |---|---|---|
 | `/playermind:start` | First run: sets up, analyses, and shows the three findings that matter most with evidence and a proposed fix | Each finding has a certainty (CONFIRMED, LIKELY, POTENTIAL or NOT_VERIFIED) and says what it rests on; nothing is called reproduced unless a live run did it |
+| `/playermind:autopilot` | Select checks after Roblox edits, refresh affected player scenarios and review the current gate | Local estimates and direct Studio results stay separate |
 | `/playermind:analyze` | Indexes Luau, Rojo and optionally Roblox XML exports, detects currencies, shops, upgrades, pets, eggs, checkpoints, rounds, remotes, DataStores, UI entry points, and classifies the game type | Every mechanic has `file:line`, the method used, a confidence and a status (`confirmed` or `inferred`) |
 | `/playermind:journeys` | Proposes journeys (onboarding, first reward, first upgrade, progression, shop, inventory, session flow, multiplayer, adversarial) only when the code contains what they need | Steps without code evidence are flagged |
 | `/playermind:experiment` | Runs a journey for a profile at the highest level actually available | Level A: read the code. Level B: computed from your config values, or your own test commands. Level C: a live Studio playtest that Claude drives through Roblox's Studio MCP. PASS or FAIL only when something ran; a reading or a calculation is NOT_VERIFIED |
@@ -33,6 +34,12 @@ It doesn't generate your game. It's a lab for asking "will a new player understa
 | `/playermind:hunt` | Investigates one suspect step by step, runs live tests only in a test place, proposes a fix and a regression check | Stops for approval before security, saving, purchase or economy changes |
 | `/playermind:status`, `/playermind:doctor`, `/playermind:init` | Status, setup diagnosis, first-time setup | |
 
+## Autopilot in 0.11.0
+
+Ask Claude to change a shop price, fix a save bug or review a Roblox edit. Claude Code can select the Autopilot skill from the request. To start it explicitly, use `/playermind:autopilot`. The first review establishes a local baseline. Later reviews use file changes, Luau dependencies, player profiles and model inputs to decide which journey estimates to repeat.
+
+While the skill is active, supported Claude Code edits trigger a local check. The skill guides Claude through authorized repairs and retests. It never grants permission to edit files, run project commands or access a live place. A separate [adaptive MCP catalog](INSTALLATION.md#smaller-mcp-catalog) starts with three tools for clients that support list changes. See [the workflow](USAGE.md#19-autopilot) and [benchmarks](BENCHMARKS.md).
+
 ## Player senses in 0.10.0
 
 Try `/playermind:senses live` in a test place with Studio MCP connected. Claude checks the game view, reads UI geometry and sound state on the Client, and compares what happens after an action. For a shop test, look for a reachable buy button, a visible balance change and feedback when the purchase succeeds. Missing capture or Client access stays explicit.
@@ -51,7 +58,7 @@ Opus is the default detail budget. Sonnet gets a shorter review and smaller prev
 
 - MCP analysis, mechanic lookup, journey lists and offline experiment results default to the short view. Request `full: true` for detailed evidence. The CLI keeps the detailed view and supports `--brief` for init, analysis, journeys and queries.
 - `/playermind:matrix` checks several player profiles and journeys from one scan. Compare the estimates with existing test and Studio records. Add `--report` for a local HTML table. See [the walkthrough](USAGE.md#16-journey-matrix).
-- For a small context window, [core mode](INSTALLATION.md#smaller-mcp-catalog) exposes seven MCP tools. Studio mode exposes 15 tools for live testing. The default includes all 28.
+- For a small context window, [core mode](INSTALLATION.md#smaller-mcp-catalog) exposes seven MCP tools. Studio mode exposes 15 tools for live testing. The default includes all 29.
 
 ## Automatic updates
 
@@ -153,6 +160,7 @@ Then open `.playermind/reports/latest.html` in a browser. There's a full walkthr
 npm install      # dev dependencies only (TypeScript, Node types)
 npm test         # builds and runs the offline test suite
 npm run bench    # offline fixture and context benchmarks
+npm run bench:autopilot  # compare targeted checks to the full matrix and gate
 ```
 
 `dist/` is committed so the plugin runs without a build step. PlayerMind has no runtime dependencies.

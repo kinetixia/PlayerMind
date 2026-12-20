@@ -15,6 +15,10 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 - Profiles (first-time, casual, collector, adversarial, ...) are test configurations with stated assumptions. Never say a profile "is" a kind of real player or predicts real behaviour. Never invent fun scores, retention, or percentages of players.
 - If nothing was run live, say so. Do not describe offline results as "playtesting".
 
+## Automatic reviews
+- For authorized Roblox edits, use the autopilot skill when available. Run `playermind_autopilot` before and after the edit, and follow through on verified, in-scope fixes. The PostToolUse hook operates only while that skill is active.
+- In the adaptive catalog, use `focus: "live"` for Studio or `focus: "all"` to expose a tool missing from the current list. Do not change focus during a live run. In a fixed catalog, use only its available capabilities.
+
 ## Spend tokens on new information
 - Check `playermind_memory` and `playermind_status` before re-running work; reuse still-valid results and say you did.
 - Use `playermind_query` to look up mechanics instead of reading whole source files. Read only the `file:line` ranges PlayerMind points to.

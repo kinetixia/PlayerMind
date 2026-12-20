@@ -1,5 +1,36 @@
 # Benchmarks
 
+## 0.11.0 Autopilot
+
+On the simulator fixture, seven successive reviews refreshed 67 of 133 possible journey/profile pairs. The 0.10.0 comparison ran a complete matrix and gate for each step. The new review returned a shorter summary and used a shared scan. It matched the previous gate decision and the level, modeled outcome and time to first item for every refreshed pair. It caught the missing save handler and reported that the warning disappeared after restoration.
+
+| Step | 0.10.0 matrix + gate | 0.11.0 Autopilot | Pairs refreshed | Reply tokens before / after |
+|---|---:|---:|---:|---:|
+| Initial scan | 29.32 ms | 18.89 ms | 19 | 586 / 141 |
+| No change | 23.17 ms | 12.68 ms | 0 | 586 / 67 |
+| Comment in save script | 26.14 ms | 14.70 ms | 5 | 586 / 97 |
+| Remove save-on-leave handler | 34.07 ms | 18.38 ms | 8 | 585 / 133 |
+| Restore handler | 26.17 ms | 15.46 ms | 8 | 586 / 100 |
+| Add sound source | 23.02 ms | 15.40 ms | 8 | 586 / 119 |
+| Change shared price | 23.79 ms | 15.00 ms | 19 | 581 / 220 |
+
+Times are medians from five alternating rounds on Linux x64 and Node v24.22.3. The summaries totaled about 877 tokens compared with 4,096 for the more detailed matrix and gate replies. Hook startup, separate schema lists, skill text, model output and client overhead are excluded. [Raw measurements](bench/autopilot-0110.json)
+
+### With and without PlayerMind
+
+| Context estimate across five small projects | No plugin | 0.10.0 | 0.11.0 |
+|---|---:|---:|---:|
+| Project overviews | 3,492 selected / 3,653 all | 1,521 | 1,521 |
+| First use with two deferred schemas | 3,492 selected / 3,653 all | 2,647 | 2,647 |
+| First use with the full catalog for each project | 3,492 selected / 3,653 all | 20,283 | 21,069 |
+| Five stat lookups | 70 exact / 432 literal | 86 | 86 |
+
+The full catalog grew from 3,702 to 3,859 estimated tokens. Optional adaptive discovery starts with three tools at 299 tokens. Subsequent catalog sizes ranged from 637 to 1,877 in the simulator workflow. A host that inserts every changed catalog into the conversation can spend more overall. The initial catalog alone cannot perform a full project analysis. Core and Studio remain at 804 and 2,061. The estimates use text length divided by four. They do not measure billed tokens or model quality. [Raw token data](bench/tokens-0110.json)
+
+All 235 offline tests passed. A temporary copy of the 0.10.0 launcher installed the local runtime, ran Autopilot twice, listed 29 tools and rolled back. The tests exercised the hook process and real stdio messages with simulated events. Claude Code skill selection, Roblox Studio and remote delivery were outside the tests.
+
+Run `npm test` and `npm run bench`. Use `node scripts/autopilot-bench.mjs /path/to/trusted/0.10.0` to repeat the workflow comparison with a prior build. Without the path, `npm run bench:autopilot` compares both workflows on the current build.
+
 ## 0.10.0 local benchmarks (20 December 2026)
 
 ### Context with and without PlayerMind

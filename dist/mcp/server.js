@@ -40,11 +40,26 @@ export function projectRoot(argv, env) {
 // The same selection applies to discovery and dispatch.
 const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status"].map((n) => "playermind_" + n));
 const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction"].map(n => "playermind_" + n)]);
-export function catalog(mode = process.env.PLAYERMIND_TOOLS) {
-    const names = mode === "core" ? coreNames : mode === "studio" ? studioNames : undefined;
+const entryNames = ["playermind_init", "playermind_status", "playermind_autopilot"];
+// One catalog per stdio session. A client opts into list_changed notifications
+// with PLAYERMIND_TOOLS=auto. Fixed modes never expand by calling a hidden tool.
+export class SessionCatalog {
+    names = new Set(entryNames);
+    changed = false;
+    select(extra) {
+        const next = new Set(extra.includes("*") ? TOOLS.map(t => t.name) : [...entryNames, ...extra.map(n => "playermind_" + n)]);
+        if (next.size === this.names.size && [...next].every(name => this.names.has(name)))
+            return;
+        this.names = next;
+        this.changed = true;
+    }
+}
+export function catalog(mode = process.env.PLAYERMIND_TOOLS, session) {
+    const names = mode === "core" ? coreNames : mode === "studio" ? studioNames
+        : mode === "auto" ? session?.names ?? new Set(entryNames) : undefined;
     return names ? TOOLS.filter(t => names.has(t.name)) : TOOLS;
 }
-export async function handle(req, root, signal) {
+export async function handle(req, root, signal, session) {
     if (req === null || typeof req !== "object" || Array.isArray(req))
         return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
     if (req.id !== undefined && typeof req.id !== "string" && !Number.isSafeInteger(req.id)) {
@@ -65,9 +80,11 @@ export async function handle(req, root, signal) {
             const asked = typeof req.params?.protocolVersion === "string" ? req.params.protocolVersion : SUPPORTED_VERSIONS[0];
             return ok({
                 protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
-                capabilities: { tools: { listChanged: false } },
+                capabilities: { tools: { listChanged: process.env.PLAYERMIND_TOOLS === "auto" } },
                 serverInfo: { name: "playermind", title: "Roblox PlayerMind", version: ENGINE_VERSION },
-                instructions: "Roblox. A code, B model or tests, C Studio. Use query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
+                instructions: (process.env.PLAYERMIND_TOOLS === "auto"
+                    ? "Use playermind_autopilot for Roblox changes. Refresh tools after list_changed. Use focus live for Studio tools, all for every tool. "
+                    : "") + "Roblox. A code, B model or tests, C Studio. Use query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
             });
         }
         case "notifications/initialized":
@@ -76,14 +93,14 @@ export async function handle(req, root, signal) {
         case "ping":
             return ok({});
         case "tools/list":
-            return ok({ tools: catalog().map(({ run: _run, title: _title, ...t }) => t) });
+            return ok({ tools: catalog(undefined, session).map(({ run: _run, title: _title, ...t }) => t) });
         case "tools/call": {
             const name = req.params?.name;
             const rawArgs = req.params?.arguments === undefined ? {} : req.params.arguments;
             if (rawArgs === null || typeof rawArgs !== "object" || Array.isArray(rawArgs))
                 return fail(-32602, "arguments must be an object");
             const args = rawArgs;
-            const tool = catalog().find((t) => t.name === name);
+            const tool = catalog(undefined, session).find((t) => t.name === name);
             if (!tool)
                 return fail(-32602, `unknown tool: ${String(name)}`);
             if (!boundedArguments(args))
@@ -93,6 +110,8 @@ export async function handle(req, root, signal) {
                 return ok({ content: [{ type: "text", text: stripControl(`Invalid arguments: ${errors.slice(0, 8).join("; ")}`).slice(0, 1500) }], isError: true });
             try {
                 const res = await tool.run(root, args, signal);
+                if (res.tools && session && process.env.PLAYERMIND_TOOLS === "auto" && !signal?.aborted)
+                    session.select(res.tools);
                 return ok({ content: [{ type: "text", text: stripControl(res.text) }, ...(res.images ?? [])] });
             }
             catch (e) {
@@ -105,6 +124,7 @@ export async function handle(req, root, signal) {
 }
 export function serve(root, input = process.stdin, output = process.stdout) {
     return new Promise((resolve, reject) => {
+        const session = new SessionCatalog();
         let chain = Promise.resolve();
         let buffer = "";
         let oversized = false;
@@ -165,9 +185,13 @@ export function serve(root, input = process.stdin, output = process.stdout) {
                 try {
                     if (controller.signal.aborted)
                         return;
-                    const res = await handle(req, root, controller.signal);
+                    const res = await handle(req, root, controller.signal, session);
                     if (res && !controller.signal.aborted)
                         send(res);
+                    if (session.changed) {
+                        session.changed = false;
+                        send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+                    }
                 }
                 catch {
                     error(-32603, "internal error");

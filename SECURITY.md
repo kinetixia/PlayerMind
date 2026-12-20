@@ -31,6 +31,12 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 | Tool argument abuse | Every MCP tool has a strict schema (`additionalProperties: false`, own properties only, so names like `constructor` can't slip through) validated before the handler runs. The server rejects malformed requests and bounds its input queue to 128 requests and 8 million characters |
 | Supply chain | No runtime dependencies. Dev dependencies are TypeScript and Node type definitions only |
 
+## Automatic reviews
+
+The Autopilot skill has one scoped PostToolUse hook for Edit, Write and MultiEdit. Its fixed command invokes the bundled Node entry point. The project cannot provide a hook command via PlayerMind configuration. The hook accepts bounded events, checks paths against the project root and runs only in an initialized workspace. It uses the offline engine without starting the updater. Incomplete scans retain the last baseline. Local fingerprints are a scheduling optimization and cannot certify a passing run. Review the installed skill and plugin source as you would any local executable.
+
+Adaptive catalog selection controls discovery and dispatch in the current connection. It is not a permission system. A user can request the complete list. Existing test approvals and Studio permission requirements still apply.
+
 ## Capture inputs
 
 Senses accepts plain filenames only under the verified imports folder. Each media file has a 24 MB limit. PNG decoding bounds dimensions, chunk count and decompressed bytes, checks CRCs and rebuilds any requested preview without metadata. Alpha is composited on black. PCM WAV decoding checks chunk bounds, sample alignment and duration. Imported JSON is limited to 128 KB with a fixed set of fields and bounded numeric rows. The HTML report contains derived values and has a script-free policy.

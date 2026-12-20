@@ -6,6 +6,8 @@ import { METRICS } from "../compare/index.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "../ops-intel.js";
 import { updater } from "../updates/manager.js";
 import { ENGINE_VERSION } from "../version.js";
+import { opAutopilot } from "../autopilot/index.js";
+import { focuses } from "../autopilot/plan.js";
 import { opGate } from "../gate.js";
 import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
@@ -172,6 +174,17 @@ export const TOOLS = [
         inputSchema: obj({ revoke: b("Remove approval for this project"), hash: s("Approval hash returned by a previous call without hash", { maxLength: 64 }) }),
         annotations: { ...local, idempotentHint: true },
         run: (root, a) => opTrustTests(root, typeof a.hash === "string" ? a.hash : undefined, a.revoke === true),
+    },
+    {
+        name: "playermind_autopilot",
+        title: "PlayerMind Autopilot",
+        description: "Automatically check Roblox edits and select retests. No execution. Focus live for Studio tools, all for every tool.",
+        inputSchema: obj({
+            focus: s("Extra checks", { enum: [...focuses] }),
+            mode: s("Detail budget", { enum: ["opus", "sonnet"] }),
+        }),
+        annotations: { ...local, idempotentHint: false },
+        run: (root, a, signal) => opAutopilot(root, { focus: a.focus, mode: a.mode, signal }),
     },
     {
         name: "playermind_matrix",

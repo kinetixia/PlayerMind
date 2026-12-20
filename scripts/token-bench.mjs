@@ -28,6 +28,8 @@ async function call(root, name, args = {}) {
 
 // Two discovery scenarios. A host may defer tools and may rewrite their
 // names and descriptions. These are payload sizes, not client billing data.
+process.env.PLAYERMIND_TOOLS = "auto";
+const { tools: adaptive } = await request(repo, "tools/list");
 process.env.PLAYERMIND_TOOLS = "core";
 const { tools: core } = await request(repo, "tools/list");
 process.env.PLAYERMIND_TOOLS = "studio";
@@ -39,6 +41,7 @@ const selected = tools.filter((t) => ["playermind_init", "playermind_analyze"].i
 assert.equal(selected.length, 2);
 const discovery = {
   toolCount: tools.length, coreCount: core.length, coreCatalog: size(JSON.stringify({ tools: core }).length),
+  adaptiveCount: adaptive.length, adaptiveEntry: size(JSON.stringify({ tools: adaptive }).length),
   studioCount: studio.length, studioCatalog: size(JSON.stringify({ tools: studio }).length),
   instructions: size(instructions.length),
   fullCatalog: size(JSON.stringify({ tools }).length),
