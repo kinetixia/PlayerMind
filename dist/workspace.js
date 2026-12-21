@@ -44,7 +44,8 @@ export function validateConfig(raw) {
             Object.keys(review).some(k => k !== "currency" && k !== "costs") ||
             (review.costs !== undefined && (!Array.isArray(review.costs) || review.costs.length > 500 ||
                 review.costs.some(c => !c || !valid(c.file) || !valid(c.path) || !kinds.includes(c.kind) || !unit(c.currency) ||
-                    Object.keys(c).some(k => !["file", "path", "kind", "currency"].includes(k))) ||
+                    (c.expectedAmount !== undefined && (!Number.isFinite(c.expectedAmount) || c.expectedAmount < 0)) ||
+                    Object.keys(c).some(k => !["file", "path", "kind", "currency", "expectedAmount"].includes(k))) ||
                 new Set(review.costs.map(c => JSON.stringify([c.file, c.path]))).size !== review.costs.length))) {
             throw new ConfigError("Invalid economyReview. Use unique file and path pairs with a supported kind and optional currency.");
         }

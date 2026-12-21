@@ -110,7 +110,7 @@ export function runStaticChecks(pa, opts = {}) {
                     severity: "high",
                     profiles: ["adversarial"],
                     scenario: "adversarial",
-                    evidence: `In the ${h.remote} server handler, parameter "${w.param}" (sent by the client) reaches ${w.target ? `a write into ${w.target}` : "a .Value write"} on line ${w.line} with no type or range check before it.`,
+                    evidence: `In the ${h.remote} server handler, parameter "${w.param}" (sent by the client) reaches ${w.target ? `a write into ${w.target}` : "a .Value write"} on line ${w.line} without a recognized check that rejects invalid input on every path.`,
                     sources: [ref(path, h.line, h.endLine)],
                     confidence: "medium",
                     status: "inferred",
@@ -719,6 +719,7 @@ export function codeContracts(pa) {
     const handlers = pa.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.map((h) => ({ ...h, path: a.path })));
     const followed = handlers.filter((h) => h.followed !== false);
     const checked = followed.filter((h) => h.allChecked);
+    const writes = handlers.flatMap(h => (h.writeEvidence ?? []).map(w => ({ ...w, file: h.path, remote: h.remote })));
     const paths = persistencePaths(pa.analyses);
     const critical = new Set(pa.analyses.filter(a => a.scriptType !== "client" &&
         (a.facts.remoteHandlers.length || a.facts.processReceipt || a.facts.bindToClose || a.facts.playerRemoving ||
@@ -747,6 +748,8 @@ export function codeContracts(pa) {
     const ds = pa.analyses.filter((a) => !a.library && a.scriptType !== "client").flatMap((a) => a.facts.dataStoreCalls.filter((c) => !c.memory).map((c) => ({ ...c, a })));
     const saves = ds.filter((c) => c.method === "SetAsync" || c.method === "UpdateAsync");
     return {
+        writes: writes.sort((a, b) => Number(b.unknown) - Number(a.unknown)).slice(0, 100),
+        unverifiedWrites: writes.filter(w => w.unknown).length,
         receipts: pa.analyses.flatMap(a => (a.facts.receipts ?? []).map(r => ({ ...r, file: a.path }))),
         coverage: { dynamic: dynamic.length, dependencies: dependencies.length, resolved: dependencies.filter(r => r.status === "resolved").length,
             criticalUnknown: unresolved.length, reasons: reasons.slice(0, 40) },

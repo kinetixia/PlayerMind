@@ -111,6 +111,11 @@ export function decide(input:Inputs): Decision {
   const receipts = staticIssues.find(f=>f.rule.startsWith("monetization/receipt-"));
   if (receipts && (focus==="shop" || active.includes("shop") || input.rows.length===0)) return inspect(receipts,input);
 
+  const write = input.index.contracts?.writes?.find(w=>w.unknown);
+  if (write) return {action:"inspect",tool:"security",at:clean(write.file)+":"+write.line,
+    reason:"NOT_VERIFIED · the server decision for "+clean(write.target)+" is unresolved.",
+    next:"Trace the server-owned price, reward or ownership rule before trusting the supplied argument.",
+    verify:"Verify the intended server decision in a private test place."};
   const unknown = input.index.contracts?.coverage?.reasons[0];
   if (unknown) return {action:"inspect", tool:"security", reason:"UNKNOWN · "+clean(unknown),
     next:"Resolve the callback or dependency at the indicated source before recommending changes.",

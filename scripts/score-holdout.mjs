@@ -42,7 +42,11 @@ export function score(reference,observations) {
     const run=actual.get(revision);
     assert.ok(run && typeof run.partial==="boolean" && typeof ref.complete==="boolean","Missing revision or coverage status");
     const labels=sites(ref.labels), found=sites(run.findings);
-    const known=ref.complete && !run.partial;
+    const unknown=sites(run.unknown ?? []);
+    const skipped=run.skipped ?? 0;
+    assert.ok(Number.isSafeInteger(skipped) && skipped>=0,"Invalid number of skipped sites");
+    for (const k of unknown.keys()) assert.ok(!found.has(k),"A site cannot be both reported and unresolved");
+    const known=ref.complete && !run.partial && !skipped;
     const counts={tp:0,fp:0,fn:0,ambiguous:0};
     for (const [k,v] of labels) {
       assert.ok(["positive","negative","ambiguous"].includes(v.label));
@@ -51,10 +55,11 @@ export function score(reference,observations) {
       else if(found.has(k)) counts.fp++;
     }
     for (const k of found.keys()) if (!labels.has(k)) counts[known?"fp":"ambiguous"]++;
-    rows.push({revision,scored:known,...counts,...(known?metrics(counts):{precision:null,recall:null})});
+    rows.push({revision,scored:known,unknown:unknown.size,skipped,...counts,...(known?metrics(counts):{precision:null,recall:null})});
     if (known) for (const k of Object.keys(totals)) totals[k]+=counts[k];
   }
   return {analyzer:observations.analyzer,rows,completeProjects:rows.filter(r=>r.scored).length,
+    unknownAll:rows.reduce((n,r)=>n+r.unknown,0),skippedAll:rows.reduce((n,r)=>n+r.skipped,0),
     completeOnly:{...totals,...metrics(totals)},ambiguousAll:rows.reduce((n,r)=>n+r.ambiguous,0)};
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {

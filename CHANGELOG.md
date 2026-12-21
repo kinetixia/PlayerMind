@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Preserve typed signal, callback and table aliases. Resolve references to stable local functions and stop on ambiguous or mutated bindings.
+- Evaluate numeric and ownership checks on paths reaching a sensitive write. Expose separate facts for type, finiteness, bounds and server decisions. Follow multiline expressions and stop at separate statements. Hold the gate on unresolved authorization.
+- Read simple local debit aliases and additional fee fields. Flag stale or contradictory creator overrides and lower model confidence.
+- Extend the shared Luau corpus to 40 cases. Count unresolved and skipped sites in offline reference scoring.
+
 ## 0.13.0
 
 - Follow table callbacks, aliases and immutable signal keys. Report unresolved critical paths in analysis, security, Autopilot and the release gate. Add `--require-critical` for Studio evidence.

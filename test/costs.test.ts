@@ -52,3 +52,19 @@ test("10 actions at 20/min take 30 seconds. Buyer average is 40 seconds",()=>{
     assert.throws(()=>aggregateMetrics(header+"2026-01-01,"+row+",3,40",new Set()));
   }
 });
+test("typed local debits preserve custom wallets and refuse contradictory or stale corrections",()=>{
+  const catalog=analyzeLuauFile("Config.luau",'return { Ferry={EntryFee=12}, Idle={Price=14} }',"module");
+  const source="local t = require(script.Parent.Config)\nlocal fare: number = t.Ferry.EntryFee\n";
+  const script=analyzeLuauFile(server.path,source+"player.Tickets.Value -= fare","server");
+  const base=buildEconomy([catalog,script],[],"auto",edges)!;
+  assert.equal(base.costs![0]!.currency,"Tickets");
+  assert.equal(base.costs![0]!.use!.lineStart,3);
+  assert.equal(analyzeLuauFile(server.path,source+"fare = 0\nplayer.Tickets.Value -= fare","server").debits?.length ?? 0,0);
+  for (const cfg of [{expectedAmount:10},{currency:"Gems"}]) {
+    const review=validateConfig({economyReview:{costs:[{file:catalog.path,path:"Ferry.EntryFee",kind:"shop",...cfg}]}}).economyReview;
+    const model=buildEconomy([catalog,script],[],"auto",edges,review)!;
+    assert.equal(model.costs![0]!.timed,false);
+    assert.equal(model.confidence,"low");
+    assert.ok(model.notes.some(note=>note.includes("override")));
+  }
+});

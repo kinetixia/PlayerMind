@@ -213,7 +213,14 @@ export interface SaveEvidence {
   observation: "write-observed" | "detached" | "no-write" | "unknown";
 }
 
+export interface WriteEvidence {
+  param:string; line:number; target:string;
+  typeChecked:boolean; finiteChecked:boolean; boundsChecked:boolean;
+  authorized:boolean; serverDerived:boolean; unknown:boolean; customValidator:boolean;
+}
 export interface CodeContracts {
+  writes?: (WriteEvidence & {file:string;remote:string})[];
+  unverifiedWrites?: number;
   receipts: (ReceiptEvidence & { file: string })[];
   coverage?: {
     dynamic: number; dependencies: number; resolved: number; criticalUnknown: number;

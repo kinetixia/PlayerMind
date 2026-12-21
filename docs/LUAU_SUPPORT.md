@@ -9,7 +9,7 @@ Everything else (remote handlers, DataStore calls, function summaries, call chai
 
 ## Callback resolution
 
-The server analysis follows direct table fields, separate function assignments, simple aliases and local string keys. It discards uncertain bindings after a write, escape or shadow. An unresolved indexed connection is recorded as dynamic. Indirect factories, arbitrary table mutation, nested modules and generated keys can require manual inspection. This is a conservative token analysis with no game execution. See [coverage and limitations](EVIDENCE.md).
+The server analysis supports initialized typed locals with qualified types, nested tables, type packs, function types, unions, intersections and `typeof` expressions. The bounded reader tracks nested delimiters. It follows up to eight links among stable local aliases and recognizes literal tables containing local function references. It also follows direct table fields, separate function assignments, simple aliases and local string keys. It discards uncertain bindings after a write, escape or shadow. An unresolved indexed connection is recorded as dynamic. Indirect factories, arbitrary table mutation, nested modules and generated keys can require manual inspection. This is a conservative token analysis with no game execution. See [coverage and limitations](EVIDENCE.md).
 
 ## Supported
 

@@ -1,6 +1,7 @@
 // Per-file deterministic analysis of a Luau script. Pure function of the
 // file text + its instance path, so results can be cached by content hash.
 // Nothing here executes project code.
+import { writeGuards } from "./guards.js";
 import { callbackFacts } from "./callbacks.js";
 import { tokenize, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten } from "../luau/table.js";
@@ -288,10 +289,10 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
     // Direct inline handlers need no binding pass. Keep indexed access,
     // named arguments, signal aliases and assigned callbacks on the full path.
     const bindings = scriptType !== "client" && /Connect|Once|OnServer|\]\s*=/.test(text) &&
-        raw.some((t, i) => isOp(t, "[") || (isName(t) && ((t.value === "OnServerEvent" && !isOp(raw[i + 1], ":")) ||
+        raw.some((t, i) => (isName(t, "RBXScriptSignal") || isOp(t, "[") || (t.value === "local" && isOp(raw[i + 2], ":"))) || (isName(t) && ((t.value === "OnServerEvent" && !isOp(raw[i + 1], ":")) ||
             (t.value === "OnServerInvoke" && isName(raw[i + 2])) ||
             (["Connect", "ConnectParallel", "Once"].includes(t.value) && isName(raw[i + 2])))));
-    const callbacks = bindings ? callbackFacts(raw, /^(OnServerEvent|OnServerInvoke)$/) : undefined;
+    const callbacks = (bindings || text.includes("-=")) ? callbackFacts(raw, /^(OnServerEvent|OnServerInvoke)$/) : undefined;
     const toks = callbacks?.tokens ?? raw;
     const mechanics = [];
     const requires = [];
@@ -563,17 +564,23 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
         }
         // A direct debit from a named balance can bind a config price to a
         // currency after Rojo resolves the module. Never evaluate expressions.
-        if (isOp(t, "-=") && isName(toks[i + 1]) && isOp(toks[i + 2], ".")) {
+        if (isOp(t, "-=") && isName(toks[i + 1])) {
+            const simpleEnd = (j, line) => toks[j]?.type === "eof" || isOp(toks[j], ";") ||
+                (toks[j]?.type === "keyword" && !["and", "or", "not"].includes(toks[j].value)) ||
+                (isName(toks[j]) && toks[j].line > line);
+            const direct = isOp(toks[i + 2], ".");
+            const source = direct ? i + 1 : simpleEnd(i + 2, t.line) ? callbacks?.initializer(i + 1) : undefined;
             const account = isName(toks[i - 1], "Value") && isOp(toks[i - 2], ".") ? i - 3 : i - 1;
             const path = [];
-            let j = i + 2;
-            while (j < i + 40 && isOp(toks[j], ".") && isName(toks[j + 1])) {
+            const start = source ?? -2;
+            let j = start + 1;
+            while (j < start + 40 && isOp(toks[j], ".") && isName(toks[j + 1])) {
                 path.push(toks[j + 1].value);
                 j += 2;
             }
-            if (isName(toks[account]) && path.length && (toks[j]?.type === "eof" || isOp(toks[j], ";") ||
-                toks[j]?.type === "keyword" || (isName(toks[j]) && toks[j].line > t.line))) {
-                debits.push({ alias: toks[i + 1].value, path: path.join("."), currency: toks[account].value, line: t.line });
+            if (isName(toks[account]) && path.length && isName(toks[start]) && simpleEnd(j, toks[start].line) &&
+                !callbacks?.invalid.has(toks[start].value)) {
+                debits.push({ alias: toks[start].value, path: path.join("."), currency: toks[account].value, line: t.line });
             }
         }
         // require(...)
@@ -1063,6 +1070,41 @@ const COSMETIC_FIELD = /^(settings?|preferences?|prefs|options|music|sounds?|sfx
 const CLIENT_INPUT = /^(facing\w*|\w*Dir|\w*Direction|look\w*|aim\w*|mouse\w*|cursor\w*|input\w*|camera\w*|moveVector|lookVector)$/;
 const CUSTOM_VALIDATOR = /^(is[A-Z_]\w*|valid\w*|validate\w*|check\w*|verify\w*|sanit\w*|\w*(Valid|Allowed|Ok|OK)\w*)$/;
 const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "clamp", "IsA", "table"]);
+// A line break can follow an assignment, fall inside a call, or wrap
+// arithmetic. A top-level semicolon always starts another statement.
+const RHS_OPERATORS = new Set(["+", "-", "*", "/", "//", "%", "^", "..", "==", "~=", "<", ">", "<=", ">=", ".", ":", "::", "and", "or"]);
+function writeExpression(body, start) {
+    let i = start, depth = 0, conditional = 0;
+    let previous = "";
+    for (; i < body.length; i++) {
+        const token = body[i];
+        const op = token.type === "op" || token.type === "keyword" ? token.value : "";
+        if (!depth) {
+            if (op === ";" || op === "end" || op === "until" || op === "return" || op === "local")
+                break;
+            if (!conditional && (op === "else" || op === "elseif"))
+                break;
+            if (i > start && token.line !== body[i - 1].line &&
+                !RHS_OPERATORS.has(previous) && !RHS_OPERATORS.has(op) &&
+                !["if", "then", "else", "elseif", "not", "#"].includes(previous) &&
+                !(conditional && ["then", "else", "elseif"].includes(op)))
+                break;
+            if (op === "if")
+                conditional++;
+            if (op === "else")
+                conditional--;
+        }
+        if (op === "(" || op === "[" || op === "{")
+            depth++;
+        if (op === ")" || op === "]" || op === "}") {
+            if (!depth)
+                break;
+            depth--;
+        }
+        previous = op;
+    }
+    return body.slice(start, i);
+}
 function analyzeHandler(toks, evIdx, remote, statVars, callbacks) {
     // .OnServerEvent:Connect(function(player, a, b) ... end)
     let j = evIdx + 2;
@@ -1164,6 +1206,20 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     const condCompared = [];
     const guardCompared = new Set();
     const numericUses = [];
+    const guards = writeGuards(body, params[0]);
+    const writeEvidence = [];
+    function recordWrite(x, target) {
+        const row = guards.evidence(x.value, x.line, target);
+        writeEvidence.push(row);
+        if (!row.typeChecked && !row.customValidator && !unvalidatedWrites.some(w => w.param === x.value && w.line === x.line)) {
+            unvalidatedWrites.push({ param: x.value, line: x.line, ...(!target.endsWith(".Value") ? { target } : {}) });
+        }
+    }
+    function recordTarget(x) {
+        const row = guards.evidence(x.value, x.line, "client-selected target", "target");
+        writeEvidence.push(row);
+        return row.authorized;
+    }
     const targetUses = [];
     const forwards = [];
     // locals holding a table built here (a return value), locals holding the calling player's own data,
@@ -1178,6 +1234,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     let inCond = false;
     for (let b = 0; b < body.length; b++) {
         const t = body[b];
+        guards.step(b);
         if (t.type === "keyword" && t.value === "local" && isName(body[b + 1])) {
             let q = b + 2;
             if (isOp(body[q], ":"))
@@ -1293,7 +1350,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         }
         // the client hands over an instance and the server destroys or moves it: obj:Destroy(), target:PivotTo(...)
         if (isName(t) && clientParams.has(t.value) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2].value) && !inCond && !isOp(body[b - 1], ".")) {
-            targetUses.push({ param: t.value, line: t.line, checked: validated.has(t.value) || condParams.has(t.value) });
+            targetUses.push({ param: t.value, line: t.line, checked: recordTarget(t) });
         }
         // x ~= x is the NaN test; typeof alone lets NaN through
         if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "~=") || isOp(body[b + 1], "==")) && isName(body[b + 2], t.value))
@@ -1363,10 +1420,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                 // the player's own settings and cosmetic choices are the client's to make
                 const cosmetic = fields.some((f) => COSMETIC_FIELD.test(f));
                 if (stateLike && !cosmetic) {
-                    const stmtLine = t.line;
-                    const rhs = [];
-                    for (let c = b + 1; c < body.length && body[c].line === stmtLine; c++)
-                        rhs.push(body[c]);
+                    const rhs = writeExpression(body, b + 1);
                     const isIncrease = t.value === "+=" || rhs.some((x) => isOp(x, "+"));
                     if (isIncrease && (CURRENCY_NAME.test(lastField) || /coins|cash|money|gems|currency/i.test(lastField)))
                         grantsReward = true;
@@ -1378,7 +1432,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                         // a client key used to read config on the right side (Prices[item]) isn't the value written
                         if (isOp(rhs[r - 1], "["))
                             continue;
-                        if (!validated.has(x.value) && !CLIENT_INPUT.test(x.value))
+                        if (moneyLike || /reward|grant|amount|payout/i.test(lastField))
+                            recordWrite(x, target);
+                        else if (!validated.has(x.value) && !CLIENT_INPUT.test(x.value))
                             unvalidatedWrites.push({ param: x.value, line: x.line, target });
                         const arith = t.value !== "=" || ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
                         if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "("))
@@ -1388,7 +1444,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                     for (const s of w.segs)
                         for (const x of s.index ?? []) {
                             if (isName(x) && clientParams.has(x.value))
-                                targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value), ...(ownScope ? { ownScope } : {}) });
+                                targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
                         }
                 }
             }
@@ -1455,31 +1511,39 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                     if (!(isName(x) && clientParams.has(x.value)))
                         continue;
                     const arith = ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
-                    if (!validated.has(x.value) && (statLike || arith))
+                    if (statLike && !isOp(rhs[r - 1], "["))
+                        recordWrite(x, attr);
+                    else if (!validated.has(x.value) && arith)
                         unvalidatedWrites.push({ param: x.value, line: x.line });
                     if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "("))
                         numericUses.push({ param: x.value, line: x.line, spend: isOp(rhs[r - 1], "-") });
                 }
                 if (statLike && isName(body[b - 1]) && clientParams.has(body[b - 1].value) && !isOp(body[b - 2], "."))
-                    targetUses.push({ param: body[b - 1].value, line: body[b - 1].line, checked: validated.has(body[b - 1].value) || condParams.has(body[b - 1].value) });
+                    targetUses.push({ param: body[b - 1].value, line: body[b - 1].line, checked: recordTarget(body[b - 1]) });
             }
         }
         // writes: X.Value = ... / X.Value += ... / Humanoid.Health -= ...
         if (isOp(t, ".") && isName(body[b + 1]) && /^(Value|Health|WalkSpeed|JumpPower|JumpHeight|MaxHealth)$/.test(body[b + 1].value) && (isOp(body[b + 2], "=") || isOp(body[b + 2], "+=") || isOp(body[b + 2], "-="))) {
             const target = body[b - 1]?.type === "name" ? body[b - 1].value : "";
-            const stmtLine = body[b + 2].line;
-            const rhs = [];
-            for (let c = b + 3; c < body.length && body[c].line === stmtLine; c++)
-                rhs.push(body[c]);
+            const rhs = writeExpression(body, b + 3);
             const isIncrease = isOp(body[b + 2], "+=") || rhs.some((x) => isOp(x, "+"));
             if (isIncrease && body[b + 1].value === "Value" && (statVars.has(target) || CURRENCY_NAME.test(target) || PROGRESS_STAT.test(target) || /coins|cash|money|gems|points|stat/i.test(target)))
                 grantsReward = true;
             const op = body[b + 2].value;
+            const currency = statVars.has(target) || CURRENCY_NAME.test(target) || PROGRESS_STAT.test(target) || /coins|cash|money|gems|balance|reward|grant|currency/i.test(target);
+            if (currency && rhs[0]?.type === "number" && rhs.length === 1) {
+                writeEvidence.push({ param: "", line: body[b + 2].line, target, typeChecked: false, boundsChecked: false, finiteChecked: false,
+                    serverDerived: true, authorized: false, unknown: false, customValidator: false });
+            }
             for (let r = 0; r < rhs.length; r++) {
                 const x = rhs[r];
                 if (!(isName(x) && clientParams.has(x.value)))
                     continue;
-                if (!validated.has(x.value) && !CLIENT_INPUT.test(x.value))
+                if (isOp(rhs[r - 1], "[") || isOp(rhs[r - 1], ".") || isOp(rhs[r - 1], ":"))
+                    continue;
+                if (currency)
+                    recordWrite(x, target + ".Value");
+                else if (!validated.has(x.value) && !CLIENT_INPUT.test(x.value))
                     unvalidatedWrites.push({ param: x.value, line: x.line });
                 const arith = op !== "=" || ["+", "-", "*"].some((o) => isOp(rhs[r - 1], o) || isOp(rhs[r + 1], o));
                 // a call or index right after the name means it isn't the number itself (e.g. amount.Value, getPrice(item))
@@ -1489,13 +1553,13 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
             }
             // which object is written is chosen by the client: target.Data.Coins.Value = ..., Stats[att].Value += ...
             let start = b - 1;
-            while (start - 1 >= 0 && body[start - 1].line === stmtLine && !(body[start - 1].type === "keyword" && ["then", "do", "else"].includes(body[start - 1].value)))
+            while (start - 1 >= 0 && body[start - 1].line === t.line && !isOp(body[start - 1], ";") && !(body[start - 1].type === "keyword" && ["then", "do", "else"].includes(body[start - 1].value)))
                 start--;
             const ownScope = isName(body[start], params[0]) && params.length > 0;
             for (let c = b - 1; c >= start; c--) {
                 const x = body[c];
                 if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":"))
-                    targetUses.push({ param: x.value, line: x.line, checked: validated.has(x.value) || condParams.has(x.value), ...(ownScope ? { ownScope } : {}) });
+                    targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
             }
         }
     }
@@ -1525,7 +1589,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         if (use)
             trustedParams.push({ param: p, line: use.line });
     }
-    const allChecked = [...used].every((p) => validated.has(p) || condParams.has(p) || lower.has(p));
+    const allChecked = !writeEvidence.some(w => w.unknown) && [...used].every((p) => validated.has(p) || condParams.has(p) || lower.has(p));
     const seenNum = new Set();
     // a missing floor matters everywhere (negative amounts flip costs); a missing ceiling matters when the number is added
     const unboundedNumbers = numericUses
@@ -1560,6 +1624,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         ...(trustedParams.length ? { trustedParams } : {}),
         hasCooldown,
         validatesTypes: validated.size > 0,
+        ...(writeEvidence.length ? { writeEvidence } : {}),
         followed: !varargs,
         allChecked: allChecked && !varargs && !unvalidatedWrites.length && !unboundedNumbers.length && !clientTargets.length,
         ...(forwards.length ? { forwards: forwards.slice(0, 50) } : {}),
@@ -1632,7 +1697,7 @@ function findRaceWindow(body) {
     }
     return null;
 }
-const COST_KEY = /price|cost/i;
+const COST_KEY = /price|cost|^(?:fee|entryfee|craftfee|purchasefee|unlockfee|chargeamount)$/i;
 const MULT_KEY = /^(multiplier|mult|boost|incomemultiplier|clickmultiplier)$/i;
 const REWARD_KEY = /^(reward|coinsperclick|perclick|clickreward|clickvalue|coinreward|pickupvalue|coinvalue|earn(ings)?|gain|amountperclick|value)$/i;
 const PASSIVE_KEY = /persecond|per_second|ratepersecond|income|droppervalue|dropvalue|generationrate/i;

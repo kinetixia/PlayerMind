@@ -15,7 +15,7 @@ function analyzerVersion() {
     if (analyzerFingerprint)
         return analyzerFingerprint;
     try {
-        const parts = ["./fileAnalysis.js", "./callbacks.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
+        const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
         analyzerFingerprint = sha256(Buffer.concat(parts)).slice(0, 16);
     }
     catch {
@@ -306,6 +306,9 @@ export function buildEconomy(analyses, mechanics, policy = "auto", edges = [], r
         reward = pick(rewards.filter((r) => !r.method.startsWith("luau:")));
     }
     const start = pick(starts);
+    const disputed = classified.rows.filter(row => row.issue);
+    for (const row of disputed.slice(0, 5))
+        notes.push(`${row.issue} · ${row.source.file} · ${row.path} excluded. Check the debit and creator settings.`);
     if (classified.unmatched)
         notes.push(`${classified.unmatched} creator cost override(s) no longer match the source.`);
     if (classified.rows.some(r => !r.timed))
@@ -327,7 +330,7 @@ export function buildEconomy(analyses, mechanics, policy = "auto", edges = [], r
         notes.push(`Multiple reward values found (${rewards.map((r) => `${r.path}=${r.value}`).slice(0, 5).join(", ")}); using ${reward?.path}.`);
     if (!reward && !passive)
         notes.push("No base earning rate found. Only purchases funded by the starting balance or income from affordable items can be timed.");
-    const confidence = reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
+    const confidence = disputed.length || classified.unmatched ? "low" : reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
     const model = {
         costs: classified.rows,
         startingAmount: start?.value ?? 0,

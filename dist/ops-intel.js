@@ -62,7 +62,7 @@ export async function opSecurity(root) {
     section("Confirmed in code", confirmed, "None.");
     section("Possible: a pattern match a caller, wrapper or framework could cancel", possible, "None.");
     L.push("To reproduce one: /playermind:experiment J-adversarial adversarial --level C with Roblox Studio connected, in a test place. Never point exploit tests at a live game's DataStores.");
-    return { text: L.join("\n"), data: { receipts, coverage: index.contracts?.coverage, handlers: c, live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
+    return { text: L.join("\n"), data: { receipts, writes: index.contracts?.writes, unverifiedWrites: index.contracts?.unverifiedWrites, coverage: index.contracts?.coverage, handlers: c, live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
 }
 export async function opForecast(root, opts) {
     const e = new Engine(root);
@@ -90,7 +90,7 @@ export async function opEconomy(root) {
     let text = economyIntelMarkdown(x);
     const costs = index.economy.costs ?? [];
     if (costs.length)
-        text += "\n\n## Cost evidence\n" + costs.slice(0, 20).map(c => `- ${c.path} · ${c.amount} ${c.currency ?? "unit unknown"} · ${c.kind} (${c.basis}, ${c.timed ? "modeled" : "excluded"}) · ${c.source.file}:${c.source.lineStart}` +
+        text += "\n\n## Cost evidence\n" + costs.slice(0, 20).map(c => `- ${c.path} · ${c.amount} ${c.currency ?? "unit unknown"} · ${c.kind} (${c.issue ?? c.basis}, ${c.timed ? "modeled" : "excluded"}) · ${c.source.file}:${c.source.lineStart}` +
             (c.use ? ` · debited at ${c.use.file}:${c.use.lineStart}` : "") + (c.unlock ? " · requires " + c.unlock : "") +
             (c.effect ? ` · ${c.effect.kind} ${c.effect.value}` : "")).join("\n");
     text += "\n" + index.economy.notes.slice(0, 8).join("\n");

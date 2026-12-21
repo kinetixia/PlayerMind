@@ -1,17 +1,17 @@
 {
   "format": 1,
   "name": "playermind",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "files": [
     {
       "path": ".claude-plugin/marketplace.json",
       "bytes": 498,
-      "sha256": "5d43b3a535453ce5ff32c68c6252f77e3c331c7d86cfc37e33ffe234eb5bca26"
+      "sha256": "48731d0c07ff0afe9c9006c28b66f0aa5d8d3f427a7b978caceb9a68901b678f"
     },
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 667,
-      "sha256": "d87effdd7d4fbc4818aa8121f98c0500a03f301f40924dde4920adb15dd8cce5"
+      "sha256": "838e8ef2330ee2ee796c5d49cb742992f3cbc21083ada856a435df201c1a57fe"
     },
     {
       "path": "LICENSE",
@@ -30,18 +30,28 @@
     },
     {
       "path": "dist/analyze/callbacks.js",
-      "bytes": 8244,
-      "sha256": "82b993cfefce233ef591b9937b64da3aede39ec922c94f607dfef4bbc6683705"
+      "bytes": 12310,
+      "sha256": "e602b6a576c939b63c6a2d7bcf68039ad1308722b893644af1a34dda31ee338a"
+    },
+    {
+      "path": "dist/analyze/declarations.js",
+      "bytes": 2099,
+      "sha256": "0f4abfb4ce0240196558e9951555f56baeb2412e6463aa01fa18bd91c7668746"
     },
     {
       "path": "dist/analyze/fileAnalysis.js",
-      "bytes": 100538,
-      "sha256": "6751a3a3ec9fe9a336fbf13c4ce5f6237ff50db480206a29d3cdfc413de5f04f"
+      "bytes": 104019,
+      "sha256": "1f2fe0246005382e8191b1357f20af05e2f0840151afbab14931f42e9f80f6f3"
     },
     {
       "path": "dist/analyze/flow.js",
       "bytes": 7428,
       "sha256": "ccb5bcbab1f61abacf9f5ef4126a857f9af167da865b6f0ce7d22fed9485cd53"
+    },
+    {
+      "path": "dist/analyze/guards.js",
+      "bytes": 6488,
+      "sha256": "1c9f081d35062050e5697aa8c6ae506890a143f62f7dc8149221033acdf456fb"
     },
     {
       "path": "dist/analyze/lifecycle.js",
@@ -50,13 +60,13 @@
     },
     {
       "path": "dist/analyze/project.js",
-      "bytes": 24650,
-      "sha256": "c2bef8c995c111819ed12f76cc53843c490f9c01b7a3928608be5240f986a2a3"
+      "bytes": 24964,
+      "sha256": "bb21491db99519f3eb7a547c6c6d359a5866f3139a1b57f3a7464ea846ae8e36"
     },
     {
       "path": "dist/autopilot/decision.js",
-      "bytes": 13138,
-      "sha256": "bbc594d7562782fd935bdca9314dcaa4e01808b9ea78070e7a1fbf09a14ed6dc"
+      "bytes": 13627,
+      "sha256": "c66ce3e0ed292a062a7544a7b225137127cfc0a30517cfe18c4ca418db8c352a"
     },
     {
       "path": "dist/autopilot/hook.js",
@@ -80,8 +90,8 @@
     },
     {
       "path": "dist/checks/static.js",
-      "bytes": 64302,
-      "sha256": "0144a1f4e04a29dfdf73297a8cf068963c24a3c28829ce51984899b12181b972"
+      "bytes": 64608,
+      "sha256": "947d1937f399824a8d864af397e30a9a774947276628d38b1c990b7115181bd7"
     },
     {
       "path": "dist/checks/tests.js",
@@ -115,8 +125,8 @@
     },
     {
       "path": "dist/economy/costs.js",
-      "bytes": 3450,
-      "sha256": "c7a09db42f12f363931e412d30a3882f9d83a0c358476bcb80e4cc1ee45d9185"
+      "bytes": 4051,
+      "sha256": "8c800b3816cc0a330f52310b0e9b037bbe0ad5e449e35a28d3f279a905f12b7c"
     },
     {
       "path": "dist/economy/forecast.js",
@@ -145,8 +155,8 @@
     },
     {
       "path": "dist/gate.js",
-      "bytes": 7158,
-      "sha256": "6ced30cf1b4071ecb69c1bb80971b0b42f3cd454ef3352205f5a7d0de12ac958"
+      "bytes": 7354,
+      "sha256": "c80ead42b7225f42e6c14e8bae11d52f4e6208a0c3e960b1ad6d3f91a8230d85"
     },
     {
       "path": "dist/history/index.js",
@@ -190,8 +200,8 @@
     },
     {
       "path": "dist/ops-intel.js",
-      "bytes": 32073,
-      "sha256": "622ef6f73061623df26b6f17e43a7f4df3495a02c22034c1716998ff14e79288"
+      "bytes": 32170,
+      "sha256": "a66cc989cc77d8e05606ffc1302f6cf6e78606936288b4918b850137944141ad"
     },
     {
       "path": "dist/ops.js",
@@ -210,8 +220,8 @@
     },
     {
       "path": "dist/report/coverage.js",
-      "bytes": 608,
-      "sha256": "f07cce9d15b2c33d8df8beba805e5d24fac8d187381dc23b0ea2ea1327e2bd51"
+      "bytes": 1023,
+      "sha256": "fef5ba6933d1409aa50cc81f1fa1c5420e514cb0887ba5e77643da01637168dd"
     },
     {
       "path": "dist/report/html.js",
@@ -316,17 +326,17 @@
     {
       "path": "dist/version.js",
       "bytes": 129,
-      "sha256": "c060a8ad2f083c64a3b579b509ca2ef218ea3c1f7bd2ad32bf582d1212947e64"
+      "sha256": "a3fa3f629d12e7c51779f2dc9b462854163de75edafc669826738cf8dfd6eb97"
     },
     {
       "path": "dist/workspace.js",
-      "bytes": 8175,
-      "sha256": "a1d675149b9ea31b9535ee136ce09db2875c86f896f728316ef9e80cb405f910"
+      "bytes": 8313,
+      "sha256": "6a84adf7e802129ef3607499b6edadb8ec11b3095f61caa7a181a1bcdd59ddd7"
     },
     {
       "path": "package.json",
       "bytes": 1140,
-      "sha256": "ebb5c51eec9450501a09cef1d3e2b991209ac996c33412eee3939804ad756d1b"
+      "sha256": "b731f93658e5de99e580bfe02bc0ed7d5a286c510926f5ae7faf26352e0d0645"
     },
     {
       "path": "skills/agents/SKILL.md",

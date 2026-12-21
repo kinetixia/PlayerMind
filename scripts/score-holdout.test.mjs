@@ -20,3 +20,15 @@ test("no score for incomplete labels, partial scans or different revisions",()=>
   edited.projects[0].sha="c".repeat(40);
   assert.throws(()=>score(edited,run));
 });
+test("abstentions and skipped sites stay visible independent of ambiguous reference labels",()=>{
+  const results=structuredClone(run);
+  results.projects[0].unknown=[site(2)];
+  const full=score(reference,results);
+  assert.equal(full.unknownAll,1);
+  assert.equal(full.completeOnly.fn,1);
+  results.projects[0].skipped=2;
+  const incomplete=score(reference,results);
+  assert.equal(incomplete.skippedAll,2);
+  assert.equal(incomplete.completeProjects,0);
+  assert.equal(incomplete.completeOnly.recall,null);
+});

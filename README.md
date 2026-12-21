@@ -4,6 +4,12 @@ PlayerMind is a Claude Code plugin that helps Roblox creators check how differen
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
+## Guarded writes and typed signals in 0.14.0
+
+A type annotation on an event or callback table now preserves the connection. The scanner follows stable local aliases, including functions stored as table fields. Run `/playermind:security` to review checks that apply at the point of a write. A condition that only prints a diagnostic cannot protect a later write. Even a bounded number can be an unauthorized reward. The default gate holds when a client-selected amount lacks a verified server decision.
+
+A shop correction can now specify the expected price. A changed price or a conflicting wallet appears in the [evidence report](docs/EVIDENCE.md) and stays out of the modeled schedule. See the [paired scan and context measurements](BENCHMARKS.md) for costs.
+
 ## Callback coverage and economy checks in 0.13.0
 
 Start with `/playermind:autopilot`, then use `/playermind:security` to review server handlers, unresolved dynamic connections and dependencies. Local callback tables and constant signal keys are followed where the binding is clear. If a critical path is unresolved the gate holds and gives a source location. Use `/playermind:gate --require-critical` for current Studio evidence on security and persistence journeys.

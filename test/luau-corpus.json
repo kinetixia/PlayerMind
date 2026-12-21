@@ -118,5 +118,85 @@
     "name": "conditional definition",
     "source": "local jobs = {}\nif ready then jobs.update = function(player, amount)\n  BODY\nend end\nrs.EVENT:Connect(jobs.update)",
     "expect": "unknown"
+  },
+  {
+    "name": "typed signal",
+    "source": "local step: RBXScriptSignal = rs.EVENT\nstep:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "optional alias",
+    "source": "local step: (Signals.Signal<Player, {amount: number}>)? & Base = rs.EVENT\nstep:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "typeof nested initializer",
+    "source": "local step: typeof({x = true, cb = \"end\"}) = rs.EVENT\nstep:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed local key",
+    "source": "local key: string = \"EVENT\"\nrs[key]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed callback table",
+    "source": "local jobs: {[string]: (Player, number) -> ()} = {\n update = function(player, amount)\n  BODY\nend\n}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed signal chain",
+    "source": "local step: RBXScriptSignal = rs.EVENT\nlocal copy = step\nlocal last: RBXScriptSignal = copy\nlast:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed signal conditional mutation",
+    "source": "local step: RBXScriptSignal = rs.EVENT\nif swap then step = other end\nstep:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "unknown"
+  },
+  {
+    "name": "typed signal shadow",
+    "source": "local step: RBXScriptSignal = rs.EVENT\ndo local step: RBXScriptSignal = other\nstep:Connect(function(player, amount)\n  BODY\nend) end",
+    "expect": "unknown"
+  },
+  {
+    "name": "typed result unknown",
+    "source": "local step: RBXScriptSignal = factory()\nstep:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "unknown"
+  },
+  {
+    "name": "typed table chain",
+    "source": "local jobs: {[string]: (Player, number) -> ()} = {\n update = function(player, amount)\n  BODY\nend\n}\nlocal copy = jobs\nlocal last = copy\nrs.EVENT:Connect(last.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed alias mutation",
+    "source": "local jobs: {[string]: (Player, number) -> ()} = {\n update = function(player, amount)\n  BODY\nend\n}\nlocal copy = jobs\ncopy.update = other\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "function reference",
+    "source": "local function update(player, amount)\n BODY\nend\nlocal jobs = { update = update }\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "typed function reference",
+    "source": "local update: (Player, number) -> () = function(player, amount)\n  BODY\nend\nlocal jobs = {update=update}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "mutated function",
+    "source": "local function update(player, amount)\n BODY\nend\nlocal jobs = { update = update }\nupdate = other\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "function out of scope",
+    "source": "do local function update(player, amount)\n BODY\nend\nend\nlocal jobs = {update=update}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "typed control",
+    "source": "local jobs: {[string]: (Player, number) -> ()} = {\n update = function(player, amount)\n  SAFE\nend\n}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "quiet"
   }
 ]

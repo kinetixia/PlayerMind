@@ -34,7 +34,7 @@ let analyzerFingerprint: string | null = null;
 function analyzerVersion(): string {
   if (analyzerFingerprint) return analyzerFingerprint;
   try {
-    const parts = ["./fileAnalysis.js", "./callbacks.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
+    const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
     analyzerFingerprint = sha256(Buffer.concat(parts)).slice(0, 16);
   } catch {
     analyzerFingerprint = ENGINE_VERSION;
@@ -315,6 +315,8 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[], po
     reward = pick(rewards.filter((r) => !r.method.startsWith("luau:")));
   }
   const start = pick(starts);
+  const disputed=classified.rows.filter(row=>row.issue);
+  for (const row of disputed.slice(0,5)) notes.push(`${row.issue} · ${row.source.file} · ${row.path} excluded. Check the debit and creator settings.`);
   if (classified.unmatched) notes.push(`${classified.unmatched} creator cost override(s) no longer match the source.`);
   if (classified.rows.some(r=>!r.timed)) notes.push("Only unlocked shop prices in the modeled currency enter the timeline. Check excluded prices and uncertain units.");
   if (reward || passive) notes.push(`Assumed income · ${reward ? reward.value+" per action from "+reward.file+":"+reward.line : "no action income"} · ${passive ? passive.value+" per second from "+passive.file+":"+passive.line : "no passive income"}.`);
@@ -330,7 +332,7 @@ export function buildEconomy(analyses: FileAnalysis[], mechanics: Mechanic[], po
     .sort((a, b) => a.cost - b.cost || a.path.localeCompare(b.path));
   if (rewards.length > 1) notes.push(`Multiple reward values found (${rewards.map((r) => `${r.path}=${r.value}`).slice(0, 5).join(", ")}); using ${reward?.path}.`);
   if (!reward && !passive) notes.push("No base earning rate found. Only purchases funded by the starting balance or income from affordable items can be timed.");
-  const confidence: Confidence = reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
+  const confidence: Confidence = disputed.length || classified.unmatched ? "low" : reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
   const model: EconomyModel = {
     costs: classified.rows,
     startingAmount: start?.value ?? 0,

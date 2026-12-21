@@ -1,5 +1,7 @@
 import type { Token } from "../luau/lexer.js";
 
+import { declarations } from "./declarations.js";
+
 const assign = new Set(["=", "+=", "-=", "*=", "/=", "^=", "//=", "..=", "%="]);
 const connections = new Set(["Connect", "ConnectParallel", "Once"]);
 type Local = { depth: number; first: number; end: number; text?: string; fields?: Map<string, Token | null> };
@@ -9,7 +11,12 @@ type Local = { depth: number; first: number; end: number; text?: string; fields?
  * in the file and remain in its lexical block. Ambiguous writes invalidate
  * facts even if the write occurs in a closure or after the connection.
  */
-export function callbackFacts(raw: Token[], property: RegExp) {
+export function callbackFacts(input: Token[], property: RegExp) {
+  const {tokens:raw,hints} = declarations(input);
+  const links = new Map<string,string>();
+  const functions = new Map<string,Token>();
+  const fnRefs = new Map<Token,string>();
+  const roots = new Map<string,string>();
   const unknown: number[] = [];
   const names = new Map<Token, string>();
   const locals = new Map<string, Local>();
@@ -31,17 +38,39 @@ export function callbackFacts(raw: Token[], property: RegExp) {
     const fields = local?.fields;
     if (!fields) return;
     if (local.depth !== scopes.length) invalid.add(owner);
-    if (fn) names.set(fn, owner + "." + key);
+    if (fn?.type==="keyword") names.set(fn, owner + "." + key);
     fields.set(key, fields.has(key) ? null : fn);
   };
-  const func = (i: number) => val(i) === "function" && val(i + 1) === "(" ? raw[i]! : null;
+  const func = (i: number) => {
+    if (val(i)==="function" && val(i+1)==="(") return raw[i]!;
+    if (id(i) && (["}",",",";"].includes(val(i+1)) || boundary(i+1))) {
+      fnRefs.set(raw[i]!,val(i));
+      return raw[i]!;
+    }
+    return null;
+  };
+  const chain = (name:string) => {
+    const seen:string[]=[];
+    while (links.has(name)) {
+      if (seen.length===8 || seen.includes(name)) return [];
+      seen.push(name);
+      name=links.get(name)!;
+    }
+    return [...seen,name];
+  };
   let expressions = 0;
   for (let i = 0; i < raw.length; i++) {
     const v = val(i), prev = val(i-1), next = val(i+1);
     if (v === "function") {
       let j = i + 1;
       while (j < i + 32 && (id(j) || [".", ":"].includes(val(j)))) j++;
-      if (j === i + 2) invalid.add(next);
+      if (j===i+2 && prev==="local") {
+        if (locals.has(next)) invalid.add(next);
+        const binding = {depth:scopes.length,first:i,end:raw.length};
+        locals.set(next,binding);
+        scopes.at(-1)!.push(binding);
+        functions.set(next,raw[i]!);
+      } else if (j === i + 2) invalid.add(next);
       if (j === i + 4 && member(i+3)) put(next, val(i+3), raw[i]!);
       if (val(j) === "(") {
         for (let k = j+1; k < raw.length && k < j+256 && val(k) !== ")" && val(k) !== "function"; k++) {
@@ -74,17 +103,41 @@ export function callbackFacts(raw: Token[], property: RegExp) {
       if (locals.has(v)) invalid.add(v);
       const local: Local = { depth: scopes.length, first: i+2, end: raw.length };
       if (val(i+2) === "{") { local.fields = new Map(); tableNames.add(v); }
+      else if (val(i+2)==="function") functions.set(v,raw[i+2]!);
+      else if (id(i+2) && boundary(i+3)) {
+        const name = val(i+2);
+        // Link only a visible, earlier declaration. Never promote globals.
+        const first=locals.get(name);
+        if (first && first.end>i) {
+          links.set(v,name);
+          const root=chain(v).at(-1);
+          if (!root) { invalid.add(v); hints.add(v); }
+          else {
+            roots.set(v,root);
+            if (aliases.has(root)) aliases.set(v,aliases.get(root)!);
+            if (hints.has(root)) hints.add(v);
+            if (tableNames.has(root)) tableNames.add(v);
+            local.text=locals.get(root)?.text;
+          }
+        }
+      }
       else if (id(i+2) && val(i+3) === "." && id(i+4) && boundary(i+5)) aliases.set(v,i+2);
       else if (boundary(i+3)) local.text = literal(i+2);
       if (!locals.has(v)) locals.set(v, local);
       scopes.at(-1)!.push(local);
-    } else if (prev === "local" || prev === "for" || assign.has(next)) invalid.add(v);
+    } else if (prev === "local" || prev === "for" || (assign.has(next) &&
+        !(parent && parent.level===scopes.length && ["{",",",";"].includes(prev)))) invalid.add(v);
     if (next === "=" || next === "in") {
       for (let j=i; id(j) && val(j-1) === "," && id(j-2); j-=2) {
         invalid.add(val(j)); invalid.add(val(j-2));
       }
     }
-    if (!locals.get(v)?.fields || prev === "local" || prev === "function") continue;
+    if (!tableNames.has(v) || prev === "local" || prev === "function") continue;
+    if (prev==="=" && links.get(val(i-2))===v && val(i-3)==="local") continue;
+    if (links.has(v)) {
+      if (next!=="." || !id(i+2) || assign.has(val(i+3)) || val(i+3)===",") invalid.add(roots.get(v) ?? v);
+      continue;
+    }
     if (next === "." && id(i+2)) {
       if (assign.has(val(i+3))) put(v, val(i+2), func(i+4));
       else if (val(i+3) === ",") invalid.add(v);
@@ -92,14 +145,20 @@ export function callbackFacts(raw: Token[], property: RegExp) {
       if (assign.has(val(i+4))) put(v, literal(i+2)!, func(i+5));
     } else if (next !== ":") invalid.add(v); // escaped table, unknown index or alias
   }
+  for (const [name,root] of roots) {
+    if (chain(name).some(k=>invalid.has(k))) { invalid.add(name); if (tableNames.has(root)) invalid.add(root); }
+  }
   const inScope = (name: string, i: number) => {
     const local = locals.get(name);
     return local && !invalid.has(name) && i > local.first && i < local.end ? local : undefined;
   };
   const tokens: Token[] = [];
+  const rhsIndex = new Map<string,number>();
   const staticEnds = new Set<number>();
   for (let i=0; i<raw.length; i++) {
     const t = raw[i]!;
+    if (id(i) && val(i-1)==="local" && val(i+1)==="=") rhsIndex.set(val(i),tokens.length+2);
+    if (id(i) && hints.has(val(i)) && !aliases.has(val(i)) && val(i+1)===":" && connections.has(val(i+2))) unknown.push(t.line);
     if (id(i) && aliases.has(val(i)) && !member(i)) {
       const rhs = aliases.get(val(i))!;
       const owner = val(rhs), field = val(rhs+2);
@@ -131,16 +190,31 @@ export function callbackFacts(raw: Token[], property: RegExp) {
       if (property.test("OnServerInvoke") && val(i+1) === "=" && val(i+2) === "function" &&
           val(i-2) === "[" && id(i-3) && /remote|invoke/i.test(val(i-3))) unknown.push(t.line);
     }
-    if (names.has(t) || (id(i) && locals.get(t.value)?.fields)) { positions.set(t, tokens.length); rawIndex.set(t, i); }
+    if (names.has(t) || t.type==="keyword" && val(i)==="function" || fnRefs.has(t) || (id(i) && (tableNames.has(t.value) || functions.has(t.value) || locals.has(t.value) && val(i-1)==="-="))) { positions.set(t, tokens.length); rawIndex.set(t, i); }
     tokens.push(t);
   }
   // undefined delegates to the existing resolver (module or global function).
   function resolve(start: number, field: string): number | null | undefined {
     const name = tokens[start]!.value;
     if (!tableNames.has(name)) return undefined;
-    const fn = inScope(name, rawIndex.get(tokens[start]!) ?? -1)?.fields?.get(field);
-    const pos = fn && positions.get(fn);
+    const at = rawIndex.get(tokens[start]!) ?? -1;
+    const root = roots.get(name) ?? name;
+    if (!inScope(name,at) || !inScope(root,at)) return null;
+    const fn = locals.get(root)?.fields?.get(field);
+    if (!fn || (positions.get(fn) ?? Infinity)>=start) return null;
+    const ref=fnRefs.get(fn);
+    if (ref && !inScope(ref,rawIndex.get(fn) ?? -1)) return null;
+    const target = ref ? functions.get(roots.get(ref) ?? ref) : fn;
+    const pos = target && positions.get(target);
     return pos != null && pos < start ? pos : null;
   }
-  return { tokens, names, unknown, resolve };
+  function localFunction(i:number) {
+    const t=tokens[i]!, fn=functions.get(t.value);
+    return fn && inScope(t.value,rawIndex.get(t) ?? -1) ? positions.get(fn) : undefined;
+  }
+  function initializer(i:number) {
+    const t=tokens[i]!;
+    return inScope(t.value,rawIndex.get(t) ?? -1) ? rhsIndex.get(t.value) : undefined;
+  }
+  return { tokens, names, unknown, resolve, tableNames, invalid, roots, localFunction, initializer };
 }

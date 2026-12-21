@@ -5,11 +5,12 @@ export const kinds = ["shop","craft","rebirth","energy","gamepass","product","pa
 export type CostKind = typeof kinds[number];
 export type Review = {
   currency?: string;
-  costs?: {file:string; path:string; kind: CostKind; currency?:string}[];
+  costs?: {file:string; path:string; kind: CostKind; currency?:string; expectedAmount?:number}[];
 };
 export type Classified = {
   path:string; kind:CostKind; currency?:string; amount:number; unlock?:string;
   source:SourceRef; use?:SourceRef; effect?:EconomyCandidate["effect"];
+  issue?: "stale override" | "conflicting override" | "conflicting units";
   basis:"creator"|"debit"|"config"|"ambiguous"; timed:boolean;
 };
 type Candidate = EconomyCandidate & {file:string};
@@ -37,17 +38,24 @@ export function classifyCosts(all: Candidate[], scripts: FileAnalysis[], edges: 
     if (c.role!=="cost" && c.role!=="paid") continue;
     const k=id(c.file,c.path), debit=uses.get(k), override=overrides.get(k);
     const conflict = debit===null || (debit && c.unit && c.unit!==debit.currency);
-    const basis = override ? "creator" : conflict ? "ambiguous" : debit ? "debit" : "config";
+    const stale = override?.expectedAmount!==undefined && override.expectedAmount!==c.value;
+    const contradicts = override && (
+      (paid(override.kind) && override.currency!==undefined && override.currency!=="Robux") ||
+      (override.kind==="shop" && override.currency==="Robux") ||
+      (debit && (paid(override.kind) || (override.currency && override.currency!==debit.currency))) ||
+      (c.costKind && c.costKind!==override.kind && override.kind!=="paid"));
+    const issue = stale ? "stale override" : contradicts ? "conflicting override" : conflict ? "conflicting units" : undefined;
+    const basis = issue ? "ambiguous" : override ? "creator" : debit ? "debit" : "config";
     const hint = c.path + " " + c.file.split("/").at(-1);
     const unit = override?.currency ?? debit?.currency ?? c.unit;
-    const kind:CostKind = override?.kind ?? (conflict ? "unknown" :
+    const kind:CostKind = issue ? "unknown" : override?.kind ?? (
       c.role==="paid" ? (c.costKind ?? (/gamepass|passes/i.test(hint) ? "gamepass" : /product/i.test(hint) ? "product" : "paid")) :
       /^(energy|stamina|mana)$/i.test(unit ?? "") || /energy|stamina|manaCost/i.test(hint) ? "energy" :
       /craft|recipe|ingredients/i.test(hint) ? "craft" :
       /rebirth|prestige/i.test(hint) ? "rebirth" : "shop");
-    const currency = paid(kind) ? "Robux" : conflict && !override ? undefined : unit ?? (kind==="energy" ? "Energy" : undefined);
+    const currency = paid(kind) ? "Robux" : issue ? undefined : unit ?? (kind==="energy" ? "Energy" : undefined);
     if (currency && kind==="shop") units.add(currency);
-    rows.set(c,{path:c.path,kind,currency,amount:c.value,basis,timed:false,unlock:c.unlock,effect:c.effect,
+    rows.set(c,{path:c.path,kind,currency,issue,amount:c.value,basis,timed:false,unlock:c.unlock,effect:c.effect,
       source:{file:c.file,lineStart:c.line,lineEnd:c.line},use:debit?.source});
     overrides.delete(k);
   }

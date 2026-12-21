@@ -1,5 +1,33 @@
 # Benchmarks
 
+## 0.14.0 typed callbacks and server decisions
+
+[Overview inputs](bench/tokens-0140.json) · [Paired scans](bench/speed-0140.json) · [Autopilot edits](bench/autopilot-0140.json) · [Shared Luau cases](test/luau-corpus.json)
+
+The same five small project reviews used the following estimated input sizes. Each observation uses characters divided by four, rounded to the nearest token. The first-use rows include initialization and analysis replies, server instructions and the specified schemas. Skill text, model output, repeat questions, caching and billing are excluded.
+
+| Overview workflow | [0.13.0](bench/tokens-0130.json) | 0.14.0 |
+|---|---:|---:|
+| Without plugin, read all source files | 3,654 | 3,654 |
+| Without plugin, read keyword-selected files | 3,493 | 3,493 |
+| Already initialized, analyze reply alone | 1,698 | 1,740 |
+| First use, only init and analyze schemas loaded | 2,824 | 2,866 |
+| First use, core catalog | 6,123 | 6,165 |
+| First use, full catalog | 21,435 | 21,477 |
+
+A full catalog costs more than reading these small projects. The two-schema estimate assumes selective loading by the host. With tool-list updates, `PLAYERMIND_TOOLS=auto` starts with three tools at about 306 tokens before refreshes. On the separate synthetic simulator with 150 extra upgrades, keyword-selected files used 5,925, first use with the full catalog 4,375 and the next analysis 427.
+
+Seven synthetic Autopilot steps refreshed 67 of 133 journey/profile pairs. Summed median replies cost about 1,441 tokens for incremental reviews and 4,090 for the previous full matrix and gate. Gate decisions and all recalculated estimates agreed. Catalog costs appear separately in the raw results.
+
+| Median for 1,000 scripts | 0.13.0 | 0.14.0 |
+|---|---:|---:|
+| Empty cache | 533.33 ms | 561.78 ms |
+| Reused analysis | 138.65 ms | 147.08 ms |
+
+Both times increased in this run on Linux x64 and Node 24.22.3. We alternated order across eleven pairs and excluded a warm-up pair. An [earlier run](bench/speed-0140-initial.json) before the multiline write fix measured 490.32 vs 511.43 ms cold and 141.55 vs 144.34 ms warm. Both versions varied between runs. Reproduce with `PLAYERMIND_BENCH_ROUNDS=11 node scripts/speed-bench.mjs /path/to/built-0.13.0 .`.
+
+The five projects matched all 26 expected mechanics and nine expected rule entries, with five additional findings requiring review. The common corpus now contains 40 cases. Separate regressions check that a type check alone cannot authorize a client-supplied amount and that a diagnostic branch cannot protect a subsequent write. Local type checking, 306 engine tests, three scoring tests and release verification passed. These checks do not measure field precision or recall. The [independent evaluation procedure](docs/EVIDENCE.md#independent-evaluation) requires new labeled projects. No paid sessions or live player data were used.
+
 ## 0.13.0 callback coverage and model checks
 
 [Text inputs](bench/tokens-0130.json) · [Paired scans](bench/speed-0130.json) · [Earlier run](bench/speed-0130-initial.json) · [Autopilot edits](bench/autopilot-0130.json) · [Shared cases](test/luau-corpus.json)

@@ -77,6 +77,9 @@ export function assess(input, tests, options = {}, profileErrors = []) {
     const contracts = input.index.contracts;
     for (const reason of contracts?.coverage?.reasons ?? [])
         gaps.push("UNKNOWN · " + reason);
+    for (const w of contracts?.writes ?? [])
+        if (w.unknown)
+            gaps.push(`NOT_VERIFIED · ${w.file}:${w.line} · ${w.remote} → ${w.target} · server authorization unresolved`);
     for (const r of contracts?.receipts ?? [])
         if (r.observation === "unresolved")
             gaps.push(`Receipt NOT_VERIFIED · ${r.file}:${r.line}`);
