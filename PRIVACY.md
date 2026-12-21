@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.15.0_
+_Applies to version 0.16.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -55,6 +55,8 @@ When Claude calls a PlayerMind tool, the tool's text result (summaries, `file:li
 ## Live playtests
 
 Live runs use Roblox's own Studio MCP server, which is covered by Roblox's privacy policy. The read-only probes can return numeric leaderstat values with stat labels, Tool counts and remote paths. They don't collect player names or user ids.
+
+Gameplay agents start only after you approve a preview. They walk, press keys and click in the playtest, and the game may save what they do, like for any player. A session file in `.playermind/play/` holds the goal, actions, positions, leaderstats and player attributes that changed, Tool names, instance paths, button texts, error lines and the place name. The test player's name is needed to click its buttons. It stays in memory and is replaced in error lines. If your game writes personal data into attributes or button texts, those can end up in a session, so use a test account. PlayerMind keeps the last 200 sessions. `playermind play clear` deletes them.
 
 ## Screens and sound
 

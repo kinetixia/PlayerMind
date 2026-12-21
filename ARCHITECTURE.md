@@ -3,7 +3,7 @@
 ```
 Claude Code
  ├─ skills/                     26 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 30 tools (7 core, 16 studio, 3 initially in auto), no network listener
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 31 tools (7 core, 17 studio, 3 initially in auto), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -14,6 +14,8 @@ Claude Code
    autopilot/              scoped edit hook, dependency-based selection and offline review
    studio/                 find the open place, read its scripts into memory, observe a playtest
    │                        (client, session, luau and detect are identical in RoCore)
+   play/                   gameplay agents: goal (conditions), agents (decision rules), control (input and
+   │                        readings), run (loop and status), scenarios, store (sessions, report, compare)
    senses/                 Client probe, numeric snapshot review, PNG and PCM WAV comparisons
    report/senses.ts        local diagrams from measurements
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
@@ -99,7 +101,8 @@ A chain stops at the first function that checks the value, at a call it can't re
 ## Decisions
 
 - **No runtime dependencies.** The MCP server is a small JSON-RPC implementation over stdio (initialize, tools/list, tools/call, ping). Fewer dependencies means less supply-chain risk for a tool that reads source code.
-- **Read-only Studio connection.** PlayerMind talks to Roblox's official Studio MCP launcher to find the open place, read scripts into memory and collect session facts. Only fixed Luau that ships with the plugin is sent. Claude still drives the playtest with its own Studio tools.
+- **Read-only Studio connection.** PlayerMind talks to Roblox's official Studio MCP launcher to find the open place, read scripts into memory and collect session facts. Only fixed Luau that ships with the plugin is sent. In a level C experiment Claude drives the playtest with its own Studio tools.
+- **Input lives in one file.** `play/control.ts` is the only code that sends input to Studio. It can start and stop a playtest, walk, press keys, click and call a remote with a fixed value. Decision rules never see Studio, so they can be tested without it. Luau in `play/luau.ts` contains instance names as byte-escaped strings and nothing else from outside.
 - **Two plugins, two small files.** PlayerMind and RoCore work without each other. During a live run PlayerMind writes `.playermind/playtest.json` and RoCore answers in `.rocore/playtests/`. Both sides validate every field and compare the code hash before trusting the numbers.
 - **Deterministic first.** Mechanics come from tokens and parsed constants. Keyword hints are allowed but always labelled `inferred`.
 - **Incremental.** Source reuse checks path, kind, size, mtime and ctime. Rojo and enabled XML are read each time. The scanner reserves its budget in traversal order and reads batches of up to 12 files. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis. The cache file is only rewritten when something changed. Call sites (used to see whether a caller wraps a DataStore call in `pcall`) are stored as one compact string per file.

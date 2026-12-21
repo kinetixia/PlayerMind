@@ -79,6 +79,7 @@ See [how the model handles timing](docs/EVIDENCE.md#first-purchase-timing) or [c
 | Which wallet pays for an upgrade? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
 | Can a player see the button and hear the reward cue? | [`/playermind:senses`](USAGE.md#18-player-senses) |
 | Does the server decide how many coins to grant? | [`/playermind:security`](docs/EVIDENCE.md#read-authorization-evidence) |
+| Can an agent finish my tutorial, buy the first item or break a remote? | [`/playermind:play`](USAGE.md#21-gameplay-agents) |
 | What still needs testing before release? | [`/playermind:gate`](docs/EVIDENCE.md#release-decisions) |
 
 <details>
@@ -90,7 +91,7 @@ Use these names after `/playermind:` in Claude Code.
 | --- | --- |
 | Set up a project or check the installation | `start` · `init` · `status` · `studio` · `doctor` · `updates` |
 | Trace mechanics, remotes and dependencies | `analyze` · `map` · `impact` · `history` |
-| Plan journeys, run tests and inspect feedback | `journeys` · `experiment` · `matrix` · `senses` · `friction` |
+| Plan journeys, run tests and inspect feedback | `journeys` · `experiment` · `play` · `matrix` · `senses` · `friction` |
 | Compare prices, player profiles and cohort exports | `economy` · `compare` · `forecast` · `agents` · `swarm` · `metrics` |
 | Investigate risks and verify changes | `autopilot` · `security` · `hunt` · `verify` · `gate` |
 
@@ -102,7 +103,7 @@ Use these names after `/playermind:` in Claude Code.
 
 - **Source** findings point to files and lines. Follow the evidence to see which paths PlayerMind could trace.
 - **Model** estimates use your configuration and an editable player profile. They cannot predict retention or how real people will behave.
-- **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude drive the test in a separate test place.
+- **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place.
 
 > [!TIP]
 > After changing a price, run `/playermind:senses live` in Studio. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.

@@ -10,6 +10,8 @@ import { opAutopilot } from "../autopilot/index.js";
 import { focuses } from "../autopilot/plan.js";
 import { opGate } from "../gate.js";
 import { opStudio, STUDIO_ACTIONS } from "../studio/ops.js";
+import { opPlay, AGENT_IDS, PLAY_ACTIONS } from "../play/ops.js";
+import { PRESETS } from "../play/goal.js";
 import { DEVICES } from "../experiments/playtest.js";
 import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
@@ -110,6 +112,32 @@ export const TOOLS = [
         inputSchema: obj({ action: s("Default detect", { enum: [...STUDIO_ACTIONS] }), studio: s("Place name, place ID or studio ID when several are open", { maxLength: 200 }), run_id: s("Live run for observe", { maxLength: 128 }) }),
         annotations: { ...local, idempotentHint: false },
         run: (root, a, signal) => opStudio(root, { action: a.action, studio: a.studio, runId: a.run_id, signal }),
+    },
+    {
+        name: "playermind_play",
+        title: "Gameplay agents in Studio",
+        description: "Rule-based agents play a Studio playtest: list scenarios from code, run one, show its report, compare code versions. run only previews until the creator approves and confirm is sent. Input goes to the playtest only, scripts are never edited.",
+        inputSchema: obj({
+            action: s("Default scenarios", { enum: [...PLAY_ACTIONS] }),
+            scenario: s("Scenario id to run", { maxLength: 40 }),
+            goal: { type: "object", description: "Own goal instead of a scenario. See the play skill", properties: {
+                    preset: { type: "string", enum: [...PRESETS] }, title: s("Short title", { maxLength: 160 }), stat: s("leaderstat for earn or buy", { maxLength: 80 }), amount: { type: "number", minimum: 0 }, item: s("Tool or offer name", { maxLength: 80 }),
+                    targets: { type: "array", items: { type: "string", maxLength: 300 } }, remotes: { type: "array", items: { type: "string", maxLength: 300 } }, conditions: { type: "array", items: { type: "object" } }, onJoin: b("Joining is the action")
+                }, additionalProperties: false },
+            agent: s("Default from the scenario", { enum: [...AGENT_IDS] }),
+            session: s("Session to report or run again", { maxLength: 128 }),
+            studio: s("Place name or ID when several are open", { maxLength: 200 }),
+            seed: s("Same seed, same choices", { maxLength: 40 }),
+            repeat: { type: "integer", minimum: 1, maximum: 5 },
+            max_actions: { type: "integer", minimum: 1, maximum: 200 },
+            max_minutes: { type: "integer", minimum: 1, maximum: 30 },
+            allow_published: b("Exploit Tester in a published place. Only on the creator's explicit request"),
+            confirm: s("Code from the preview, only after the creator approved it", { maxLength: 40 }),
+            before: s("compare: earlier code hash", { maxLength: 64 }), after: s("compare: later code hash", { maxLength: 64 }),
+        }),
+        annotations: { ...local, idempotentHint: false },
+        run: (root, a, signal) => opPlay(root, { ...a,
+            maxActions: a.max_actions, maxMinutes: a.max_minutes, allowPublished: a.allow_published === true, signal }),
     },
     {
         name: "playermind_record_observation",

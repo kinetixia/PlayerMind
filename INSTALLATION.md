@@ -46,7 +46,7 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 ## Smaller MCP catalog
 
-The default server exposes all 30 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
+The default server exposes all 31 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
 
 ```sh
 PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"

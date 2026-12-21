@@ -16,10 +16,11 @@ Most AI tools help write game code. PlayerMind helps with a different question: 
 - Level A (static) and level B (economy model and creator test commands) experiments
 - Client UI and sound checks, optional PNG previews, PCM WAV analysis and local comparison diagrams
 - A level C protocol for live runs through Roblox's official Studio MCP, with observation recording
+- Rule-based gameplay agents that play a Studio playtest, with scenarios from the code, evidence-based statuses and comparison between code versions
 - Baseline/variant comparison with confounder reporting
 - A friction map in Markdown and as an offline HTML page
 - Experiment memory with automatic invalidation, so results are reused only while they're still valid
-- A Claude Code plugin with 26 commands, 1 background skill, and an MCP server with 30 tools, 16 in Studio mode, 7 in core mode or an adaptive list starting with 3
+- A Claude Code plugin with 28 commands, 1 background skill, and an MCP server with 31 tools, 17 in Studio mode, 7 in core mode or an adaptive list starting with 3
 - Since 0.5.0: a security report (confirmed in code / possible / reproduced live), economy intelligence (payback, strategies, sell-back loops, drop odds, Robux products), a system map, an update impact report and a six-agent player swarm over the same evidence
 - A CLI exposing the same operations
 - Local scan history, agent decision logs, seeded economy forecasts and an aggregate CSV reader

@@ -172,7 +172,7 @@ export function recommendations(tags, focus, blockers, tests) {
     if (tests)
         names.add("trust_tests");
     if (focus === "live") {
-        for (const n of ["profiles", "record_observation", "finish_run", "doctor", "memory", "studio"])
+        for (const n of ["profiles", "record_observation", "finish_run", "doctor", "memory", "studio", "play"])
             names.add(n);
     }
     return [...names];

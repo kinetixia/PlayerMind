@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.16.0
+
+- Added `/playermind:play`, `playermind_play` and CLI `play`. Six rule-based agents play a real Studio playtest: they read the game's state, choose an action, walk, press keys or click, and check the result.
+- Goals can be a place, an amount earned, a purchase, a Tool, a list of places, every interaction in the map or your own conditions.
+- Every session ends as PASS, FAIL, BLOCKED or NOT_VERIFIED with its checks, actions, errors with file and line, reproduction steps and limits. Income without input, a goal that was true from the start and a run on other code never count as PASS.
+- Test scenarios come from the code and stay GENERATED until they have run on it. Sessions can be repeated and compared between code versions.
+- The Exploit Tester calls the game's remotes with seven fixed malformed values. A published place needs separate approval.
+- Nothing starts before a preview is approved. A cancelled run or a closed client also stops the playtest.
+- The agents were tested against a simulated game and the official Luau runtime. They still need a check in Roblox Studio itself.
+
 ## 0.15.0
 
 - Added `/playermind:studio`, `playermind_studio` and CLI `studio`. PlayerMind finds the open Roblox Studio place for the project by selection, place ID, identical scripts, name or active window. It stops and lists the places when none clearly fits.

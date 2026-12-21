@@ -39,7 +39,7 @@ export function projectRoot(argv, env) {
 // A small optional catalog for clients that load every schema up front.
 // The same selection applies to discovery and dispatch.
 const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status"].map((n) => "playermind_" + n));
-const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction", "studio"].map(n => "playermind_" + n)]);
+const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction", "studio", "play"].map(n => "playermind_" + n)]);
 const entryNames = ["playermind_init", "playermind_status", "playermind_autopilot"];
 // One catalog per stdio session. A client opts into list_changed notifications
 // with PLAYERMIND_TOOLS=auto. Fixed modes never expand by calling a hidden tool.
@@ -179,7 +179,9 @@ export function serve(root, input = process.stdin, output = process.stdout) {
             const controller = new AbortController();
             if (id !== null)
                 pending.set(id, controller);
-            if (req?.method === "tools/call" && req.params?.arguments?.allow_exec === true)
+            const given = req?.method === "tools/call" ? req.params?.arguments : undefined;
+            // Test commands and playtests must not outlive the client that asked for them.
+            if (given?.allow_exec === true || given?.confirm !== undefined)
                 executing.add(controller);
             chain = chain.then(async () => {
                 try {

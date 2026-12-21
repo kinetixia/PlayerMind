@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.15.0 i RoCore 0.6.0 w Studio. Cały zestaw zajmuje około 40 minut. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.16.0 i RoCore 0.6.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -92,6 +92,27 @@ Symulator zmienia ekran i dotyk, ale gra dalej działa na procesorze komputera. 
 
 Oczekiwany wynik to `matched` i różnica p95. Jeśli zmienisz liczbę graczy albo urządzenie, RoCore powinien odmówić porównania.
 
+## 7. Agenci, którzy sami grają
+
+Testuj na **nieopublikowanej kopii** gry. W trakcie testu nie ruszaj myszy ani klawiatury w oknie Studio.
+
+1. Wpisz `/playermind:play`. Zobaczysz scenariusze z kodu ze statusem **GENERATED**.
+2. Poproś o uruchomienie `P-join`, potem `P-earn` i `P-explore`. Przed każdym testem Claude pokazuje, co zrobi, i czeka na zgodę.
+
+| Co sprawdzić | Oczekiwany wynik |
+| --- | --- |
+| Przed zgodą | Test się nie uruchamia, a postać stoi |
+| `P-join` | **PASS** z tymi samymi statystykami co na tablicy wyników |
+| `P-earn` | Postać sama idzie do nagrody. Zmiana salda w raporcie zgadza się z ekranem |
+| Przytrzymanie klawisza | ProximityPrompt z `HoldDuration` działa |
+| Kliknięcia | Przycisk w menu i ClickDetector reagują |
+| Pola dotykowe | `P-explore` znajduje części ze zdarzeniem `Touched`, na przykład monety |
+| Przerwanie testu klawiszem Esc w Claude Code | Studio wraca do edycji, a sesja ma status **NOT_VERIFIED** |
+| `P-remotes` w kopii | Każdy remote dostaje 7 wartości. Wynik **FAIL** ma pokazywać prawdziwą zmianę statystyki |
+| Ten sam test w opublikowanej grze | **BLOCKED**, bez wysłania żadnej wartości |
+
+Przy złym wyniku skopiuj cały raport z `/playermind:play`. Są w nim akcje i powody decyzji agenta.
+
 ## Co odesłać
 
 Skopiuj i uzupełnij:
@@ -104,6 +125,7 @@ System i wersja Studio:
 4. Multiplayer:     OK / problem:   który klient odpowiadał:
 5. Mobile:          OK / problem:   prawdziwy telefon:
 6. Porównanie:      OK / problem:
+7. Agenci:          OK / problem:   które punkty:
 Komunikaty błędów (dokładna treść):
 ```
 

@@ -343,6 +343,29 @@ playermind studio observe run-...          # record players, device, balances an
 
 The connection was tested against a simulated Studio and the official Luau runtime. It still needs a check in Roblox Studio itself. The [test scenarios](docs/STUDIO-TESTS-PL.md) (in Polish) cover solo, multiplayer and mobile.
 
+## 21. Gameplay agents
+
+`/playermind:play` lets an agent play your game in a Studio playtest and checks whether it reached a goal.
+
+```sh
+playermind play                                      # scenarios from your code and their status
+playermind play run P-buy                            # show what the test would do
+playermind play run P-buy --confirm CODE             # start it
+playermind play run --goal goal.json --agent casual --repeat 3
+playermind play run --session play-...               # the same test again, for example after a fix
+playermind play compare                              # latest code version against the one before
+playermind play report                               # the last session
+```
+
+- **Agents.** Beginner follows guide markers, Casual picks at random with a fixed seed, Competitive repeats what pays the most per second, Explorer uses everything once, Grinder repeats and waits, and the Exploit Tester sends malformed values to remotes. They are test strategies, not models of real players.
+- **Goals.** `{"preset":"earn","stat":"Coins","amount":50}` is a complete goal. Presets are `reach`, `visit`, `earn`, `buy`, `item`, `explore`, `remotes` and `custom` with your own `conditions`. The [skill](skills/play/SKILL.md) lists every field.
+- **Statuses.** PASS needs the goal to be reached in the running game without errors in its scripts. FAIL means that the test ran and the goal wasn't reached or an error was found. BLOCKED means that it couldn't run. NOT_VERIFIED means that the evidence isn't enough, for example because Studio ran other code than the folder.
+- **Approval.** The first call only shows the place, the limits and the actions. Its code fits that test, place and version of the scripts. A session stops after 5 minutes or 40 actions unless you change the limits.
+- **Test copy.** An agent can trigger anything a player can, including saves in a published place. Use a copy. The Exploit Tester refuses a published place unless you allow it.
+- **Limits.** One player on desktop input. Agents see leaderstats, player attributes, Tools, positions, visible buttons and errors. They use Studio's path finding, so they don't time jumps, fight or ride moving parts. A FAIL with an unclear cause can be the agent's fault. Don't touch the Studio window during a run.
+
+The agents were tested against a simulated game and the official Luau runtime. They still need a check in Roblox Studio itself, which is part 7 of the [test scenarios](docs/STUDIO-TESTS-PL.md).
+
 ## Profiles
 
 ```

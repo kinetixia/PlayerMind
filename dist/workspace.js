@@ -119,7 +119,7 @@ export class Workspace {
      */
     async assertSafe() {
         const realRoot = await fs.realpath(this.root);
-        for (const d of ["", "profiles", "runs", "comparisons", "reports", "imports", "cache", "history"]) {
+        for (const d of ["", "profiles", "runs", "comparisons", "reports", "imports", "cache", "history", "play"]) {
             const full = this.p(d);
             const st = await fs.lstat(full).catch(() => null);
             if (!st)

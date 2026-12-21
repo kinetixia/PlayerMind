@@ -12,6 +12,7 @@ import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast }
 import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
 import { opStudio, STUDIO_ACTIONS } from "./studio/ops.js";
+import { opPlay, PLAY_ACTIONS } from "./play/ops.js";
 import { session } from "./studio/project.js";
 import { DEVICES } from "./experiments/playtest.js";
 import { opSenses } from "./senses/index.js";
@@ -32,6 +33,10 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   experiment <journey> <profile> [--level auto|A|B|C] [--set key=value]... [--allow-exec] [--fresh]
           [--device desktop|phone|tablet|gamepad] [--players 1..8]   setup of a level C run
   studio [detect|analyze|observe RUN] [--studio NAME|ID]   find the open place, analyse it from memory, record live facts
+  play [scenarios|run|report|list|compare|clear]   agents that play a Studio playtest
+          run SCENARIO | --goal FILE.json | --session ID  [--agent A] [--seed S] [--repeat 1..5] [--max-actions N] [--max-minutes N]
+          [--studio NAME|ID] [--allow-published] [--confirm CODE]   without --confirm it only shows what would happen
+          report [ID] · compare [--before CODE] [--after CODE]
   observe <run> --source S --summary TEXT [--data JSON]   record a live observation
   finish <run> <pass|fail|inconclusive|not-run> [--notes TEXT]
   compare --metric M --expect increase|decrease|change|no-change
@@ -55,7 +60,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   status                        project, index and experiment status
   doctor                        diagnose setup
 Global: --root DIR  --json  --source folder|studio (where scripts are read from)`;
-const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
+const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published"]);
 export function parseArgs(argv) {
     const a = { _: [], flags: Object.create(null), multi: Object.create(null) };
     for (let i = 0; i < argv.length; i++) {
@@ -116,6 +121,32 @@ export async function main(argv) {
                     throw new Error("Use studio [detect|analyze|observe RUN] [--studio NAME|ID] [--json].");
                 }
                 res = await opStudio(root, { action, studio: str(args, "studio"), runId });
+                break;
+            }
+            case "play": {
+                const [action = "scenarios", id] = rest;
+                const allowed = action === "run" ? ["goal", "session", "agent", "seed", "repeat", "max-actions", "max-minutes", "studio", "allow-published", "confirm"] : action === "compare" ? ["before", "after"] : [];
+                if (!PLAY_ACTIONS.some((a) => a === action) || rest.length > (action === "run" || action === "report" ? 2 : 1) || Object.keys(args.flags).some((k) => !["root", "json", ...allowed].includes(k)))
+                    throw new Error("Use play [scenarios|run|report|list|compare|clear]. See --help.");
+                const count = (name) => {
+                    const v = str(args, name);
+                    if (v !== undefined && !/^\d{1,3}$/.test(v))
+                        throw new Error(`--${name} expects a whole number`);
+                    return v === undefined ? undefined : Number(v);
+                };
+                const goal = str(args, "goal");
+                // Ctrl+C ends the session properly, so that the playtest stops too.
+                const stop = new AbortController();
+                const interrupt = () => stop.abort();
+                process.once("SIGINT", interrupt);
+                try {
+                    res = await opPlay(root, { action, ...(action === "run" ? { scenario: id } : {}), session: action === "report" ? id : str(args, "session"), ...(goal ? { goal: JSON.parse(await fs.readFile(path.resolve(goal), "utf8")) } : {}),
+                        agent: str(args, "agent"), seed: str(args, "seed"), studio: str(args, "studio"), confirm: str(args, "confirm"), before: str(args, "before"), after: str(args, "after"),
+                        repeat: count("repeat"), maxActions: count("max-actions"), maxMinutes: count("max-minutes"), allowPublished: !!args.flags["allow-published"], signal: stop.signal });
+                }
+                finally {
+                    process.off("SIGINT", interrupt);
+                }
                 break;
             }
             case "updates": {

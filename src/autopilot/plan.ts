@@ -168,7 +168,7 @@ export function recommendations(tags: Area[], focus: Focus, blockers: boolean, t
   if (tags.includes("remotes") || tags.includes("saves") || blockers) names.add("friction");
   if (tests) names.add("trust_tests");
   if (focus === "live") {
-    for (const n of ["profiles", "record_observation", "finish_run", "doctor", "memory", "studio"]) names.add(n);
+    for (const n of ["profiles", "record_observation", "finish_run", "doctor", "memory", "studio", "play"]) names.add(n);
   }
   return [...names];
 }

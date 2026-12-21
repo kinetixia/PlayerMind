@@ -235,7 +235,7 @@ test("real MCP stdio emits list_changed only when the catalog changes", async t 
   assert.equal(replies.filter(r => r.method === "notifications/tools/list_changed").length, 2);
   const lists = replies.filter(r => r.result?.tools).map(r => r.result.tools);
   assert.equal(lists[0].length, 3);
-  assert.equal(lists[1].length, 30);
+  assert.equal(lists[1].length, 31);
   assert.ok(lists[2].length < 30);
   assert.ok(!lists[2].some((tool: {name: string}) => tool.name === "playermind_forecast"));
 });
