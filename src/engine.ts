@@ -292,6 +292,7 @@ export class Engine {
           firstItemCost: r.firstItemCost,
           actionsToFirstItem: r.actionsToFirstItem,
           secondsToFirstItem: r.secondsToFirstItem,
+          discreteSecondsToFirstItem: r.discreteSecondsToFirstItem,
           itemsAffordableInSession: r.itemsAffordableInSession,
           maxGapRatio: r.maxGapRatio,
           wallAt: r.wallAt,
@@ -520,7 +521,7 @@ export class Engine {
     const m = run.metrics;
     const v = verificationOf(run);
     const parts = [`${run.journeyId} as ${run.profileId} at ${run.level}: ${v.status} (${v.basis})`];
-    if (m.secondsToFirstItem !== undefined && m.secondsToFirstItem !== null) parts.push(`first item "${m.firstItem}" affordable after ~${m.secondsToFirstItem}s`);
+    if (m.secondsToFirstItem !== undefined && m.secondsToFirstItem !== null) parts.push(`first item "${m.firstItem}" affordable after ~${m.secondsToFirstItem}s continuous${m.discreteSecondsToFirstItem == null ? "" : `, ~${m.discreteSecondsToFirstItem}s discrete`}`);
     if (m.actionsToFirstItem !== undefined && m.actionsToFirstItem !== null) parts.push(`${m.actionsToFirstItem} actions`);
     if (m.wallAt) parts.push(`progression wall at "${m.wallAt}"`);
     if (m.findingsHigh) parts.push(`${m.findingsHigh} high-severity finding(s)`);
@@ -672,12 +673,14 @@ function howToResolve(journey: Journey, profile: Profile, index: ProjectIndex, l
     else if (!index.economy?.items.length) out.push("No prices were found, so time-to-afford can't be computed. Keep prices in a config table with Price/Cost keys.");
   }
   if (journey.scenario === "adversarial" && c) {
+    if (c.receipts?.some(rc => rc.durability === "NOT_VERIFIED")) out.push("NOT_VERIFIED. Replay one receipt across test servers and confirm exactly one grant.");
     if (c.remotes.unfollowed.length) out.push(`These handlers forward to code PlayerMind can't follow, so check their validation by hand: ${c.remotes.unfollowed.slice(0, 5).join(", ")}.`);
     if (c.remotes.unchecked.length) out.push(`These handlers use client arguments without a visible type/range check: ${c.remotes.unchecked.slice(0, 5).join(", ")}. Check them, or validate the arguments in the handler.`);
     if (c.remotes.handlers === 0) out.push("No server remote handlers were found (a networking framework may hide them).");
   }
   if (journey.scenario === "session-flow" && c) {
     const p = c.persistence;
+    if (p.dataStores || p.sessionLibrary) out.push(`Shutdown save is NOT_VERIFIED (${p.shutdown ?? "unknown"}). Shut down with a connected test player, then rejoin and verify the saved data.`);
     if (!p.dataStores && !p.sessionLibrary) out.push("No DataStore or session library was found, so saving can't be checked from code.");
     else if (!p.sessionLibrary) {
       if (!p.loads) out.push("No data load (GetAsync) was found.");
@@ -692,8 +695,8 @@ function howToResolve(journey: Journey, profile: Profile, index: ProjectIndex, l
 /**
  * Two journeys are about properties the server code decides on its own: whether
  * remotes check what clients send, and whether data is saved and loaded safely.
- * When the code shows the whole contract, the journey can pass without playing.
- * Anything partial (handlers passed by name, missing save paths) stays inconclusive.
+ * Only the scoped remote argument check can pass from code alone.
+ * A visible write never establishes that progress survived a shutdown.
  */
 function contractOutcome(scenario: Journey["scenario"], index: ProjectIndex, relevant: Finding[]): { outcome: Outcome; summary: string; limitation: string; data: Record<string, unknown> } | null {
   const c = index.contracts;
@@ -701,12 +704,12 @@ function contractOutcome(scenario: Journey["scenario"], index: ProjectIndex, rel
   const openIssues = relevant.filter((f) => f.severity !== "info" && f.severity !== "low" && f.provenance.status !== "hypothetical");
   if (scenario === "adversarial") {
     const r = c.remotes;
-    if (r.handlers === 0 || r.followed < r.handlers || openIssues.length) return null;
+    if (c.receipts?.some(rc => rc.durability === "NOT_VERIFIED") || r.handlers === 0 || r.followed < r.handlers || openIssues.length) return null;
     if (r.allChecked === r.followed) {
       return {
         outcome: "pass",
-        summary: `All ${r.handlers} server remote handler(s) check every client argument they use, and no integrity rule fired.`,
-        limitation: "Pass comes from reading the server code: every handler validates its client arguments and none matches a known exploit pattern. It is not a penetration test, and remotes handled through a framework PlayerMind can't follow aren't counted.",
+        summary: `The scanner recognized argument checks in ${r.handlers} followed server handler(s). This result covers those static checks only.`,
+        limitation: "Permission checks, ownership, runtime state and unrecognized middleware still need independent testing.",
         data: { ...r },
       };
     }
@@ -714,14 +717,11 @@ function contractOutcome(scenario: Journey["scenario"], index: ProjectIndex, rel
   }
   if (scenario === "session-flow") {
     const p = c.persistence;
-    // session libraries still need the game to release the profile when the player leaves
-    const lib = p.sessionLibrary && p.leaveHandler;
-    const manual = p.dataStores && p.loads > 0 && p.saves > 0 && p.savesOnLeave && p.bindToClose;
-    if (openIssues.length || !(lib || manual)) return null;
+    if (!p.dataStores && !p.sessionLibrary) return null;
     return {
-      outcome: "pass",
-      summary: lib ? "Player data goes through a session library (ProfileStore or similar) that saves on leave and shutdown, and no data rule fired." : `Data is loaded (${p.loads} call(s)), saved when players leave and on shutdown (BindToClose), every DataStore call is protected, and no data rule fired.`,
-      limitation: "Pass covers saving and loading as written in the code. Respawn behaviour and whether the right fields are saved still need a live test (level C).",
+      outcome: "inconclusive",
+      summary: `Static persistence evidence includes ${p.loads} load(s) and ${p.saves} save(s). Shutdown evidence is ${p.shutdown ?? "unknown"}. Completion is NOT_VERIFIED.`,
+      limitation: "A registered callback or session library does not establish that the right fields survive shutdown. Confirm by leaving, shutting down and rejoining a test server.",
       data: { ...p },
     };
   }
@@ -746,7 +746,7 @@ function economyOutcome(scenario: Journey["scenario"], r: ReturnType<typeof simu
 
 function describeEconomy(scenario: Journey["scenario"], r: ReturnType<typeof simulateEconomy>, p: Profile): string {
   const pace = `${p.params.actionsPerMinute} actions/min assumed`;
-  if (scenario === "first-upgrade") return `At ${r.incomePerSecond ?? 0}/s (${pace}), "${r.firstItem}" (${r.firstItemCost}) is affordable after ${r.secondsToFirstItem}s${r.actionsToFirstItem !== null ? ` / ${r.actionsToFirstItem} actions` : ""}; patience limit x${THRESHOLDS.firstUpgradePatienceFactor} = ${p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor}s.`;
+  if (scenario === "first-upgrade") return `At ${r.incomePerSecond ?? 0}/s (${pace}), "${r.firstItem}" (${r.firstItemCost}) is affordable after ${r.secondsToFirstItem}s continuous${r.discreteSecondsToFirstItem === null ? "" : `, ${r.discreteSecondsToFirstItem}s discrete`}${r.actionsToFirstItem !== null ? ` / ${r.actionsToFirstItem} actions` : ""}; patience limit x${THRESHOLDS.firstUpgradePatienceFactor} = ${p.params.patienceSeconds * THRESHOLDS.firstUpgradePatienceFactor}s.`;
   if (scenario === "progression") return `Max gap ratio between consecutive purchases: ${r.maxGapRatio}${r.wallAt ? `; wall at "${r.wallAt}"` : ""}; ${r.itemsAffordableInSession} item(s) affordable in a ${p.params.sessionMinutes}-minute session${r.unreachableAfter ? `; "${r.unreachableAfter}" and later items are out of reach in one session` : ""}.`;
   return `First reward after ~${r.secondsToFirstReward}s (${pace}); patience limit ${p.params.patienceSeconds}s.`;
 }

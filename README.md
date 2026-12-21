@@ -4,6 +4,14 @@ PlayerMind is a Claude Code plugin that helps Roblox creators check how differen
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
+## Reading payment and save evidence
+
+A purchase ID in a log provides no protection against duplicate grants. `/playermind:security` distinguishes a read, an in-memory record and a reference in `UpdateAsync`. The index records simple matching checks and marks in `contracts.receipts`. Durability stays `NOT_VERIFIED` until tested independently. The analysis follows direct calls up to six levels in one file. Dynamic dispatch, cross-module receipt handling and synchronization can remain unresolved.
+
+`contracts.persistence.shutdown` distinguishes a missing handler, a handler without a recognized write, detached work, a visible write and unknown code. For a live check, use a separate test store. Shut down a server while a player is connected, rejoin and verify the saved fields. Replay a test receipt after an interrupted save and confirm that the balance changed once.
+
+The first-upgrade experiment shows two times. `secondsToFirstItem` smooths income over time. `discreteSecondsToFirstItem` awards the first action after one interval and repeats it at the profile pace, with continuous passive income. The remaining schedule and forecast use the continuous assumption.
+
 ## What it does today
 
 | You ask | PlayerMind does | How sure it is |

@@ -42,6 +42,13 @@ export function indexSummary(index, journeys) {
         for (const n of e.notes)
             lines.push(`note: ${n}`);
     }
+    const contracts = index.contracts;
+    if (contracts?.persistence.dataStores || contracts?.persistence.sessionLibrary) {
+        lines.push(`Shutdown · ${contracts.persistence.shutdown ?? "unknown"} · completion NOT_VERIFIED`);
+    }
+    for (const rc of (contracts?.receipts ?? []).slice(0, 5)) {
+        lines.push(`Receipt · ${rc.file}:${rc.line} · ${rc.observation} · deduplication ${rc.durability}`);
+    }
     const unresolved = index.requires.filter((r) => r.status === "unresolved");
     lines.push("");
     lines.push(`## Dependencies: ${index.requires.length} require() calls, ${index.requires.filter((r) => r.status === "resolved").length} resolved, ${unresolved.length} broken, ${index.requires.filter((r) => r.status === "dynamic").length} not statically resolvable, ${index.requires.filter((r) => r.status === "external").length} into packages or folders outside this checkout`);

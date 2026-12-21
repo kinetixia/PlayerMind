@@ -193,9 +193,29 @@ export interface ProjectIndex {
   contracts?: CodeContracts;
 }
 
+export interface ReceiptEvidence {
+  line: number;
+  endLine: number;
+  observation: "no-id" | "id-only" | "memory-table" | "id-in-update" | "unresolved" | "retry-only";
+  durability: "NOT_VERIFIED" | "NOT_APPLICABLE";
+  readsPurchaseId: boolean;
+  updateGuardAndMark: boolean;
+  grants: boolean;
+  grantLine?: number;
+  grantsMissingPlayer?: number;
+  delegated: boolean;
+}
+
+export interface SaveEvidence {
+  line: number;
+  writeLine?: number;
+  observation: "write-observed" | "detached" | "no-write" | "unknown";
+}
+
 export interface CodeContracts {
+  receipts: (ReceiptEvidence & { file: string })[];
   remotes: { handlers: number; followed: number; allChecked: number; unchecked: string[]; unfollowed: string[] };
-  persistence: { dataStores: boolean; sessionLibrary: boolean; loads: number; saves: number; savesOnLeave: boolean; bindToClose: boolean; leaveHandler: boolean };
+  persistence: { dataStores: boolean; sessionLibrary: boolean; loads: number; saves: number; savesOnLeave: boolean; bindToClose: boolean; shutdown: SaveEvidence["observation"] | "missing"; completion: "NOT_VERIFIED"; leaveHandler: boolean };
 }
 
 export interface Profile {

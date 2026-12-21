@@ -13,6 +13,7 @@ export const THRESHOLDS = {
 
 export const FORMULAS = [
   "income/s = rewardPerAction x actionsPerMinute / 60 + passiveIncomePerSecond",
+  "Discrete first purchase assumes the first action after 60 / actionsPerMinute seconds, regular actions thereafter and continuous passive income. Schedule and thresholds use the continuous model.",
   "secondsToAfford(item) = max(0, cost - balance) / income/s, buying items in price order",
   `first-upgrade passes when secondsToAfford(cheapest) <= patienceSeconds x ${THRESHOLDS.firstUpgradePatienceFactor}`,
   `progression wall when one gap is >= ${THRESHOLDS.wallGapRatio}x the previous gap (and > 60 s)`,
@@ -62,6 +63,7 @@ export interface EconomyResult {
   firstItemCost: number | null;
   actionsToFirstItem: number | null;
   secondsToFirstItem: number | null;
+  discreteSecondsToFirstItem: number | null;
   itemsAffordableInSession: number | null;
   maxGapRatio: number | null;
   wallAt: string | null;
@@ -107,6 +109,7 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
     firstItemCost: model.items[0]?.cost ?? null,
     actionsToFirstItem: null,
     secondsToFirstItem: null,
+    discreteSecondsToFirstItem: null,
     itemsAffordableInSession: null,
     maxGapRatio: null,
     wallAt: null,
@@ -125,6 +128,18 @@ export function simulateEconomy(input: EconomyModel, profile: Profile): EconomyR
     return res;
   }
   res.secondsToFirstItem = need ? round(need / income) : 0;
+
+  // At each full action interval both models have the same balance.
+  // Between actions, only passive income accrues in the discrete model.
+  if (!need || !active) res.discreteSecondsToFirstItem = res.secondsToFirstItem;
+  else {
+    const interval = 60 / apm;
+    const complete = Math.floor(need / (reward + passive * interval));
+    const time = passive === 0 ? Math.ceil(need / reward) * interval :
+      Math.min((complete + 1) * interval, Math.max(complete * interval, (need - complete * reward) / passive));
+    if (Number.isFinite(time)) res.discreteSecondsToFirstItem = round(time);
+    else res.ignored.push("Discrete purchase time is outside the numeric range.");
+  }
 
   // buy in price order, spending the balance each time
   let t = 0;

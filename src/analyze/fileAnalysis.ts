@@ -4,7 +4,8 @@
 
 import { tokenize, Token, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten, LuauValue } from "../luau/table.js";
-import type { Mechanic, MechanicKind, Confidence, EpistemicStatus, SourceRef } from "../types.js";
+import { readLifecycle, type LifecycleFacts } from "./lifecycle.js";
+import type { ReceiptEvidence, Mechanic, MechanicKind, Confidence, EpistemicStatus, SourceRef } from "../types.js";
 
 export interface RawRequire {
   line: number;
@@ -91,7 +92,7 @@ export interface EconomyCandidate {
   method: string;
 }
 
-export interface FileFacts {
+export interface FileFacts extends LifecycleFacts {
   /** memory: the file only uses MemoryStoreService (temporary data), not DataStores */
   dataStoreCalls: { method: string; line: number; protected: boolean; memory?: boolean; fn?: string; selfCall?: boolean }[];
   /** names of functions handed to pcall/xpcall (pcall(io.readV1) -> readV1) */
@@ -134,9 +135,8 @@ export interface FileFacts {
   fireServerWithPlayer?: { remote: string; line: number }[];
   /** client code writing a leaderstats value (never reaches the server) */
   clientStatWrites?: number[];
-  /** ProcessReceipt callback: where it is, whether it reads PurchaseId, and where it grants for a player who isn't there */
-  /** grants: the callback can return PurchaseGranted; delegated: it hands the whole receipt to another function */
-  receipt?: { line: number; endLine: number; readsPurchaseId: boolean; grants?: boolean; delegated?: boolean; grantsMissingPlayer?: number };
+  /** First receipt retained for callers of the old per-file API. */
+  receipt?: ReceiptEvidence;
   /** string literals that look like credentials; the value itself is never stored */
   hardcodedSecrets: { kind: string; line: number }[];
   /** distinct short string literals, used to see whether server code mentions a remote by name (wrappers like Net.Connect("X")) */
@@ -738,7 +738,6 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
         facts.dataStoreCalls.push({ method: m, line: t.line, protected: lineHasPcall(toks, i), ...(fn ? { fn } : {}), ...(isName(toks[i - 1], "self") && !isOp(toks[i - 2], ".") ? { selfCall: true } : {}) });
       }
       if (m === "PromptProductPurchase") facts.promptsProductPurchase.push(t.line);
-      if (m === "BindToClose") facts.bindToClose = true;
       if (m === "Play" || m === "Create" /* TweenService:Create */) facts.feedbackSignals.push({ kind: m === "Play" ? "sound/animation" : "tween", line: t.line });
       if (m === "SetCore" && toks[i + 3]?.type === "string" && toks[i + 3]!.value === "SendNotification") facts.feedbackSignals.push({ kind: "notification", line: t.line });
       if (m === "FireServer") {
@@ -761,8 +760,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
         if (p) facts.remotesFiredToClient.push(p);
       }
     }
-    if (isName(t, "BindToClose")) facts.bindToClose = true;
-    if (isName(t, "ProcessReceipt") && isOp(toks[i + 1], "=")) {
+    if (scriptType !== "client" && isName(t, "ProcessReceipt") && isOp(toks[i + 1], "=")) {
       facts.processReceipt = true;
       add(mech("monetization", "Developer product receipts", file, instancePath, t.line, t.line, "luau:ProcessReceipt", "high", "confirmed"));
     }
@@ -821,11 +819,14 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
         facts.remoteHandlers.push({ ...h, framework: "knit" });
         add(mech("remote", remote, file, instancePath, toks[i]!.line, h.endLine, "luau:knit-client-method", "high", "confirmed", "server handler (Knit)"));
       }
-      // MarketplaceService.ProcessReceipt = function(receipt) ... end   |   = processReceipt
-      if (isName(toks[i], "ProcessReceipt") && isOp(toks[i + 1], "=") && !facts.receipt) {
-        let fnIdx: number | null = i + 2;
-        if (isName(toks[i + 2])) fnIdx = findFunctionDef(toks, toks[i + 2]!.value);
-        if (fnIdx !== null && toks[fnIdx]?.type === "keyword" && toks[fnIdx]!.value === "function") facts.receipt = readReceipt(toks, fnIdx);
+    }
+    if (toks.some(t => t.value === "BindToClose" || t.value === "ProcessReceipt" || t.value === "PlayerRemoving")) {
+      Object.assign(facts, readLifecycle(toks));
+      facts.bindToClose = !!facts.shutdown?.length;
+      facts.receipt = facts.receipts?.[0];
+      if (facts.receipt && !facts.processReceipt) {
+        facts.processReceipt = true;
+        add(mech("monetization", "Developer product receipts", file, instancePath, facts.receipt.line, facts.receipt.line, "luau:ProcessReceipt", "high", "confirmed"));
       }
     }
   }
@@ -906,46 +907,6 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
   if (nameAliases.length) facts.nameAliases = nameAliases.slice(0, 500);
   if (facts.usesMemoryStore && !facts.usesDataStoreService) for (const c of facts.dataStoreCalls) c.memory = true;
   return { path: file, scriptType, mechanics, requires, economy, facts, ...(multipliers.length ? { multipliers } : {}), ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
-}
-
-/**
- * Read a ProcessReceipt callback. Two known mistakes: granting (PurchaseGranted) when the player
- * isn't in the server, which closes the purchase without delivering it, and never reading
- * receipt.PurchaseId, so a callback Roblox calls again can grant the same purchase twice.
- */
-function readReceipt(toks: Token[], fnIdx: number): NonNullable<FileFacts["receipt"]> {
-  const end = blockEnd(toks, fnIdx);
-  let readsPurchaseId = false;
-  let grantsMissingPlayer: number | undefined;
-  let grants = false;
-  // the whole receipt handed to a helper (CompletePurchase(player, id, receiptInfo)): the helper may deduplicate
-  let delegated = false;
-  let open = fnIdx + 1;
-  while (open < Math.min(end, fnIdx + 8) && !isOp(toks[open], "(")) open++;
-  const receiptParam = isOp(toks[open], "(") && isName(toks[open + 1]) ? toks[open + 1]!.value : undefined;
-  for (let k = fnIdx; k < end; k++) {
-    const t = toks[k]!;
-    // `{receipt.PurchaseId}` inside an interpolated string is one string token
-    if (isName(t, "PurchaseId") || (t.type === "string" && /\bPurchaseId\b/.test(t.value))) readsPurchaseId = true;
-    if (isName(t, "PurchaseGranted")) grants = true;
-    if (receiptParam && k > open + 1 && isName(t, receiptParam) && (isOp(toks[k - 1], "(") || isOp(toks[k - 1], ",")) && (isOp(toks[k + 1], ")") || isOp(toks[k + 1], ","))) delegated = true;
-    if (t.type === "keyword" && t.value === "if" && grantsMissingPlayer === undefined) {
-      // if not player then return Enum.ProductPurchaseDecision.PurchaseGranted end
-      let c = k + 1;
-      const cond: Token[] = [];
-      while (c < end && !(toks[c]!.type === "keyword" && toks[c]!.value === "then") && cond.length < 12) cond.push(toks[c++]!);
-      const negatesPlayer = cond.length === 2 && cond[0]!.type === "keyword" && cond[0]!.value === "not" && isName(cond[1]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[1]!.value);
-      const eqNil = cond.length === 3 && isName(cond[0]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[0]!.value) && isOp(cond[1], "==") && cond[2]!.type === "keyword" && cond[2]!.value === "nil";
-      const r = toks[c + 1];
-      if ((negatesPlayer || eqNil) && r?.type === "keyword" && r.value === "return") {
-        for (let q = c + 2; q < Math.min(end, c + 9); q++) {
-          if (isName(toks[q], "PurchaseGranted")) grantsMissingPlayer = toks[q]!.line;
-          if (toks[q]!.type === "keyword" && toks[q]!.value === "end") break;
-        }
-      }
-    }
-  }
-  return { line: toks[fnIdx]!.line, endLine: toks[end]?.line ?? toks[fnIdx]!.line, readsPurchaseId, ...(grants ? { grants } : {}), ...(delegated ? { delegated } : {}), ...(grantsMissingPlayer !== undefined ? { grantsMissingPlayer } : {}) };
 }
 
 function findLine(toks: Token[], value: string): number | undefined {

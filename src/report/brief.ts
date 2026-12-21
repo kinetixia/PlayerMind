@@ -20,6 +20,10 @@ export function overview({ index, findings, journeys }: AnalyzeResult): string {
   const partial = index.unknowns.filter((s) => s.startsWith("Partial analysis:"));
   if (partial.length) lines.push(`INCOMPLETE (${partial.length}) ${clip(partial[0]!, 220)}`);
   if (index.xml?.length) lines.push(`${index.xml.length} XML exports. Saved state only.`);
+  const p = index.contracts?.persistence;
+  if (p?.dataStores || p?.sessionLibrary) lines.push(`Shutdown · ${p.shutdown ?? "unknown"} · completion NOT_VERIFIED`);
+  const receipts = index.contracts?.receipts?.filter(r => r.durability === "NOT_VERIFIED") ?? [];
+  if (receipts.length) lines.push(`${receipts.length} receipt handler(s) · durable grants NOT_VERIFIED · see security`);
   const groups = new Map<string, Mechanic[]>();
   for (const m of index.mechanics) {
     const group = groups.get(m.kind) ?? [];

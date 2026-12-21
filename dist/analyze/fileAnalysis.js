@@ -3,6 +3,7 @@
 // Nothing here executes project code.
 import { tokenize, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten } from "../luau/table.js";
+import { readLifecycle } from "./lifecycle.js";
 const CURRENCY_NAME = /^(coins?|cash|money|gems?|gold|diamonds?|bucks|points|tokens?|credits?|crystals?|shards?|souls|energy|strength|power)$/i;
 const PROGRESS_STAT = /^(stage|level|lvl|wins?|kills?|rebirths?|xp|exp|eggs? ?hatched|steps|deaths)$/i;
 const KEYWORD_KINDS = [
@@ -657,8 +658,6 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
             }
             if (m === "PromptProductPurchase")
                 facts.promptsProductPurchase.push(t.line);
-            if (m === "BindToClose")
-                facts.bindToClose = true;
             if (m === "Play" || m === "Create" /* TweenService:Create */)
                 facts.feedbackSignals.push({ kind: m === "Play" ? "sound/animation" : "tween", line: t.line });
             if (m === "SetCore" && toks[i + 3]?.type === "string" && toks[i + 3].value === "SendNotification")
@@ -687,9 +686,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                     facts.remotesFiredToClient.push(p);
             }
         }
-        if (isName(t, "BindToClose"))
-            facts.bindToClose = true;
-        if (isName(t, "ProcessReceipt") && isOp(toks[i + 1], "=")) {
+        if (scriptType !== "client" && isName(t, "ProcessReceipt") && isOp(toks[i + 1], "=")) {
             facts.processReceipt = true;
             add(mech("monetization", "Developer product receipts", file, instancePath, t.line, t.line, "luau:ProcessReceipt", "high", "confirmed"));
         }
@@ -762,13 +759,14 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 facts.remoteHandlers.push({ ...h, framework: "knit" });
                 add(mech("remote", remote, file, instancePath, toks[i].line, h.endLine, "luau:knit-client-method", "high", "confirmed", "server handler (Knit)"));
             }
-            // MarketplaceService.ProcessReceipt = function(receipt) ... end   |   = processReceipt
-            if (isName(toks[i], "ProcessReceipt") && isOp(toks[i + 1], "=") && !facts.receipt) {
-                let fnIdx = i + 2;
-                if (isName(toks[i + 2]))
-                    fnIdx = findFunctionDef(toks, toks[i + 2].value);
-                if (fnIdx !== null && toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")
-                    facts.receipt = readReceipt(toks, fnIdx);
+        }
+        if (toks.some(t => t.value === "BindToClose" || t.value === "ProcessReceipt" || t.value === "PlayerRemoving")) {
+            Object.assign(facts, readLifecycle(toks));
+            facts.bindToClose = !!facts.shutdown?.length;
+            facts.receipt = facts.receipts?.[0];
+            if (facts.receipt && !facts.processReceipt) {
+                facts.processReceipt = true;
+                add(mech("monetization", "Developer product receipts", file, instancePath, facts.receipt.line, facts.receipt.line, "luau:ProcessReceipt", "high", "confirmed"));
             }
         }
     }
@@ -863,52 +861,6 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
         for (const c of facts.dataStoreCalls)
             c.memory = true;
     return { path: file, scriptType, mechanics, requires, economy, facts, ...(multipliers.length ? { multipliers } : {}), ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
-}
-/**
- * Read a ProcessReceipt callback. Two known mistakes: granting (PurchaseGranted) when the player
- * isn't in the server, which closes the purchase without delivering it, and never reading
- * receipt.PurchaseId, so a callback Roblox calls again can grant the same purchase twice.
- */
-function readReceipt(toks, fnIdx) {
-    const end = blockEnd(toks, fnIdx);
-    let readsPurchaseId = false;
-    let grantsMissingPlayer;
-    let grants = false;
-    // the whole receipt handed to a helper (CompletePurchase(player, id, receiptInfo)): the helper may deduplicate
-    let delegated = false;
-    let open = fnIdx + 1;
-    while (open < Math.min(end, fnIdx + 8) && !isOp(toks[open], "("))
-        open++;
-    const receiptParam = isOp(toks[open], "(") && isName(toks[open + 1]) ? toks[open + 1].value : undefined;
-    for (let k = fnIdx; k < end; k++) {
-        const t = toks[k];
-        // `{receipt.PurchaseId}` inside an interpolated string is one string token
-        if (isName(t, "PurchaseId") || (t.type === "string" && /\bPurchaseId\b/.test(t.value)))
-            readsPurchaseId = true;
-        if (isName(t, "PurchaseGranted"))
-            grants = true;
-        if (receiptParam && k > open + 1 && isName(t, receiptParam) && (isOp(toks[k - 1], "(") || isOp(toks[k - 1], ",")) && (isOp(toks[k + 1], ")") || isOp(toks[k + 1], ",")))
-            delegated = true;
-        if (t.type === "keyword" && t.value === "if" && grantsMissingPlayer === undefined) {
-            // if not player then return Enum.ProductPurchaseDecision.PurchaseGranted end
-            let c = k + 1;
-            const cond = [];
-            while (c < end && !(toks[c].type === "keyword" && toks[c].value === "then") && cond.length < 12)
-                cond.push(toks[c++]);
-            const negatesPlayer = cond.length === 2 && cond[0].type === "keyword" && cond[0].value === "not" && isName(cond[1]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[1].value);
-            const eqNil = cond.length === 3 && isName(cond[0]) && /pl(a)?y(e)?r|plr|^p$|buyer|user/i.test(cond[0].value) && isOp(cond[1], "==") && cond[2].type === "keyword" && cond[2].value === "nil";
-            const r = toks[c + 1];
-            if ((negatesPlayer || eqNil) && r?.type === "keyword" && r.value === "return") {
-                for (let q = c + 2; q < Math.min(end, c + 9); q++) {
-                    if (isName(toks[q], "PurchaseGranted"))
-                        grantsMissingPlayer = toks[q].line;
-                    if (toks[q].type === "keyword" && toks[q].value === "end")
-                        break;
-                }
-            }
-        }
-    }
-    return { line: toks[fnIdx].line, endLine: toks[end]?.line ?? toks[fnIdx].line, readsPurchaseId, ...(grants ? { grants } : {}), ...(delegated ? { delegated } : {}), ...(grantsMissingPlayer !== undefined ? { grantsMissingPlayer } : {}) };
 }
 function findLine(toks, value) {
     return toks.find((t) => (t.type === "string" || t.type === "name") && t.value === value)?.line;

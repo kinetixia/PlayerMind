@@ -17,12 +17,14 @@ const RULE_LIMITS = {
     "logic/fireserver-sends-local-player": "Recognises Players.LocalPlayer and locals assigned from it.",
     "logic/client-writes-leaderstats": "Looks for .Value writes on a path through leaderstats in client scripts, or on a local assigned from one on a single line.",
     "monetization/receipt-grants-missing-player": "Recognises an if-not-player branch that returns PurchaseGranted inside the ProcessReceipt callback in the same file.",
-    "monetization/receipt-not-idempotent": "Looks for PurchaseId anywhere in the callback (also inside strings). Only callbacks that return PurchaseGranted themselves are checked; one that hands the whole receipt to a helper is skipped, because the helper may deduplicate.",
+    "monetization/receipt-not-idempotent": "Looks for a grant and a receipt ID check. Dynamic keys, wrappers and external modules can hide deduplication.",
+    "monetization/receipt-durability-unverified": "Follows up to six same-file calls. Only a replay test can confirm durable grant behavior.",
     "integrity/hardcoded-secret": "Pattern-based: known key formats and names like apiKey or webhook. Obfuscated or split secrets aren't found.",
     "data/unprotected-datastore-call": "Checks pcall callbacks and aliases in the same file, and through resolved require aliases. Dynamic registration and ambiguous names can obscure the caller.",
     "data/loaded-never-saved": "Session libraries are recognised by name (ProfileStore, ProfileService, DataStore2 and others). Saving through an unrecognised wrapper isn't seen.",
     "data/no-save-on-leave": "Looks for save calls in files with a PlayerRemoving handler. Saves triggered indirectly, e.g. through events, aren't followed.",
-    "data/no-bindtoclose": "Looks for game:BindToClose anywhere in the project. Whether it actually waits for the saves needs a live shutdown test.",
+    "data/no-bindtoclose": "Looks for direct game:BindToClose registration outside client and library files.",
+    "data/shutdown-save-unverified": "Follows direct local calls, protected calls and scheduled callbacks. Module boundaries, synchronization and successful completion need independent checks.",
     "reference/unresolved-require": "Uses the Rojo project's mappings. Instances created at run time or inserted in Studio (outside the files) aren't visible.",
     "reference/remote-never-handled": "Handlers are matched by remote name, including names used as strings in server code. Remotes renamed at run time aren't tracked.",
     "monetization/product-without-receipt": "Looks for a ProcessReceipt assignment anywhere. A receipt handler in a package outside the scanned files isn't seen.",
@@ -320,38 +322,49 @@ export function runStaticChecks(pa, opts = {}) {
                 retest: "With Studio: earn the reward on the client, then check the value in the server view (or rejoin).",
             }));
         }
-        const rc = f.receipt;
-        if (rc?.grantsMissingPlayer !== undefined) {
+        for (const rc of f.receipts ?? []) {
+            if (rc.grantsMissingPlayer !== undefined) {
+                out.push(finding({
+                    rule: "monetization/receipt-grants-missing-player",
+                    title: "ProcessReceipt marks a purchase as granted when the buyer isn't in the server",
+                    category: "integrity",
+                    severity: "high",
+                    profiles: ["collector", "progression"],
+                    scenario: "shop",
+                    evidence: `On line ${rc.grantsMissingPlayer}, the receipt callback returns PurchaseGranted when the player can't be found. Roblox then treats the purchase as delivered and never retries it, so a player who left (or crashed) right after paying loses the Robux and gets nothing.`,
+                    sources: [ref(path, rc.line, rc.endLine), ref(path, rc.grantsMissingPlayer)],
+                    confidence: "high",
+                    status: "confirmed",
+                    fix: "Return Enum.ProductPurchaseDecision.NotProcessedYet when the player isn't in the server; Roblox calls ProcessReceipt again when they rejoin.",
+                    retest: "Run /playermind:verify; the rule clears when that branch returns NotProcessedYet.",
+                }));
+            }
+            if (rc.durability === "NOT_APPLICABLE")
+                continue;
+            const noKey = rc.grants && !rc.delegated && (rc.observation === "no-id" || rc.observation === "id-only");
+            const why = {
+                "no-id": "A grant is visible without a PurchaseId check on the paths followed.",
+                "id-only": "PurchaseId is read. Reading or logging the ID alone cannot prevent a repeated grant.",
+                "memory-table": "A local table uses the purchase ID. Server memory alone cannot protect a grant across restarts or different servers.",
+                "id-in-update": rc.updateGuardAndMark
+                    ? "UpdateAsync contains an early return for a recorded ID and a subsequent mark. Check whether the reward is committed atomically."
+                    : "UpdateAsync references the ID. No matching early return and mark were recognized in the same call.",
+                "unresolved": "Part of the purchase decision could not be followed. Inspect the callback, helpers and external modules.",
+                "retry-only": "",
+            }[rc.observation];
             out.push(finding({
-                rule: "monetization/receipt-grants-missing-player",
-                title: "ProcessReceipt marks a purchase as granted when the buyer isn't in the server",
+                rule: noKey ? "monetization/receipt-not-idempotent" : "monetization/receipt-durability-unverified",
+                title: noKey ? "ProcessReceipt grants without a visible duplicate check" : "Receipt durability is NOT_VERIFIED",
                 category: "integrity",
-                severity: "high",
-                profiles: ["collector", "progression"],
-                scenario: "shop",
-                evidence: `On line ${rc.grantsMissingPlayer}, the receipt callback returns PurchaseGranted when the player can't be found. Roblox then treats the purchase as delivered and never retries it, so a player who left (or crashed) right after paying loses the Robux and gets nothing.`,
-                sources: [ref(path, rc.line, rc.endLine), ref(path, rc.grantsMissingPlayer)],
-                confidence: "high",
-                status: "confirmed",
-                fix: "Return Enum.ProductPurchaseDecision.NotProcessedYet when the player isn't in the server; Roblox calls ProcessReceipt again when they rejoin.",
-                retest: "Run /playermind:verify; the rule clears when that branch returns NotProcessedYet.",
-            }));
-        }
-        // only a callback that grants by itself; a wrapper handing the receipt to a helper may deduplicate there
-        if (rc && !rc.readsPurchaseId && rc.grants && !rc.delegated) {
-            out.push(finding({
-                rule: "monetization/receipt-not-idempotent",
-                title: "ProcessReceipt doesn't remember which purchases it already granted",
-                category: "integrity",
-                severity: "low",
+                severity: rc.observation === "id-in-update" || !rc.grants ? "info" : "low",
                 profiles: ["collector"],
                 scenario: "shop",
-                evidence: "The receipt callback never reads receipt.PurchaseId. Roblox can call ProcessReceipt more than once for the same purchase (after an error, a timeout or a server shutdown before PurchaseGranted is returned), and nothing here stops the same purchase from being granted twice.",
-                sources: [ref(path, rc.line, rc.endLine)],
-                confidence: "medium",
+                evidence: `${why} Durable deduplication is NOT_VERIFIED.${rc.delegated ? " The receipt handler delegates work." : ""}`,
+                sources: [ref(path, rc.line, rc.endLine), ...(rc.grantLine ? [ref(path, rc.grantLine)] : [])],
+                confidence: noKey ? "medium" : "low",
                 status: "inferred",
-                fix: "Record each PurchaseId with the player's data (UpdateAsync) before returning PurchaseGranted, and skip ids already recorded.",
-                retest: "Run /playermind:verify.",
+                fix: "Review whether the reward and PurchaseId are committed together before acknowledging the purchase. Return NotProcessedYet when persistence fails.",
+                retest: "In an isolated test store, replay one receipt across two sessions and simulate a failed save. Check that the reward is granted exactly once.",
             }));
         }
     }
@@ -463,24 +476,30 @@ export function runStaticChecks(pa, opts = {}) {
     // MemoryStore data is temporary by design, so the "progress lost" rules only look at DataStores
     const saves = dsCalls.filter((c) => !c.memory && (c.method === "SetAsync" || c.method === "UpdateAsync"));
     const loads = dsCalls.filter((c) => !c.memory && c.method === "GetAsync");
-    // Only session-style saving (save when the player leaves) loses data on shutdown;
-    // games that write immediately on every change don't need BindToClose.
-    const leaveHandlers = new Set(facts.filter((x) => x.f.playerRemoving).map((x) => x.path));
-    const leaveSaves = saves.filter((s) => leaveHandlers.has(s.path));
-    if (!usesSessionLib && leaveSaves.length > 0 && !facts.some(({ f }) => f.bindToClose)) {
+    const paths = persistencePaths(analyses);
+    const leaveSaves = saves.filter(s => paths.leaveFiles.has(s.path));
+    const potentialLeaveSave = paths.leaves.some(h => h.observation !== "no-write");
+    if (!usesSessionLib && saves.length && potentialLeaveSave && paths.shutdown !== "write-observed") {
+        const missing = paths.shutdown === "missing";
+        const why = {
+            missing: "No game:BindToClose registration was found.",
+            "no-write": "A shutdown callback exists but no reachable DataStore write was found in the functions followed.",
+            detached: "Shutdown starts a background save. Waiting for it to finish could not be established.",
+            unknown: "The shutdown callback or its storage helper could not be resolved.",
+        }[paths.shutdown];
         out.push(finding({
-            rule: "data/no-bindtoclose",
-            title: "Progress is saved, but not when the server shuts down",
+            rule: missing ? "data/no-bindtoclose" : "data/shutdown-save-unverified",
+            title: missing ? "No shutdown callback found for session saves" : "Shutdown save is NOT_VERIFIED",
             category: "data-loss-risk",
-            severity: "medium",
+            severity: paths.shutdown === "unknown" ? "low" : "medium",
             profiles: ["progression", "collector"],
             scenario: "session-flow",
-            evidence: `Data is saved when players leave (${leaveSaves.length} save call(s) in files with a PlayerRemoving handler), but there's no game:BindToClose handler, so players still in a server when it shuts down can lose progress.`,
-            sources: leaveSaves.slice(0, 3).map((s) => ref(s.path, s.line)),
-            confidence: "medium",
+            evidence: `${why} Shutdown persistence is NOT_VERIFIED. Players still connected at server shutdown could lose progress.`,
+            sources: [...paths.closes, ...paths.leaves, ...leaveSaves].slice(0, 4).map(s => ref(s.path, s.line)),
+            confidence: paths.shutdown === "unknown" ? "low" : "medium",
             status: "inferred",
-            fix: "Add game:BindToClose that saves every connected player's data before the server closes.",
-            retest: "Run /playermind:verify. Live: start a local server in Studio, earn currency, stop the server, rejoin and confirm the balance persisted.",
+            fix: "Check that game:BindToClose saves connected players and waits for completion within the server shutdown window.",
+            retest: "Test a shutdown with players still connected, including slow and failed writes. Rejoin a separate test server and compare the saved fields.",
         }));
     }
     if (!usesSessionLib && loads.length > 0 && saves.length === 0) {
@@ -680,6 +699,17 @@ export function runStaticChecks(pa, opts = {}) {
     }
     return out;
 }
+function persistencePaths(analyses) {
+    const sources = analyses.filter(a => a.scriptType !== "client" && !a.library);
+    const leaves = sources.flatMap(a => (a.facts.leave ?? []).map(h => ({ ...h, path: a.path })));
+    const closes = sources.flatMap(a => (a.facts.shutdown ?? []).map(h => ({ ...h, path: a.path })));
+    const leaveFiles = new Set(leaves.map(h => h.path));
+    const shutdown = closes.length === 0 ? "missing" :
+        closes.some(h => h.observation === "write-observed") ? "write-observed" :
+            closes.some(h => h.observation === "detached") ? "detached" :
+                closes.some(h => h.observation === "unknown") ? "unknown" : "no-write";
+    return { leaves, closes, leaveFiles, shutdown };
+}
 /**
  * Facts the experiment engine uses to settle the adversarial and session-flow
  * journeys from code alone. They describe what the code does, not what a
@@ -689,9 +719,11 @@ export function codeContracts(pa) {
     const handlers = pa.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.map((h) => ({ ...h, path: a.path })));
     const followed = handlers.filter((h) => h.followed !== false);
     const checked = followed.filter((h) => h.allChecked);
-    const ds = pa.analyses.filter((a) => !a.library).flatMap((a) => a.facts.dataStoreCalls.filter((c) => !c.memory).map((c) => ({ ...c, a })));
+    const paths = persistencePaths(pa.analyses);
+    const ds = pa.analyses.filter((a) => !a.library && a.scriptType !== "client").flatMap((a) => a.facts.dataStoreCalls.filter((c) => !c.memory).map((c) => ({ ...c, a })));
     const saves = ds.filter((c) => c.method === "SetAsync" || c.method === "UpdateAsync");
     return {
+        receipts: pa.analyses.flatMap(a => (a.facts.receipts ?? []).map(r => ({ ...r, file: a.path }))),
         remotes: {
             handlers: handlers.length,
             followed: followed.length,
@@ -704,9 +736,11 @@ export function codeContracts(pa) {
             sessionLibrary: pa.analyses.some((a) => a.facts.usesSessionLibrary) || pa.analyses.some((a) => a.library && a.facts.dataStoreCalls.length > 0),
             loads: ds.filter((c) => c.method === "GetAsync").length,
             saves: saves.length,
-            savesOnLeave: saves.some((c) => c.a.facts.playerRemoving),
-            bindToClose: pa.analyses.some((a) => a.facts.bindToClose),
-            leaveHandler: pa.analyses.some((a) => !a.library && a.facts.playerRemoving),
+            savesOnLeave: paths.leaves.some(h => h.observation === "write-observed"),
+            bindToClose: paths.closes.length > 0,
+            shutdown: paths.shutdown,
+            completion: "NOT_VERIFIED",
+            leaveHandler: paths.leaves.length > 0,
         },
     };
 }

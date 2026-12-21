@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.2
+
+- Follow simple receipt, leave and shutdown callbacks through up to six same-file calls. Distinguish reading an ID, indexing an in-memory table and referencing the ID in an update. Show unresolved handlers explicitly.
+- Keep shutdown completion and durable grants unverified until tested. A static session-flow review can identify risks and show a write path. It cannot certify persistence.
+- Compare continuous first-purchase time with discrete actions at the profile pace. The price-order schedule, patience threshold and forecast still use continuous income.
+
 ## 0.11.1
 
 - Removed the README screenshot and plugin icon. New installs use an image-free runtime index. Older standalone launchers reuse their existing icon when updating.

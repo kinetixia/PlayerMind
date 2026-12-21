@@ -42,9 +42,11 @@ export async function opSecurity(root: string): Promise<OpResult> {
   const confirmed = sec.filter((f) => !live.includes(f) && certaintyOf(f) === "CONFIRMED");
   const possible = sec.filter((f) => !live.includes(f) && !confirmed.includes(f));
   const c = index.contracts?.remotes;
-  const L: string[] = ["# Security report"];
+  const receipts = index.contracts?.receipts ?? [];
+  const L: string[] = ["# Security report", "Static coverage is limited. Permissions, ownership, retries and runtime validation require independent checks."];
+  for (const rc of receipts.slice(0, 10)) L.push(`Receipt at ${rc.file}:${rc.line} · ${rc.observation} · durable deduplication ${rc.durability}`);
   L.push(live.length ? `${live.length} issue(s) were reproduced in a live playtest.` : "Nothing below was reproduced in a running game. Everything comes from reading the code (level A) or calculating from config (level B).");
-  if (c) L.push(`Coverage: ${c.handlers} server handler(s), ${c.followed} read in full, ${c.allChecked} check every client argument. ${c.unfollowed.length ? `Not followed (forwarded with ... or defined elsewhere): ${c.unfollowed.slice(0, 6).join(", ")}${c.unfollowed.length > 6 ? ", ..." : ""}.` : ""}`);
+  if (c) L.push(`Coverage: ${c.handlers} server handler(s), ${c.followed} followed, ${c.allChecked} with recognized checks for each used argument. ${c.unfollowed.length ? `Not followed (forwarded with ... or defined elsewhere): ${c.unfollowed.slice(0, 6).join(", ")}${c.unfollowed.length > 6 ? ", ..." : ""}.` : ""}`);
   L.push("");
   const section = (title: string, list: Finding[], empty: string) => {
     L.push(`## ${title} (${list.length})`);
@@ -57,7 +59,7 @@ export async function opSecurity(root: string): Promise<OpResult> {
   section("Confirmed in code", confirmed, "None.");
   section("Possible: a pattern match a caller, wrapper or framework could cancel", possible, "None.");
   L.push("To reproduce one: /playermind:experiment J-adversarial adversarial --level C with Roblox Studio connected, in a test place. Never point exploit tests at a live game's DataStores.");
-  return { text: L.join("\n"), data: { live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
+  return { text: L.join("\n"), data: { receipts, live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
 }
 
 export async function opForecast(root: string, opts: ForecastOptions): Promise<OpResult> {
@@ -333,7 +335,7 @@ export async function opSwarm(root: string): Promise<OpResult> {
     };
     if (a.profile === "first-time" || a.profile === "casual") {
       if (econ?.secondsToFirstReward != null) r.conclusions.push({ tag: "calculated", text: `First reward after about ${dur(econ.secondsToFirstReward)} at ${p.params.actionsPerMinute} actions/min.`, evidence: where(index.economy?.rewardSource) });
-      if (econ?.secondsToFirstItem != null) r.conclusions.push({ tag: "calculated", text: `First purchase (${econ.firstItem}, ${econ.firstItemCost}) after ${dur(econ.secondsToFirstItem)}; patience assumed ${p.params.patienceSeconds} s.${econ.secondsToFirstItem > p.params.patienceSeconds * 3 ? " That's past the point this profile is assumed to give up." : ""}`, evidence: where(index.economy?.items[0]?.source) });
+      if (econ?.secondsToFirstItem != null) r.conclusions.push({ tag: "calculated", text: `First purchase (${econ.firstItem}, ${econ.firstItemCost}) after ${dur(econ.secondsToFirstItem)} continuous${econ.discreteSecondsToFirstItem == null ? "" : `, ${dur(econ.discreteSecondsToFirstItem)} discrete`}. Patience assumed ${p.params.patienceSeconds} s.${econ.secondsToFirstItem > p.params.patienceSeconds * 3 ? " That's past the point this profile is assumed to give up." : ""}`, evidence: where(index.economy?.items[0]?.source) });
       if (econ?.itemsAffordableInSession != null) r.conclusions.push({ tag: "calculated", text: `${econ.itemsAffordableInSession} item(s) bought in a ${p.params.sessionMinutes}-minute session.` });
       const rewardSources = index.mechanics.filter((m) => ["reward", "quest", "zone", "egg", "round", "tycoon-dropper"].includes(m.kind)).length;
       if (a.profile === "casual" && index.economy && rewardSources <= 1) r.conclusions.push({ tag: "hypothesis", text: "Only one way to earn was found in the code, so play may feel repetitive once the first upgrades are bought. Content built in Studio isn't visible offline." });
@@ -349,7 +351,7 @@ export async function opSwarm(root: string): Promise<OpResult> {
     } else if (a.profile === "adversarial") {
       const sec = findings.filter((f) => SECURITY_RULE.test(f.rule));
       const c = index.contracts?.remotes;
-      if (c) r.conclusions.push({ tag: "code", text: `${c.handlers} server handler(s): ${c.allChecked} check every argument, ${c.followed - c.allChecked} don't, ${c.unfollowed.length} couldn't be followed.` });
+      if (c) r.conclusions.push({ tag: "code", text: `${c.handlers} server handler(s): ${c.allChecked} with recognized checks, ${c.followed - c.allChecked} with incomplete checks, ${c.unfollowed.length} couldn't be followed.` });
       r.conclusions.push({ tag: "code", text: `${sec.filter((f) => certaintyOf(f) === "CONFIRMED").length} confirmed and ${sec.filter((f) => certaintyOf(f) !== "CONFIRMED").length} possible security problem(s). None reproduced unless a live run says so.` });
       addFindings(sec, 5);
       for (const f of sec.slice(0, 3)) r.liveTests.push(`In a test place: ${f.retest}`);

@@ -8,6 +8,7 @@ export interface Token {
   type: TokenType;
   value: string;
   line: number;
+  interpolated?: boolean;
 }
 
 const CONTEXTUAL = new Set(["type", "export", "continue"]);
@@ -92,7 +93,7 @@ export function tokenize(src: string): Token[] {
       const startLine = line;
       const r = readQuoted(src, i, c);
       line += r.newlines;
-      tokens.push({ type: "string", value: r.value, line: startLine });
+      tokens.push({ type: "string", value: r.value, line: startLine, ...(c === "`" ? { interpolated: true } : {}) });
       i = r.end;
       continue;
     }

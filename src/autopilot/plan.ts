@@ -129,7 +129,7 @@ export function plan(scan: AnalyzeResult, profiles: Profile[], old: Baseline | n
   for (const j of journeys) {
     const relevant = findings.filter(f => f.scenario === j.scenario || (j.scenario === "adversarial" && f.category === "integrity"));
     const fingerprint = digest([j, relevant, ["onboarding", "first-reward", "first-upgrade", "progression"].includes(j.scenario) ? economy : null,
-      j.scenario === "adversarial" ? index.contracts?.remotes : j.scenario === "session-flow" ? index.contracts?.persistence : null]);
+      j.scenario === "adversarial" ? [index.contracts?.remotes,index.contracts?.receipts] : j.scenario === "session-flow" ? index.contracts?.persistence : null]);
     for (const profileId of j.profiles) {
       const key = j.id + "/" + profileId;
       pairs[key] = digest([fingerprint, profileKeys.get(profileId)]);

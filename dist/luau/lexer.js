@@ -82,7 +82,7 @@ export function tokenize(src) {
             const startLine = line;
             const r = readQuoted(src, i, c);
             line += r.newlines;
-            tokens.push({ type: "string", value: r.value, line: startLine });
+            tokens.push({ type: "string", value: r.value, line: startLine, ...(c === "`" ? { interpolated: true } : {}) });
             i = r.end;
             continue;
         }

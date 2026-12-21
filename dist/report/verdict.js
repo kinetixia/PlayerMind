@@ -35,11 +35,11 @@ export const CERTAINTY_MEANING = {
     CONFIRMED: "the code (or a live run) shows it directly and the rule is precise",
     LIKELY: "a precise reading of the code, or a pattern match the rule is confident about; a caller or framework could still cancel it out",
     POTENTIAL: "a pattern match that is often wrong on real games; check it before acting",
-    NOT_VERIFIED: "a hypothesis from names or player assumptions; nothing in the code proves it",
+    NOT_VERIFIED: "the available evidence cannot establish this property",
 };
 export function certaintyOf(f) {
     const { status, confidence } = f.provenance;
-    if (status === "hypothetical")
+    if (status === "hypothetical" || (status === "inferred" && (f.rule === "monetization/receipt-durability-unverified" || f.rule === "data/shutdown-save-unverified")))
         return "NOT_VERIFIED";
     if (status === "observed")
         return "CONFIRMED";
