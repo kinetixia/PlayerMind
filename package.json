@@ -1,6 +1,6 @@
 {
   "name": "roblox-playermind",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Test Roblox player journeys, inspect UI and sound, trace friction to source and compare changes with local evidence.",
   "license": "MIT",
   "author": "Kinetixia <kinetixia@proton.me>",

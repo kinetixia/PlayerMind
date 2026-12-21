@@ -170,7 +170,7 @@ function act(s, name, a) {
 const code = (a) => a.code ?? "";
 
 // Listing scripts and windows is the job of the shared fake.
-const studio = spawn(process.execPath, [fileURLToPath(new URL("../scripts/fake-studio.mjs", import.meta.url)), file], { stdio: ["pipe", "pipe", "inherit"] });
+const studio = spawn(process.execPath, [fileURLToPath(new URL("../scripts/fake-studio.mjs", import.meta.url)), file, LUAU ?? ""], { stdio: ["pipe", "pipe", "inherit"] });
 studio.stdout.pipe(process.stdout);
 createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);

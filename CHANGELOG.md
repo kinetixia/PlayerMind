@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.1
+
+- Wait until all open Studio windows have reported before choosing one. The first answer can miss the right place.
+- Read the place ID from the window name, where current Studio versions put it, and ignore windows without a place.
+- Read scripts in smaller steps so that Studio freezes for a shorter time in large games.
+- Fixed the Studio tests with `LUAU_BIN`. They used simulated answers instead of the Luau runtime. The read-only Studio scripts now pass in it, and a test fails if the runtime is skipped.
+
 ## 0.16.0
 
 - Added `/playermind:play`, `playermind_play` and CLI `play`. Six rule-based agents play a real Studio playtest: they read the game's state, choose an action, walk, press keys or click, and check the result.

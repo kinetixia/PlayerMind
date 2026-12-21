@@ -1,13 +1,14 @@
 // A stand-in for Roblox Studio's MCP server. Shared by PlayerMind and RoCore tests.
 // It answers the fixed scripts from src/studio/luau.ts from a JSON world file. With
-// LUAU_BIN set it runs those scripts in the official Luau VM against a small mock.
+// path to a Luau binary as the last argument it runs those scripts in that VM against a
+// small mock. The Studio client passes no other environment variables to its child.
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const file = process.argv[2];
+const [, , file, LUAU] = process.argv;
 const world = () => JSON.parse(readFileSync(file, "utf8"));
 const seal = (v) => { const b = Buffer.isBuffer(v) ? v : Buffer.from(JSON.stringify(v)); return `RBXDATA[${b.length}:${b.toString("base64")}]RBXEND`; };
 const services = ["Workspace", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "Teams", "SoundService", "TextChatService"];
@@ -101,11 +102,12 @@ print((function()
 ${code}
 end)())
 `);
-    return execFileSync(process.env.LUAU_BIN, [join(dir, "run.luau")], { encoding: "utf8", maxBuffer: 64e6 }).trim();
+    return execFileSync(LUAU, [join(dir, "run.luau")], { encoding: "utf8", maxBuffer: 64e6 }).trim();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 const id = { type: "string" };
+let looks = 0;
 const tools = (w) => [
   { name: "list_roblox_studios", inputSchema: { type: "object", properties: {} } },
   { name: "get_studio_state", inputSchema: { type: "object", properties: { studio_id: id }, required: ["studio_id"] } },
@@ -115,17 +117,22 @@ function call(name, a) {
   const w = world();
   if (w.log) appendFileSync(w.log, JSON.stringify({ name, side: a.datamodel_type, studio: a.studio_id, code: a.code?.split("\n")[0] }) + "\n");
   if (name === "list_roblox_studios") {
+    looks++;
     if (w.list !== undefined) return w.list;
-    return JSON.stringify({ studios: w.studios.map(({ id, name, placeId, active }) => ({ studio_id: id, name, place_id: placeId, active })) });
+    // "late" windows show up from the second look on, as in Studio.
+    return JSON.stringify({ studios: w.studios.filter((s) => !s.late || looks > 1).map(({ id, name, placeId, active }) => ({ studio_id: id, name, place_id: placeId, active })) });
   }
   const studio = w.studios.find((s) => s.id === a.studio_id);
   if (!studio) throw new Error("Unknown studio_id");
+  if (name === "get_studio_state" && w.text) return `Current Studio Mode: ${studio.playing ? "Play" : "Edit"}`;
   if (name === "get_studio_state") return JSON.stringify({ play_state: studio.playing ? "Playing" : "Stopped", available_datamodels: studio.playing ? ["Edit", "Client", "Server"] : ["Edit"] });
   if (name !== "execute_luau") throw new Error("Unknown tool");
   const side = a.datamodel_type;
   if (side !== "Edit" && !studio.playing) throw new Error(`${side} datamodel is not available`);
   if (studio.missing?.includes(side)) throw new Error(`${side} datamodel is not available`);
-  const text = process.env.LUAU_BIN && a.code.startsWith("-- Read-only") ? vm(studio, side, a.code) : answer(studio, side, a.code);
+  const real = !!LUAU && a.code.startsWith("-- Read-only");
+  if (real && w.log) appendFileSync(w.log + ".vm", side + "\n");
+  const text = real ? vm(studio, side, a.code) : answer(studio, side, a.code);
   const shown = w.wrap ? JSON.stringify({ success: true, result: text }) : text;
   return w.limit && shown.length > w.limit ? shown.slice(0, w.limit) + "... (truncated)" : shown;
 }

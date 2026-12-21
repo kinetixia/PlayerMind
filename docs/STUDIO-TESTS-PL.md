@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.16.0 i RoCore 0.6.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.16.1 i RoCore 0.6.1 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.

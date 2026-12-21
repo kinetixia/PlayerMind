@@ -51,7 +51,7 @@ export async function choose(studio, root, index, wanted) {
     const s = session(root);
     const local = await localProject(root, index);
     const lists = new Map();
-    const open = await studio.instances();
+    const open = await studio.instances((list) => wanted === undefined && list.some((x) => x.id === s.studio));
     // A remembered window can get a new ID or close, so check that it is still there.
     const kept = wanted ?? (s.studio && open.some((x) => x.id === s.studio) ? s.studio : undefined);
     const choice = await chooseStudio(open, local, async (id) => {

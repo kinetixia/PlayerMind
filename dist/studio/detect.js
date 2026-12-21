@@ -1,6 +1,6 @@
 // Decide which open Studio window holds the current project. Shared by PlayerMind and RoCore.
 import { StudioError } from "./client.js";
-import { sameStamp, stampOf } from "./session.js";
+import { sameStamp, splitName, stampOf } from "./session.js";
 export const localScript = (instancePath, file, text) => ({ instancePath, file, stamp: stampOf(text.replace(/\r\n?/g, "\n")) });
 /** Place ids and names from Rojo project files. */
 export function rojoIdentity(texts) {
@@ -47,9 +47,10 @@ const describe = (s) => `${s.name}${s.placeId ? ` (place ${s.placeId})` : ""} ·
 export async function chooseStudio(list, local, load, wanted) {
     const open = list.length;
     if (wanted !== undefined) {
+        const asked = splitName(wanted);
         const key = wanted.trim().toLowerCase();
-        const found = list.filter((s) => s.id.toLowerCase() === key || String(s.placeId ?? "") === key);
-        const named = found.length ? found : list.filter((s) => s.name.toLowerCase() === key || (plain(key) !== "" && plain(s.name) === plain(key)));
+        const found = list.filter((s) => s.id.toLowerCase() === key || String(s.placeId ?? "") === key || (asked.placeId !== undefined && s.placeId === asked.placeId));
+        const named = found.length ? found : list.filter((s) => s.name.toLowerCase() === asked.name.toLowerCase() || (plain(key) !== "" && plain(s.name) === plain(asked.name)));
         if (named.length === 1)
             return { studio: named[0], reason: "you selected it", open };
         throw new StudioError(`${named.length ? "Several open places match" : "No open place matches"} that selection. Open now:\n${list.map((s) => "- " + describe(s)).join("\n")}`);

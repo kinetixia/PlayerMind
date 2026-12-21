@@ -61,7 +61,7 @@ async function setup(t: Ctx, game: Record<string, unknown>, opts: { source?: str
     { names: ["ReplicatedStorage", "Shared", "Config"], className: "ModuleScript", source: CONFIG }] }], game: { pace: PACE, stats: { Coins: 0 }, ...game } as Record<string, unknown> };
   const saveWorld = async () => { await fs.writeFile(file, JSON.stringify(world)); await fs.rm(file + ".state", { force: true }); };
   await saveWorld();
-  setLauncher({ command: process.execPath, args: [path.join(REPO, "test/fake-game.mjs"), file, process.env.LUAU_BIN ?? ""] });
+  setLauncher({ command: process.execPath, args: [path.join(REPO, "test/fake-game.mjs"), file, process.env.LUAU_BIN ?? ""], settle: 5 });
   const calls = async () => (await fs.readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
   const state = async () => JSON.parse(await fs.readFile(file + ".state", "utf8")) as { playing: boolean; stats: Record<string, unknown> };
   const play = async (o: PlayOptions) => {

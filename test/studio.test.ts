@@ -7,7 +7,7 @@ import { Engine } from "../src/engine.js";
 import { opStudio, parseStats } from "../src/studio/ops.js";
 import { resetSessions, withStudio } from "../src/studio/project.js";
 import { findLauncher, setLauncher } from "../src/studio/client.js";
-import { deviceOf, parseInstances, parseState, resultIn, revisionOf, stampOf } from "../src/studio/session.js";
+import { deviceOf, parseInstances, parseState, resultIn, revisionOf, splitName, stampOf } from "../src/studio/session.js";
 import { readScripts, unseal } from "../src/studio/luau.js";
 import { opExperiment } from "../src/ops.js";
 import { compare } from "../src/compare/index.js";
@@ -24,13 +24,19 @@ afterEach(() => { setLauncher(undefined); resetSessions(); });
 
 async function open(t: Ctx, studios: Place[], extra: Record<string, unknown> = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-world-"));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(async () => {
+    const asked = (await calls()).some((c) => c.code?.startsWith("-- Read-only"));
+    const real = !!(await fs.stat(log + ".vm").catch(() => null));
+    await fs.rm(dir, { recursive: true, force: true });
+    // Without this check a lost LUAU_BIN would quietly fall back to the JavaScript answers.
+    if (process.env.LUAU_BIN) assert.equal(asked, real, "the scripts ran outside the Luau VM");
+  });
   const file = path.join(dir, "world.json"), log = path.join(dir, "log");
   const world = { studios, log, ...extra };
   const save = () => fs.writeFile(file, JSON.stringify(world));
   await save();
-  setLauncher({ command: process.execPath, args: [path.join(REPO, "scripts/fake-studio.mjs"), file] });
   const calls = async () => (await fs.readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { name: string; side?: string; studio?: string; code?: string });
+  setLauncher({ command: process.execPath, args: [path.join(REPO, "scripts/fake-studio.mjs"), file, process.env.LUAU_BIN ?? ""], settle: 5 });
   return { world, save, calls };
 }
 const files: [string, string[], string][] = [
@@ -289,6 +295,22 @@ test("a Studio without studio_id support is refused instead of using the wrong w
   await assert.rejects(opStudio(root), /does not accept studio_id/);
 });
 
+test("windows that register late, hold no place or carry the place ID in their name are handled", async (t) => {
+  const { root, e } = await folder(t, "simulator");
+  await e.analyze();
+  const scripts = await simulator();
+  const start = { id: "s", name: null as unknown as string };
+  await open(t, [{ id: "b", name: "Baseplate", scripts: [] }, { id: "a", name: "Pets (987654321)", late: true, scripts }, start], { text: true });
+  const r = await opStudio(root);
+  assert.equal((r.data as { studioId: string }).studioId, "a", "the first answer shows only the wrong window");
+  assert.match(r.text, /Active project: Pets \(place 987654321\)/);
+  assert.match(r.text, /Not playing/);
+  for (const wanted of ["Pets", "Pets (987654321)", "987654321"]) assert.equal(((await opStudio(root, { studio: wanted })).data as { studioId: string }).studioId, "a", wanted);
+  resetSessions();
+  await open(t, [start]);
+  await assert.rejects(opStudio(root), /open without a place/);
+});
+
 test("replies in other plausible formats are understood", () => {
   const id = "0f3a2b1c-1111-2222-3333-444455556666";
   for (const text of [
@@ -298,6 +320,9 @@ test("replies in other plausible formats are understood", () => {
     `- name: My Game, place_id: 12345, id: ${id}`,
   ]) assert.deepEqual(parseInstances(text), [{ id, name: "My Game", placeId: 12345 }], text);
   assert.deepEqual(parseInstances("No studios"), []);
+  assert.deepEqual(splitName("My Game - placeId: 12345"), { name: "My Game", placeId: 12345 });
+  assert.deepEqual(splitName("Tycoon (2024).rbxl"), { name: "Tycoon (2024).rbxl" });
+  assert.equal(parseState("Current Studio Mode: Play").playing, true);
   assert.equal(parseState("Mode: Edit").playing, false);
   assert.equal(parseState('{"isPlaying":true}').playing, true);
   assert.deepEqual(parseState('{"mode":"Play","dataModels":["Edit","Client","Server"]}').datamodels, ["Edit", "Client", "Server"]);

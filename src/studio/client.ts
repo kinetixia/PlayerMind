@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import * as path from "node:path";
 
-export interface Launcher { command: string; args: string[]; verbatim?: boolean }
+export interface Launcher { command: string; args: string[]; verbatim?: boolean; /** ms between two looks at the open windows */ settle?: number }
 export class StudioError extends Error {}
 
 export const ENABLE_HELP = "Open the place in Roblox Studio and turn on Assistant > ... > Manage MCP Servers > Enable Studio as MCP server.";

@@ -1,17 +1,17 @@
 {
   "format": 1,
   "name": "playermind",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "files": [
     {
       "path": ".claude-plugin/marketplace.json",
       "bytes": 498,
-      "sha256": "db50c048e5ae93ad73f839f1fe1fa3723d7e6857bcd1330e8b3a6a5710bb525f"
+      "sha256": "8695ace0deefba224af7f95de84ac5105109a2959f5bbdfbc19216fc2a852804"
     },
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 667,
-      "sha256": "4eb84f772a95fb19f5b4cae4d571b952c47d5c62296c0b4cd69b26ae2aba6233"
+      "sha256": "5b44ee83574e26f8c97d071439190f01bf87a0a99bf486902bad4068d7e09e3a"
     },
     {
       "path": "LICENSE",
@@ -340,8 +340,8 @@
     },
     {
       "path": "dist/studio/detect.js",
-      "bytes": 4436,
-      "sha256": "4bdbbac9bc8af15e1cb1d65ad9558d29615b9e99498764e966c88bf13c07e76b"
+      "bytes": 4580,
+      "sha256": "16edf5e88ab335f2b0beee78551f6ede7b39e2b38d9ea40ce37a67eae0107a1c"
     },
     {
       "path": "dist/studio/luau.js",
@@ -355,13 +355,13 @@
     },
     {
       "path": "dist/studio/project.js",
-      "bytes": 6724,
-      "sha256": "4910ac06e6cd31c69f7f0379436bdc70c384f1ecf8456ab01be982229f44ffb4"
+      "bytes": 6793,
+      "sha256": "f7aaad2a04f49bf0c247e4ca64758333715c6ad71e5c02d21526fca82a68c4b5"
     },
     {
       "path": "dist/studio/session.js",
-      "bytes": 17533,
-      "sha256": "8a584ac404d67b9f6c56531cc1246cbc3410a42e0f5d9ca23acaecae60fe7ecc"
+      "bytes": 18782,
+      "sha256": "dfec457999b2b0cd6552f38085486592d2f2e571bc29bdb090df58c2a72844f3"
     },
     {
       "path": "dist/types.js",
@@ -401,7 +401,7 @@
     {
       "path": "dist/version.js",
       "bytes": 129,
-      "sha256": "d7b38b8e2a03513ede26ce06e4b8a21f44b844f03b3b6fa6ab374024ad689303"
+      "sha256": "f2f618a66e218f685c6a0ef84671aeb4921dad44fa1bd5f80f13a62e191be314"
     },
     {
       "path": "dist/workspace.js",
@@ -411,7 +411,7 @@
     {
       "path": "package.json",
       "bytes": 1140,
-      "sha256": "aeaec74a61f07146d5f756ffe9a5bb09446bc9e0fd4fa7e89a643fd7b535f89f"
+      "sha256": "e9be5a1a30b2ea4e8006778daa4fd0bf8d989409a53e9632a31ad896b66099c9"
     },
     {
       "path": "skills/agents/SKILL.md",

@@ -45,6 +45,14 @@ export function resultIn(text) {
     return v;
 }
 const clean = (s) => s.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ").trim().slice(0, 120);
+/** Studio puts the place ID into the display name. Separate the two. */
+export function splitName(raw) {
+    const m = /\s*[([{#-]*\s*place\s*_?id\W{0,3}(\d{3,18})\s*[)\]}]*/i.exec(raw) ?? /\s*[([#]\s*(\d{6,18})\s*[)\]]?\s*$/.exec(raw);
+    const id = Number(m?.[1]);
+    if (!m || !Number.isSafeInteger(id) || id <= 0)
+        return { name: clean(raw) };
+    return { name: clean(raw.slice(0, m.index) + raw.slice(m.index + m[0].length)) || "Untitled place", placeId: id };
+}
 /** Roblox documents the fields, not their exact keys, so accept close spellings. */
 export function parseInstances(text) {
     const out = new Map();
@@ -57,22 +65,28 @@ export function parseInstances(text) {
             return;
         }
         const o = v;
+        // A window on the start page has no place to work with.
+        if (Object.entries(o).some(([k, x]) => k.toLowerCase() === "name" && x === null))
+            return;
         let id = pick(o, ["studioid", "studioinstanceid", "instanceid", "id", "guid", "uuid"]);
         const name = pick(o, ["name", "placename", "title", "studioname", "filename", "place"]);
         if (id === undefined && key && typeof name === "string")
             id = key;
         if ((typeof id === "string" || typeof id === "number") && String(id).length <= 200) {
-            const place = Number(pick(o, ["placeid"]));
+            const shown = splitName(typeof name === "string" ? name : "Untitled place");
+            const given = Number(pick(o, ["placeid"]));
+            const place = Number.isSafeInteger(given) && given > 0 ? given : shown.placeId;
             const active = pick(o, ["active", "isactive", "focused", "isfocused"]);
-            out.set(String(id), { id: String(id), name: clean(typeof name === "string" ? name : "Untitled place"),
-                ...(Number.isSafeInteger(place) && place > 0 ? { placeId: place } : {}), ...(typeof active === "boolean" ? { active } : {}) });
+            out.set(String(id), { id: String(id), name: shown.name,
+                ...(place ? { placeId: place } : {}), ...(typeof active === "boolean" ? { active } : {}) });
             return;
         }
         for (const [k, x] of Object.entries(o))
             visit(x, depth + 1, k);
     };
-    visit(jsonIn(text), 0);
-    if (!out.size)
+    const data = jsonIn(text);
+    visit(data, 0);
+    if (data === undefined)
         for (const line of text.split("\n")) {
             const id = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(line)?.[0];
             if (!id)
@@ -125,9 +139,11 @@ function field(t, names) {
 export class Studio {
     client;
     signal;
-    constructor(client, signal) {
+    settle;
+    constructor(client, signal, settle = 1000) {
         this.client = client;
         this.signal = signal;
+        this.settle = settle;
     }
     size = 48_000;
     static async open(name, version, signal) {
@@ -135,20 +151,27 @@ export class Studio {
         if (!l)
             throw new StudioError(process.platform === "win32" || process.platform === "darwin"
                 ? "Roblox Studio's MCP launcher was not found. Install or update Roblox Studio, then open it once." : "Roblox Studio runs on Windows and macOS only. Run this on the computer with Studio.");
-        return new Studio(await StudioClient.open(l, name, version, signal), signal);
+        return new Studio(await StudioClient.open(l, name, version, signal), signal, l.settle);
     }
     close() { return this.client.close(); }
-    async instances() {
-        let text = "";
-        for (const pause of [0, 500, 1000, 2000]) {
-            // Studio windows register with a new connection shortly after it opens.
-            if (pause)
-                await wait(pause, undefined, { signal: this.signal });
+    /** Open places. Windows register one by one after a connection opens, so look until two answers agree. */
+    async instances(enough = () => false) {
+        let text = "", before = "";
+        let list = [];
+        for (let look = 0; look < 5; look++) {
+            if (look)
+                await wait(this.settle, undefined, { signal: this.signal });
             text = await this.client.call("list_roblox_studios", {}, { signal: this.signal });
-            const list = parseInstances(text);
-            if (list.length)
+            list = parseInstances(text);
+            const now = list.map((s) => s.id).sort().join("\n");
+            if (list.length && (now === before || enough(list)))
                 return list;
+            before = now;
         }
+        if (list.length)
+            return list;
+        if (/"name"\s*:\s*null/i.test(text))
+            throw new StudioError("Roblox Studio is open without a place. Open your game in it.");
         if (/[0-9a-f]{8}-[0-9a-f]{4}/i.test(text))
             throw new StudioError("Studio returned a list in an unknown format. Update the plugin.");
         throw new StudioError("No open place found. " + ENABLE_HELP);
@@ -216,7 +239,7 @@ export class Studio {
         const rows = [];
         let from = 1, total = 0, page = 250;
         while (from) {
-            const data = await this.sealed(id, "Edit", listScripts(from, page, 4_000_000));
+            const data = await this.sealed(id, "Edit", listScripts(from, page, 2_000_000));
             if (data === "cut") {
                 if (page <= 4)
                     throw new StudioError("Studio cuts replies too short to list the scripts.");
