@@ -1,5 +1,6 @@
 // Route edits through the *current* dependency graph. Each area fingerprint also
 // includes the old membership implicitly, so deleting a dependency invalidates it.
+import { validPace, type PaceState } from "./pace.js";
 import type { AnalyzeResult } from "../engine.js";
 import type { MechanicKind, ScenarioType, Profile } from "../types.js";
 import { profileHash } from "../profiles/index.js";
@@ -42,6 +43,7 @@ export interface Baseline {
   // A scoped edit hook can finish before the next MCP request. Carry only
   // allowlisted labels forward so the next tool list still fits those edits.
   pending?: Area[];
+  pace?: PaceState;
 }
 
 // Baseline data never controls commands, paths or printed text. Treat a malformed
@@ -53,6 +55,7 @@ export function baseline(value: unknown): Baseline | null {
     && Object.values(v).every(hash);
   return b?.version === ENGINE_VERSION && hash(b.inputs) && map(b.files) && map(b.pairs) && map(b.areas)
     && Array.isArray(b.findings) && b.findings.every(hash)
+    && (b.pace === undefined || validPace(b.pace))
     && (b.pending === undefined || (Array.isArray(b.pending) && b.pending.length <= areas.length
       && b.pending.every(tag => areas.includes(tag)))) ? b : null;
 }

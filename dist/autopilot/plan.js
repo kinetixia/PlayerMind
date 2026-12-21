@@ -1,3 +1,6 @@
+// Route edits through the *current* dependency graph. Each area fingerprint also
+// includes the old membership implicitly, so deleting a dependency invalidates it.
+import { validPace } from "./pace.js";
 import { profileHash } from "../profiles/index.js";
 import { sha256, stableStringify } from "../util/hash.js";
 import { ENGINE_VERSION } from "../version.js";
@@ -31,6 +34,7 @@ export function baseline(value) {
         && Object.values(v).every(hash);
     return b?.version === ENGINE_VERSION && hash(b.inputs) && map(b.files) && map(b.pairs) && map(b.areas)
         && Array.isArray(b.findings) && b.findings.every(hash)
+        && (b.pace === undefined || validPace(b.pace))
         && (b.pending === undefined || (Array.isArray(b.pending) && b.pending.length <= areas.length
             && b.pending.every(tag => areas.includes(tag)))) ? b : null;
 }

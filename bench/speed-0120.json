@@ -1,0 +1,54 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux",
+  "rounds": 5,
+  "fixture": "125 groups of 8 simulator scripts + 1 project file. One warm-up pair excluded. Order alternated.",
+  "results": [
+    {
+      "version": "0.11.2",
+      "cold": {
+        "medianMs": 634.09,
+        "samples": [
+          841.22,
+          634.09,
+          752.41,
+          446.9,
+          440.23
+        ]
+      },
+      "warm": {
+        "medianMs": 135.86,
+        "samples": [
+          135.86,
+          158.7,
+          128.1,
+          109.86,
+          139.44
+        ]
+      }
+    },
+    {
+      "version": "0.12.0",
+      "cold": {
+        "medianMs": 704.95,
+        "samples": [
+          867.02,
+          704.95,
+          720.76,
+          519.17,
+          446.22
+        ]
+      },
+      "warm": {
+        "medianMs": 144.41,
+        "samples": [
+          146.51,
+          128.45,
+          156.87,
+          119.62,
+          144.41
+        ]
+      }
+    }
+  ]
+}

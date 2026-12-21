@@ -1,3 +1,5 @@
+import { decide, describe } from "./decision.js";
+import { checkTiming, comparePace } from "./pace.js";
 import { Engine } from "../engine.js";
 import { assess } from "../gate.js";
 import { loadProfiles } from "../profiles/index.js";
@@ -47,13 +49,13 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   const rows = previews.map(r => ({
     journey: r.journeyId, profile: r.profileId, level: r.level,
     estimate: r.outcome === "fail" ? "risk" : r.outcome === "pass" ? "supported" : "unknown",
+    discreteSeconds: typeof r.metrics.discreteSecondsToFirstItem === "number" ? r.metrics.discreteSecondsToFirstItem : null,
     firstItemSeconds: typeof r.metrics.secondsToFirstItem === "number" ? r.metrics.secondsToFirstItem : null,
   }));
   const journeys = new Set(rows.map(r => r.journey));
   const tests = config.tests.filter(t => t.covers?.some(s => scan.journeys.some(j => journeys.has(j.id) && j.scenario === s))).length;
-  const retests = scan.journeys.filter(j => journeys.has(j.id)).map(j => ({
-    journey: j.id, profile: rows.find(row => row.journey === j.id)!.profile,
-  }));
+  const {state,comparisons} = comparePace(scan.index.economy, loaded.profiles, rows, old?.pace, opts.fromEdit);
+  if (Object.keys(state).length) p.next.pace = state;
   const needsSenses = focus === "live" || active.some(a => a === "shop" || a === "audio" || a === "ui");
   const issues = evidence.findings.filter(f => f.level !== "C-live").slice(0, mode === "opus" ? 5 : 2).map(f => {
     const source = f.provenance.sources[0];
@@ -62,7 +64,17 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   });
   const partial = !!gate.gaps.length || !!scan.index.stats.analysisFailed;
   const risk = rows.filter(r => r.estimate === "risk").length;
+  const timing = checkTiming(scan.index.economy,loaded.profiles,evidence.runs,gate.executed);
+  const decision = decide({timing,journeys:scan.journeys,index:scan.index,gate,findings:evidence.findings,
+    focus,active,rows,pace:comparisons,retired:p.retired,partial});
   const tools = recommendations(active, focus, gate.decision === "HOLD", !!tests);
+  if (!tools.includes("*") && !tools.includes(decision.tool)) tools.push(decision.tool);
+  const retests = scan.journeys.filter(j=>journeys.has(j.id)).map(j=>{
+    const candidates = rows.filter(r=>r.journey===j.id);
+    const chosen = candidates.find(r=>decision.target?.journey===j.id && r.profile===decision.target.profile)
+      ?? candidates.find(r=>r.estimate==="risk") ?? candidates[0]!;
+    return {journey:j.id,profile:chosen.profile};
+  });
   const total = p.changes.added + p.changes.edited + p.changes.removed;
   const summary = [
     `Autopilot · ${p.initial ? "baseline" : total + (total === 1 ? " source change" : " source changes")} · ${p.areas.join(", ") || (p.global ? "general" : focus)}`,
@@ -71,22 +83,18 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
     ...(partial ? ["Incomplete review. Previous baseline retained. Check doctor and scan warnings."] : []),
     ...(tests ? [`${tests} matching test commands deferred.`] : []),
     ...(needsSenses ? ["Studio follow-up · check visual and sound feedback before and after the action."] : []),
-    "No game edits, project commands or Studio runs.",
+    `Next review · ${decision.action} · ${decision.tool}. No game edits, project commands or Studio runs.`,
   ].join("\n");
-  const lines = [summary];
+  const lines = [summary,describe(decision,mode === "sonnet")];
   if (pending.length && !opts.fromEdit) lines.push("Earlier automatic checks · " + pending.join(", "));
   if (journeys.size) lines.push("Checked " + [...journeys].join(", "));
   for (const f of issues) lines.push(`- ${f.severity} · ${f.title}${f.at ? " · " + f.at : ""} · ${f.fix}`);
   for (const f of gate.failures.slice(0, 3)) lines.push(`- ${f.status} ${f.journey}/${f.profile}`);
-  const first = rows.find(row => row.journey === "J-first-upgrade" && row.firstItemSeconds !== null);
-  if (first) lines.push(`Modeled first item · ${first.profile} · ${first.firstItemSeconds!.toFixed(1)} s`);
-  const priorities: Partial<Record<Focus, string>> = {
-    shop: "J-shop", economy: "J-first-upgrade", saves: "J-session-flow", audio: "J-first-reward",
-    inventory: "J-inventory", multiplayer: "J-multiplayer", ui: "J-onboarding", gameplay: "J-progression",
-  };
-  const ranked = [focus, ...active].map(tag => priorities[tag]);
-  const target = ranked.map(id => retests.find(t => t.journey === id)).find(Boolean) ?? retests[0];
-  if (target) lines.push(`Suggested live retest · /playermind:experiment ${target.journey} ${target.profile} --level C`);
+  const first = rows.find(row => row.journey === "J-first-upgrade" && row.firstItemSeconds !== null && (!decision.target || row.profile===decision.target.profile));
+  if (first && decision.action!=="compare") lines.push(`Modeled first item · ${first.profile} · ${first.firstItemSeconds!.toFixed(1)} s continuous${first.discreteSeconds == null ? "" : `, ${first.discreteSeconds} s in full actions`}`);
+  const target = decision.target;
+  const command = target && ["playtest","inspect","compare"].includes(decision.action) && decision.tool !== "security";
+  if (command) lines.push(`Suggested live retest · /playermind:experiment ${target.journey} ${target.profile} --level C`);
   if (p.retired) lines.push("Review removed coverage. A missing journey cannot establish a fix.");
   opts.signal?.throwIfAborted();
   if (!partial && JSON.stringify(old) !== JSON.stringify(p.next)) {
@@ -96,7 +104,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   }
   return {
     text: lines.join("\n"), summary, tools,
-    data: { focus, mode, initial: p.initial, global: p.global, partial, changes: p.changes, areas: p.areas, earlierChecks: pending, total: p.total, rows, risk, retired: p.retired,
+    data: { focus, mode, decision, timing, pace:comparisons, initial: p.initial, global: p.global, partial, changes: p.changes, areas: p.areas, earlierChecks: pending, total: p.total, rows, risk, retired: p.retired,
       introduced: p.introduced, absent: partial ? null : p.absent, gate: gate.decision, blockers: gate.blockers.length, failed: gate.failures.length,
       gaps: gate.gaps.length, issues, testsDeferred: tests, needsSenses, retests, tools },
   };

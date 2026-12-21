@@ -1,5 +1,25 @@
 # Benchmarks
 
+## 0.12.0 evidence-based selection
+
+[Autopilot edits](bench/autopilot-0120.json) · [Source comparisons](bench/tokens-0120.json) · [Scan timings](bench/speed-0120.json)
+
+Across five alternating rounds of seven simulator reviews, 0.12.0 Autopilot refreshed 67 out of 133 possible journey/profile pairs. The release gate and every recalculated estimate matched a full 0.11.2 matrix and gate on the same fixtures. Sums of median reply sizes were 1,441 and 4,090 estimated tokens respectively. Catalog traffic is reported separately. The comparison measures two workflows. It cannot isolate the effect of this update alone.
+
+| Five small projects, independent sessions | Estimated text tokens |
+|---|---:|
+| Read all sources without PlayerMind | 3,654 |
+| Read selected files without PlayerMind | 3,493 |
+| Concise analysis only | 1,568 |
+| First use with two tool schemas | 2,694 |
+| First use with full catalog each time | 21,151 |
+
+These estimates use text length divided by four. The complete catalog can cost much more than reading small projects directly. No model requests, Studio tests or billing API calls were made.
+
+The scan benchmark replicated eight simulator scripts in 125 groups with one Rojo file. Medians of five paired samples after warm-up were 634.09 and 704.95 ms cold, 135.86 and 144.41 ms warm for 0.11.2 and 0.12.0 respectively. The new medians were higher in this run. Timing varied considerably. This benchmark measures indexing and analysis without the Autopilot decision step.
+
+Reproduce with `node scripts/token-bench.mjs --json`, `node scripts/autopilot-bench.mjs <built-0.11.2-directory>` and `node scripts/speed-bench.mjs <built-0.11.2-directory> .`. The timing scripts use synthetic projects and temporary directories. The decision tests use simulated Studio records to check evidence handling.
+
 ## 0.11.0 Autopilot
 
 On the simulator fixture, seven successive reviews refreshed 67 of 133 possible journey/profile pairs. The 0.10.0 comparison ran a complete matrix and gate for each step. The new review returned a shorter summary and used a shared scan. It matched the previous gate decision and the level, modeled outcome and time to first item for every refreshed pair. It caught the missing save handler and reported that the warning disappeared after restoration.

@@ -1,0 +1,519 @@
+{
+  "version": "0.12.0",
+  "prior": "0.11.2",
+  "node": "v24.22.3",
+  "platform": "linux",
+  "initial": {
+    "tools": 3,
+    "tokens": 306
+  },
+  "method": "Five alternating rounds. Synthetic simulator edits. Matrix plus gate against incremental review. Matched gate and all recomputed estimates. Reply characters / 4. Catalog costs separate. No model or Studio.",
+  "medians": [
+    {
+      "step": "baseline",
+      "pairs": 19,
+      "matrixMs": 39.59,
+      "autoMs": 26.18,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "pairs": 0,
+      "matrixMs": 34.7,
+      "autoMs": 17.93,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "pairs": 5,
+      "matrixMs": 30.2,
+      "autoMs": 23.44,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "pairs": 8,
+      "matrixMs": 27.02,
+      "autoMs": 21.2,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "pairs": 8,
+      "matrixMs": 28.61,
+      "autoMs": 18.9,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "pairs": 8,
+      "matrixMs": 25.32,
+      "autoMs": 17.95,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "pairs": 19,
+      "matrixMs": 33.32,
+      "autoMs": 19.49,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    }
+  ],
+  "samples": [
+    {
+      "step": "baseline",
+      "matrix": 99.02,
+      "auto": 69.85,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "matrix": 46.75,
+      "auto": 34.82,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "pairs": 0,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "matrix": 54.48,
+      "auto": 48.11,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "pairs": 5,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "matrix": 48.63,
+      "auto": 44.47,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "matrix": 35.86,
+      "auto": 21.32,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "matrix": 51.57,
+      "auto": 21.36,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "matrix": 33.32,
+      "auto": 19.42,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "baseline",
+      "matrix": 70.91,
+      "auto": 34.08,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "matrix": 34.92,
+      "auto": 47.92,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "pairs": 0,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "matrix": 30.2,
+      "auto": 26.63,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "pairs": 5,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "matrix": 27.02,
+      "auto": 21.2,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "matrix": 32.18,
+      "auto": 18.9,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "matrix": 23.45,
+      "auto": 16.45,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "matrix": 35.04,
+      "auto": 19.49,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "baseline",
+      "matrix": 39.59,
+      "auto": 26.18,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "matrix": 32.06,
+      "auto": 17.93,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "pairs": 0,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "matrix": 32.38,
+      "auto": 14.93,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "pairs": 5,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "matrix": 25.45,
+      "auto": 20.3,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "matrix": 28.61,
+      "auto": 16.44,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "matrix": 25.32,
+      "auto": 27.43,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "matrix": 34.92,
+      "auto": 24.8,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "baseline",
+      "matrix": 30.75,
+      "auto": 19.2,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "matrix": 25.18,
+      "auto": 10.48,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "pairs": 0,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "matrix": 21.78,
+      "auto": 13.9,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "pairs": 5,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "matrix": 23.31,
+      "auto": 13.34,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "matrix": 24.83,
+      "auto": 17.65,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "matrix": 23.66,
+      "auto": 16.17,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "matrix": 23.42,
+      "auto": 16.16,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "baseline",
+      "matrix": 34.94,
+      "auto": 18.34,
+      "matrixTokens": 585,
+      "autoTokens": 237,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    },
+    {
+      "step": "unchanged",
+      "matrix": 34.7,
+      "auto": 15.53,
+      "matrixTokens": 585,
+      "autoTokens": 135,
+      "pairs": 0,
+      "catalog": {
+        "tools": 5,
+        "tokens": 644
+      }
+    },
+    {
+      "step": "save",
+      "matrix": 27.65,
+      "auto": 23.44,
+      "matrixTokens": 585,
+      "autoTokens": 182,
+      "pairs": 5,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "regression",
+      "matrix": 28.09,
+      "auto": 22.47,
+      "matrixTokens": 585,
+      "autoTokens": 193,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "repair",
+      "matrix": 23.4,
+      "auto": 28.8,
+      "matrixTokens": 585,
+      "autoTokens": 185,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1349
+      }
+    },
+    {
+      "step": "audio",
+      "matrix": 33.72,
+      "auto": 17.95,
+      "matrixTokens": 585,
+      "autoTokens": 195,
+      "pairs": 8,
+      "catalog": {
+        "tools": 10,
+        "tokens": 1504
+      }
+    },
+    {
+      "step": "price",
+      "matrix": 24.71,
+      "auto": 21.92,
+      "matrixTokens": 580,
+      "autoTokens": 314,
+      "pairs": 19,
+      "catalog": {
+        "tools": 13,
+        "tokens": 1884
+      }
+    }
+  ]
+}

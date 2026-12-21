@@ -178,7 +178,7 @@ export const TOOLS = [
     {
         name: "playermind_autopilot",
         title: "PlayerMind Autopilot",
-        description: "Automatically check Roblox edits and select retests. No execution. Focus live for Studio tools, all for every tool.",
+        description: "Rank next actions from edits, current tests, Studio coverage and purchase pacing. No execution. Focus live for Studio tools, all for every tool.",
         inputSchema: obj({
             focus: s("Extra checks", { enum: [...focuses] }),
             mode: s("Detail budget", { enum: ["opus", "sonnet"] }),

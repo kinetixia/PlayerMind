@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Select the next check and relevant adaptive MCP tool using current test results, affected mechanics and missing Studio coverage. Show the decision, reason, target and verification step.
+- Compare first-purchase timing across edits for the same profile and item. Show the modeled balance at the patience window and withhold the amount when confidence is low.
+- Check current observed purchase times against the discrete model without rewriting game data or profiles.
+
 ## 0.11.2
 
 - Follow simple receipt, leave and shutdown callbacks through up to six same-file calls. Distinguish reading an ID, indexing an in-memory table and referencing the ID in an update. Show unresolved handlers explicitly.

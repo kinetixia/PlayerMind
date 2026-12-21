@@ -4,6 +4,14 @@ PlayerMind is a Claude Code plugin that helps Roblox creators check how differen
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
+## Adaptive decisions in 0.12.0
+
+`/playermind:autopilot` chooses a next step, explains the evidence and gives a check. It uses current test and Studio records, source changes, the requested focus, profile coverage and the cost of the first upgrade. An incomplete scan leads to diagnostics. A current failure takes precedence over an offline estimate. After a successful live run the next review can choose a different uncovered profile. A normal shop run cannot verify durable grants.
+
+The CLI JSON fields `decision`, `pace` and `timing` show the target, alternatives, profile changes and discrepancies. Local Autopilot state retains a numeric first-purchase estimate per hashed item and profile identity. An edit sequence keeps the earlier estimate until the next manual check. Changes to the item identity or profile start a fresh comparison.
+
+To check model assumptions, record `secondsToFirstItem` on a successful Studio first-upgrade run with actual observations. Autopilot compares a current, unmodified run with the discrete model. A gap larger than the maximum of two seconds, one action interval and 20% of model time prompts a review of inputs and unlocks. This heuristic never changes game prices, profile assumptions or the release gate. Historical evidence from a changed project is excluded.
+
 ## Reading payment and save evidence
 
 A purchase ID in a log provides no protection against duplicate grants. `/playermind:security` distinguishes a read, an in-memory record and a reference in `UpdateAsync`. The index records simple matching checks and marks in `contracts.receipts`. Durability stays `NOT_VERIFIED` until tested independently. The analysis follows direct calls up to six levels in one file. Dynamic dispatch, cross-module receipt handling and synchronization can remain unresolved.
