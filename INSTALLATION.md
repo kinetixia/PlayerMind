@@ -100,7 +100,7 @@ Set `PLAYERMIND_OFFLINE=1` to prevent all standalone update requests, including 
 
 ### Release channel and trust
 
-The client only reads the official `kinetixia/PlayerMind` repository on `raw.githubusercontent.com` over HTTPS. The manifest `updates/stable.json` is generated locally by `npm run build`. A maintainer publishes it in the same commit as the compiled runtime, skills, plugin manifests, package metadata, licence and icon. The client verifies SHA-256 digests, sizes, required paths, static imports and version consistency before activating a staged copy. No package manager, Git operation or install script is run on the client.
+The client only reads the official `kinetixia/PlayerMind` repository on `raw.githubusercontent.com` over HTTPS. The manifest `updates/runtime.json` is generated locally by `npm run build`. It covers the compiled runtime, skills, plugin manifests, package metadata and licence. The compatibility index `updates/stable.json` lets launchers through 0.11.0 reuse the icon already present in those installations. If that local file was removed or altered, install a fresh copy from `main`. Current installations use no bundled images. The client verifies SHA-256 digests, sizes, required paths, static imports and version consistency before activating a staged copy. No package manager, Git operation or install script is run on the client.
 
 This design trusts the official repository and the HTTPS connection. Checksums cannot protect against an attacker who controls both the manifest and the code. There is no separate publisher signature. Keep the channel disabled in environments requiring independent signatures. See [privacy](PRIVACY.md#optional-update-checks).
 

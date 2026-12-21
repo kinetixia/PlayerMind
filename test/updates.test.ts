@@ -14,7 +14,7 @@ import { REPO, fixture } from "./helpers.js";
 const [major, minor, patch] = ENGINE_VERSION.split(".").map(Number);
 const next = `${major}.${minor}.${patch! + 1}`;
 const newerRelease = `${major}.${minor! + 1}.0`;
-const installed = async () => parseManifest(await fs.readFile(path.join(REPO, "updates/stable.json")));
+const installed = async () => parseManifest(await fs.readFile(path.join(REPO, "updates/runtime.json")));
 
 async function laboratory(t: TestContext) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "pm-update-home-"));
@@ -35,7 +35,7 @@ async function laboratory(t: TestContext) {
       file.bytes = content.length;
       files.set(file.path, content);
     }
-    files.set("updates/stable.json", Buffer.from(JSON.stringify(m)));
+    files.set("updates/runtime.json", Buffer.from(JSON.stringify(m)));
     return m;
   }
   const load = async (name: string) => {
@@ -58,6 +58,15 @@ test("the published manifest covers the complete plugin runtime and excludes pro
   assert.ok(m.files.some((f) => f.path === "skills/updates/SKILL.md"));
   assert.ok(m.files.every((f) => !/node_modules|\.playermind\/|^test\/|^src\//.test(f.path)));
   await verifyRelease(REPO, m);
+});
+
+test("clean runtime excludes graphics and the legacy index reuses just the previous icon", async () => {
+  const clean = await installed();
+  assert.ok(clean.files.every(f => !f.path.startsWith("assets/") && !f.path.endsWith(".png")));
+  const old = JSON.parse(await fs.readFile(path.join(REPO, "updates/stable.json"), "utf8")) as Manifest;
+  assert.equal(old.version, clean.version);
+  assert.deepEqual(old.files.filter(f => f.path !== "assets/icon.png"), clean.files);
+  assert.deepEqual(old.files.filter(f => f.path === "assets/icon.png"), [{"path": "assets/icon.png", "bytes": 17857, "sha256": "209d8bf93d7c2c70f22d5a753d3633c5932be78fc809f5a7dc013ef53a1b707e"}]);
 });
 
 test("stable versions compare numerically and malformed, duplicate or unsafe entries fail closed", async () => {
@@ -122,7 +131,7 @@ test("incomplete or inconsistent downloads leave the active slot and the game in
   await assert.rejects(manager.run("apply"), /preserved/);
   const bad = await publish(newerRelease);
   bad.version = `${major}.${minor! + 1}.1`;
-  files.set("updates/stable.json", Buffer.from(JSON.stringify(bad)));
+  files.set("updates/runtime.json", Buffer.from(JSON.stringify(bad)));
   await assert.rejects(manager.run("apply"), /preserved/);
   assert.ok(!(await fs.readdir(dir)).some((name) => name.startsWith(".staging-") || name === releaseId(fake)));
   assert.deepEqual(await fs.readFile(source), before);
@@ -227,7 +236,7 @@ test("incomplete releases with matching file hashes are not activated", async (t
   const { manager, publish, files } = await laboratory(t);
   const m = await publish(next);
   m.files = m.files.filter((f) => f.path !== "dist/engine.js");
-  files.set("updates/stable.json", Buffer.from(JSON.stringify(m)));
+  files.set("updates/runtime.json", Buffer.from(JSON.stringify(m)));
   await assert.rejects(manager.run("apply"), /preserved/);
   assert.equal((await manager.status()).version, ENGINE_VERSION);
 });
@@ -235,7 +244,7 @@ test("incomplete releases with matching file hashes are not activated", async (t
 test("failed automatic checks retain the installation and wait one day before retrying", async (t) => {
   const { manager, files, requests, advance, publish } = await laboratory(t);
   await manager.run("enable");
-  files.delete("updates/stable.json");
+  files.delete("updates/runtime.json");
   await assert.rejects(manager.run("auto"), /preserved/);
   await publish(next);
   const unchanged = await manager.run("auto");
@@ -255,8 +264,7 @@ test("managed updates reject extra root files and a linked assets directory", as
   assert.equal((await manager.status()).version, next);
   if (process.platform !== "win32") {
     const assets = path.join(target.root, "assets");
-    await fs.rename(assets, assets + ".old");
-    await fs.rename(assets + ".old", path.join(manager.directory, "moved-assets"));
+    await fs.mkdir(path.join(manager.directory, "moved-assets"));
     await fs.symlink(path.join(manager.directory, "moved-assets"), assets, "dir");
     assert.equal((await manager.status()).version, ENGINE_VERSION);
   }
@@ -273,7 +281,7 @@ test("inconsistent launch arguments fail even if the manifest matches the files"
   const entry = manifest.files.find((f) => f.path === name)!;
   entry.bytes = content.length;
   entry.sha256 = sha256(content);
-  files.set("updates/stable.json", Buffer.from(JSON.stringify(manifest)));
+  files.set("updates/runtime.json", Buffer.from(JSON.stringify(manifest)));
   await assert.rejects(manager.run("apply"), /preserved/);
   assert.equal((await manager.status()).version, ENGINE_VERSION);
 });

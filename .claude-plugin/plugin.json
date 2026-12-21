@@ -1,7 +1,7 @@
 {
   "name": "playermind",
   "displayName": "Roblox PlayerMind",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Automatically review Roblox changes, select player journey checks, inspect UI and sound, and verify fixes with local evidence.",
   "author": {
     "name": "Kinetixia",
@@ -9,7 +9,6 @@
   },
   "repository": "https://github.com/kinetixia/playermind",
   "license": "MIT",
-  "icon": "./assets/icon.png",
   "keywords": [
     "roblox",
     "luau",

@@ -4,8 +4,6 @@ PlayerMind is a Claude Code plugin that helps Roblox creators check how differen
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
-![Friction map](docs/friction-map.png)
-
 ## What it does today
 
 | You ask | PlayerMind does | How sure it is |

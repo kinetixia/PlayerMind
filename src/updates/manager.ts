@@ -9,7 +9,7 @@ import { ENGINE_VERSION } from "../version.js";
 import { manifestLimit, newer, parseManifest, releaseId, stableVersion, verifyRelease, type Manifest } from "./manifest.js";
 
 const origin = "https://raw.githubusercontent.com/kinetixia/PlayerMind/main/";
-const manifestName = "updates/stable.json";
+const manifestName = "updates/runtime.json";
 const DAY = 86_400_000;
 type Download = (file: string, limit: number, signal: AbortSignal) => Promise<Buffer>;
 type Slot = { version: string; id: string };
@@ -72,7 +72,7 @@ export class Updates {
   private async verify(s: Slot) {
     const dir = this.slot(s);
     if (!await folder(dir, false)) throw new Error("Missing runtime folder.");
-    const allowed = new Set([".claude-plugin", "LICENSE", "assets", "dist", "manifest.json", "package.json", "skills"]);
+    const allowed = new Set([".claude-plugin", "LICENSE", "dist", "manifest.json", "package.json", "skills"]);
     if ((await fs.readdir(dir)).some((name) => !allowed.has(name))) throw new Error("Unexpected content in managed release.");
     const manifest = parseManifest(await readFileNoFollow(path.join(dir, "manifest.json"), manifestLimit));
     if (releaseId(manifest) !== s.id || manifest.version !== s.version) throw new Error("Unexpected release identifier.");

@@ -6,7 +6,7 @@ import { sha256, stableStringify } from "../util/hash.js";
 
 export interface Entry { path: string; bytes: number; sha256: string }
 export interface Manifest { format: 1; name: "playermind"; version: string; files: Entry[] }
-const required = ["package.json", "LICENSE", "assets/icon.png", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+const required = ["package.json", "LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
   "dist/cli.js", "dist/mcp/server.js", "dist/version.js", "skills/start/SKILL.md"];
 export const manifestLimit = 100_000;
 const maxFile = 1_000_000;
@@ -60,7 +60,7 @@ export async function collectManifest(root: string, version: string): Promise<Ma
     if (!stat.isFile() || (!allowed.test(name) && !required.includes(name))) throw new Error("Unexpected file in plugin runtime.");
     paths.push(name);
   }
-  for (const name of [".claude-plugin", "LICENSE", "assets", "dist", "package.json", "skills"]) await visit(name);
+  for (const name of [".claude-plugin", "LICENSE", "dist", "package.json", "skills"]) await visit(name);
   const names = new Set(paths);
   for (let i = 0; i < paths.length; i += 10) {
     files.push(...await Promise.all(paths.slice(i, i + 10).map(async (name) => {

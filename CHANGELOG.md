@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- Removed the README screenshot and plugin icon. New installs use an image-free runtime index. Older standalone launchers reuse their existing icon when updating.
+
 ## 0.11.0
 
 - Added `/playermind:autopilot`, `playermind_autopilot` and CLI `autopilot`. The first review checks all recommended pairs. Later checks use code dependencies, changed inputs and profile fingerprints. Partial scans preserve the previous baseline.

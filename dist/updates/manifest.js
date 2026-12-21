@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { readFileNoFollow, resolveInside } from "../util/fsSafe.js";
 import { sha256, stableStringify } from "../util/hash.js";
-const required = ["package.json", "LICENSE", "assets/icon.png", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
+const required = ["package.json", "LICENSE", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json",
     "dist/cli.js", "dist/mcp/server.js", "dist/version.js", "skills/start/SKILL.md"];
 export const manifestLimit = 100_000;
 const maxFile = 1_000_000;
@@ -61,7 +61,7 @@ export async function collectManifest(root, version) {
             throw new Error("Unexpected file in plugin runtime.");
         paths.push(name);
     }
-    for (const name of [".claude-plugin", "LICENSE", "assets", "dist", "package.json", "skills"])
+    for (const name of [".claude-plugin", "LICENSE", "dist", "package.json", "skills"])
         await visit(name);
     const names = new Set(paths);
     for (let i = 0; i < paths.length; i += 10) {

@@ -16,7 +16,7 @@ test("plugin manifest, marketplace and MCP entry point are consistent", async ()
   assert.equal(server.command, "node");
   const entry = server.args[0].replace("${CLAUDE_PLUGIN_ROOT}", REPO);
   await fs.access(entry);
-  await fs.access(path.join(REPO, manifest.icon));
+  assert.equal(manifest.icon, undefined);
   const market = JSON.parse(await fs.readFile(path.join(REPO, ".claude-plugin", "marketplace.json"), "utf8"));
   assert.equal(market.plugins[0].name, manifest.name);
   assert.equal(market.plugins[0].version, manifest.version);

@@ -1,17 +1,17 @@
 {
   "format": 1,
   "name": "playermind",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "files": [
     {
       "path": ".claude-plugin/marketplace.json",
       "bytes": 498,
-      "sha256": "1e8cbd0c76f137a0159c835acc2d50b7e0a5ce49987b64d017faff9b1a34229d"
+      "sha256": "367bbabbdd7407a11720cb8d7dca9d0a267604bfd693b4e887ef0d69903b850e"
     },
     {
       "path": ".claude-plugin/plugin.json",
-      "bytes": 698,
-      "sha256": "baf7025c0ea9c7ebcc9fa9ac6a3cbcf6645efea99a3eb191b03d1c8f9faf2180"
+      "bytes": 667,
+      "sha256": "a7b193ec7c7bf42b531e2f77c3138792121a979ad956311746d053667c2d1d76"
     },
     {
       "path": "LICENSE",
@@ -255,13 +255,13 @@
     },
     {
       "path": "dist/updates/manager.js",
-      "bytes": 14117,
-      "sha256": "37cc698c8771c4a76220d603f1b1c8ae1092eda883e43af842d8c538e4ab6279"
+      "bytes": 14108,
+      "sha256": "390352703cce3d9400736d2da5388b93cad64cc98702edfb17f1f39e56883a5d"
     },
     {
       "path": "dist/updates/manifest.js",
-      "bytes": 5776,
-      "sha256": "0f900020d7b60c3a79a1d8e187e146c495e6c9e4c36c0e1eb94da19f7c9b2b05"
+      "bytes": 5747,
+      "sha256": "af032eb6559b22c8322d463ddd414ea9efa81331c4eb211d3a9d19125b5f3c09"
     },
     {
       "path": "dist/util/fsSafe.js",
@@ -286,7 +286,7 @@
     {
       "path": "dist/version.js",
       "bytes": 129,
-      "sha256": "307280b1d246cb33f3fa42ca56f57b23b71616f2574e32c52f0e7db913248185"
+      "sha256": "1d17d521d9bcb1498e9a43959fd764f2f9217a6b6e9ce199122b8db172e9c916"
     },
     {
       "path": "dist/workspace.js",
@@ -296,7 +296,7 @@
     {
       "path": "package.json",
       "bytes": 1044,
-      "sha256": "b116778106844b644e49a452c65a14c86ede7b7c57801450a3404fb1848650e3"
+      "sha256": "1495f323987dafee3e4031fe0ea8c741adc81d3b1837de0c0bc25b6e11c21226"
     },
     {
       "path": "skills/agents/SKILL.md",
