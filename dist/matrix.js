@@ -14,7 +14,8 @@ function check(values, available, label) {
 }
 function describe(run, journey, executed) {
     const relevant = executed.filter((e) => e.journey === run.journeyId && e.profile === run.profileId);
-    const evidence = (level) => relevant.find((r) => r.level === level)?.status ?? "NOT_VERIFIED";
+    // A pair can have current runs on several devices or player counts. Show the worst one.
+    const evidence = (level) => ["FAIL", "BLOCKED", "PASS"].find((s) => relevant.some((r) => r.level === level && r.status === s)) ?? "NOT_VERIFIED";
     const observation = run.observations.find((o) => o.data?.findingId && /^(HIGH|CRITICAL)/.test(o.summary))
         ?? run.observations.find((o) => o.source === "economy-model" || o.source === "code-contract");
     return {

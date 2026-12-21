@@ -63,7 +63,10 @@ export async function analyzeProject(root, files, opts = {}) {
     }
     mappings.sort((a, b) => b.fsPath.length - a.fsPath.length);
     const luau = files.filter((f) => f.kind === "luau" || f.kind === "test");
-    if (mappingSource === "none" && luau.some((f) => f.path.startsWith("src/"))) {
+    if (opts.studio) {
+        mappingSource = "studio";
+    }
+    else if (mappingSource === "none" && luau.some((f) => f.path.startsWith("src/"))) {
         mappings = DEFAULT_TEMPLATE_MAPPINGS;
         mappingSource = "default-template-guess";
         unknowns.push("No Rojo project file found; instance paths are guessed from the default Rojo template (src/server, src/client, src/shared).");
@@ -96,8 +99,8 @@ export async function analyzeProject(root, files, opts = {}) {
             }
         }
         if (f.kind === "luau" || f.kind === "test") {
-            const ip = instancePathFor(f.path, mappings);
-            const st = scriptTypeOf(f.path);
+            const ip = f.instance?.path ?? instancePathFor(f.path, mappings);
+            const st = f.instance?.type ?? scriptTypeOf(f.path);
             if (ip)
                 rec.instancePath = ip;
             rec.scriptType = st;
@@ -130,8 +133,9 @@ export async function analyzeProject(root, files, opts = {}) {
     }
     // instance path -> file
     const byInstance = new Map();
+    // Studio allows siblings with the same name. Indexing returns the first one.
     for (const r of records)
-        if (r.instancePath)
+        if (r.instancePath && !(opts.studio && byInstance.has(r.instancePath)))
             byInstance.set(r.instancePath, r.path);
     // a file can be synced to more than one place (a shared folder AND an explicit node)
     for (const r of records)
@@ -185,6 +189,12 @@ export async function analyzeProject(root, files, opts = {}) {
                         edge.status = "resolved";
                         edge.resolvedTo = hit;
                     }
+                    else if (mappingSource === "studio") {
+                        // Every script is listed, so a missing sibling of a known script is a broken
+                        // reference. Anything else can be a package or created while the game runs.
+                        edge.status = segs.length > 1 && instancePrefixes.has(segs.slice(0, -1).join(".")) ? "unresolved" : "external";
+                        edge.resolvedTo = target;
+                    }
                     else if (mappingSource === "rojo" && mappedRoots.some((root) => target.startsWith(root + ".") && root.length > 0)) {
                         // Inside a Rojo-managed folder but nothing maps there. Only call it broken
                         // when the folder that should hold it is really in this checkout;
@@ -225,7 +235,7 @@ export async function analyzeProject(root, files, opts = {}) {
     if (!economy)
         unknowns.push("No economy constants (prices, rewards) found in data modules; first-upgrade timing cannot be computed.");
     if (records.filter((r) => r.kind === "luau").length === 0)
-        unknowns.push("No Luau source files found. Studio-only projects need the Roblox Studio MCP to inspect scripts.");
+        unknowns.push("No Luau source files found. For a Studio-only project open the place in Roblox Studio with its MCP server enabled and use playermind_studio.");
     const index = {
         engineVersion: ENGINE_VERSION,
         root: ".",

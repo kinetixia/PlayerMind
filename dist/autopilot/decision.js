@@ -63,7 +63,7 @@ export function decide(input) {
             { journey: failed.journey, profile: failed.profile } : undefined;
         const live = failed.level === "C-live";
         return { action: blocked ? "unblock" : "review-failure", tool: blocked ? "doctor" : "memory", target,
-            reason: `A current ${live ? "Studio run" : "project test"} ${blocked ? "was blocked" : "failed"}. This takes precedence over offline estimates.`,
+            reason: `A current ${live ? `Studio run${failed.conditions ? ` (${failed.conditions})` : ""}` : "project test"} ${blocked ? "was blocked" : "failed"}. This takes precedence over offline estimates.`,
             next: blocked ? "Restore the missing test capability before changing game logic." : "Read the recorded failure and isolate the first step that diverged.",
             verify: live ? "Repeat that exact journey and profile under the same conditions." : "Recheck the same trusted test when authorized. A Studio estimate cannot clear a test failure." };
     }

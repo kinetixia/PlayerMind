@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.11.0_
+_Applies to version 0.15.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -43,6 +43,14 @@ An installation-specific directory under `~/.playermind-updates/` contains updat
 ## What goes to Claude
 
 When Claude calls a PlayerMind tool, the tool's text result (summaries, `file:line` pointers, findings) is sent to Claude as part of the conversation, the same as any other Claude Code tool output. PlayerMind keeps those results small and redacts credential-looking values in observations and test output.
+
+## Reading from Roblox Studio
+
+- PlayerMind can connect to Roblox's Studio MCP server on your computer. It does this when you use a Studio action, start a live run, or analyse a project folder without Luau scripts. Set `PLAYERMIND_STUDIO=off` to prevent it, or `"source": "folder"` in `.playermind/config.json` to always use files.
+- It lists the names and place IDs of open windows and reads the scripts in the chosen place. With several windows open it can also list scripts and checksums in the others to find the right one. Plugins, CoreGui and Studio settings are not read.
+- Script text stays in the memory of the running process. PlayerMind saves the same extracted facts as for files on disk, plus the place name, place ID and one hash of the code. It never writes the scripts to your project and doesn't cache them.
+- During a playtest it reads the number of players, screen size, input types, graphics quality, leaderstat values and Tool counts. It doesn't read player names or IDs.
+- If you also use RoCore, the two plugins exchange run IDs, device and player counts, a code hash and timing numbers through `.playermind/playtest.json` and `.rocore/playtests/`.
 
 ## Live playtests
 

@@ -323,6 +323,26 @@ Every review refreshes static checks and assesses current release evidence. Only
 
 **Limits** include dynamic Luau dependencies, Studio-only assets and behavior outside the source model. Changes without a known area cause a broad refresh. Use `all` after a large refactor. Counts of findings that disappear reflect changes to static evidence. Review missing coverage and confirm important fixes with an actual test. Autopilot never executes project commands, even trusted ones, and never opens Studio or reads captures automatically. Use the existing experiment workflow for requested tests and Studio access.
 
+## 20. Open Studio project
+
+`/playermind:studio` finds the open place that belongs to your project. It uses your selection first, then a Rojo place ID, identical scripts, the project name and the active window. If nothing points to a single place, it lists them and stops.
+
+```sh
+playermind studio                          # which place is open, and does it match the folder
+playermind studio analyze                  # read its scripts into memory and analyse them
+playermind studio --studio "My Game"       # choose a place by name, place ID or Studio ID
+playermind friction --source studio        # run any command on the code in Studio
+playermind experiment J-first-upgrade first-time --level C --device phone --players 2
+playermind studio observe run-...          # record players, device, balances and screen checks
+```
+
+- **No export needed.** A folder without Luau scripts is analysed straight from Studio. Set `"source"` in `.playermind/config.json` to `"studio"` or `"folder"` to always use one of them. Source paths then start with `studio/` and name instances. Commands that compare Git revisions or worktrees still need files.
+- **Same code check.** With scripts on disk, PlayerMind compares each one to its copy in Studio and names the differences. A live run on different code ends as inconclusive, even if it was reported as a pass.
+- **Device and players.** A phone, tablet, gamepad or multiplayer run passes only if an observation shows that setup. The gate lists these runs separately from solo desktop runs. Device simulation changes the screen and input, not the hardware.
+- **With RoCore.** During a live run `rocore_studio` with `measure` saves frame timing for that run. PlayerMind adds it when the run is observed or finished. Slow frames show up as a finding with the journey where they happened. A p95 above twice the budget also holds the release gate.
+
+The connection was tested against a simulated Studio and the official Luau runtime. It still needs a check in Roblox Studio itself. The [test scenarios](docs/STUDIO-TESTS-PL.md) (in Polish) cover solo, multiplayer and mobile.
+
 ## Profiles
 
 ```

@@ -30,6 +30,8 @@ export const ALWAYS_SKIP_DIRS = new Set([
   "node_modules",
   ".playermind",
   ".playermind-updates",
+  ".rocore",
+  ".rocore-updates",
   "Packages",
   "DevPackages",
   "ServerPackages",

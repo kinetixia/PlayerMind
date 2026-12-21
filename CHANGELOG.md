@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.0
+
+- Added `/playermind:studio`, `playermind_studio` and CLI `studio`. PlayerMind finds the open Roblox Studio place for the project by selection, place ID, identical scripts, name or active window. It stops and lists the places when none clearly fits.
+- Analyse a game without exporting scripts. A folder without Luau scripts, `--source studio` or `"source": "studio"` reads the open place into memory. Script text is never written to disk.
+- Compare the folder with the code in Studio before a live run. A run on different code can no longer end as a pass.
+- Live runs accept `device` and `players`. Mobile, gamepad and multiplayer runs need an observation that shows that setup, and the gate lists them separately.
+- `playermind_studio` with `observe` records players, device, balances, Tool counts and screen checks for a run.
+- Work with RoCore 0.6.0 during a playtest. Its frame timing joins the same run, and slow frames become a finding tied to the journey.
+- Fixed the live plan for current Studio versions, which need a `studio_id` in every call.
+- Fixed RoCore's files being read as project data. Each measurement made earlier live runs stale.
+- The Studio connection was tested against a simulated Studio and the official Luau runtime. It still needs a check in Roblox Studio itself.
+
 ## 0.14.0
 
 - Preserve typed signal, callback and table aliases. Resolve references to stable local functions and stop on ambiguous or mutated bindings.

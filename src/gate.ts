@@ -1,6 +1,7 @@
 // An offline release checklist. Evaluate existing evidence only. No command execution.
 import { Engine } from "./engine.js";
 import type { OpResult } from "./ops.js";
+import { conditionsOf } from "./engine.js";
 import type { ExperimentRun, Finding, Journey, ProjectIndex, Severity } from "./types.js";
 import { verificationOf } from "./report/verdict.js";
 import { loadProfiles } from "./profiles/index.js";
@@ -17,7 +18,8 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
   if (!input.index.stats.luauFiles) gaps.push("No Luau sources analysed.");
   if (profileErrors.length) gaps.push(`${profileErrors.length} profile(s) could not be loaded.`);
   const blockers = input.findings
-    .filter((f) => f.level !== "C-live" && f.provenance.status !== "hypothetical" && rank.indexOf(f.severity) <= cutoff)
+    // Failed live runs are counted below. Slow frames in a passed run have no other place.
+    .filter((f) => (f.level !== "C-live" || f.rule === "live/slow-frames") && f.provenance.status !== "hypothetical" && rank.indexOf(f.severity) <= cutoff)
     .map((f) => ({ id: f.id, title: f.title, severity: f.severity, level: f.level, source: f.provenance.sources[0], retest: f.retest }));
   const stale = new Set(input.staleRuns);
   const latest = new Map<string, ExperimentRun>();
@@ -26,7 +28,7 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
     if (stale.has(r.id) || r.status === "awaiting-observations" || Object.keys(r.validity.overrides ?? {}).length) continue;
     const live = r.level === "C-live";
     if (!live && (r.level !== "B-deterministic" || !r.observations.some((o) => o.source.startsWith("test:")))) continue;
-    const key = JSON.stringify([r.journeyId, r.profileId, r.level]);
+    const key = JSON.stringify([r.journeyId, r.profileId, r.level, conditionsOf(r)]);
     // A blocked Studio attempt can have no observations. An inconclusive
     // retry cannot resolve a failure or provide new evidence of a pass.
     const prior = latest.get(key);
@@ -41,7 +43,7 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
     if (run.level === "B-deterministic" && status === "PASS") {
       for (const o of run.observations) if (o.source.startsWith("test:") && o.data?.passed === true) completedTests.add(o.source.slice(5));
     }
-    return { id: run.id, journey: run.journeyId, profile: run.profileId, level: run.level, status };
+    return { id: run.id, journey: run.journeyId, profile: run.profileId, level: run.level, status, ...(conditionsOf(run) ? { conditions: conditionsOf(run) } : {}) };
   });
   const failures = executed.filter((r) => r.status === "FAIL" || r.status === "BLOCKED");
   const missingCommands = tests.filter((name) => !completedTests.has(name));

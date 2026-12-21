@@ -6,7 +6,7 @@
 |---|---|---|
 | Claude Code | slash commands | CLI, desktop app or IDE extension |
 | Node.js 20 or newer | everything | PlayerMind's MCP server is plain Node with no runtime dependencies |
-| A Roblox project with scripts on disk | analysis | Rojo projects work best. Studio-only places need their scripts exported (for example with Rojo) |
+| A Roblox project with scripts on disk | analysis | Rojo projects work best. Studio-only places can be [read straight from Studio](#connect-roblox-studio) |
 | Git | `/playermind:compare` against revisions | optional |
 | Roblox Studio on Windows or macOS, with its MCP server turned on | live (level C) experiments only | optional |
 
@@ -46,13 +46,13 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 ## Smaller MCP catalog
 
-The default server exposes all 29 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
+The default server exposes all 30 tools. Set `PLAYERMIND_TOOLS=core` in the environment of the process that starts the MCP server to expose seven tools. Restart the server after changing the setting. For example, from a game directory with `PLUGIN` pointing to the plugin folder, use this POSIX shell command.
 
 ```sh
 PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
 ```
 
-Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. The optional `PLAYERMIND_TOOLS=studio` catalog includes those seven plus `profiles`, `doctor`, `experiment`, `memory`, `record_observation`, `finish_run`, `senses` and `friction`. Both limited catalogs reject calls outside their list. Unset the variable and restart for all tools, including command approvals. Claude Code may still show skills requiring other tools. The CLI always exposes the full command set.
+Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. The optional `PLAYERMIND_TOOLS=studio` catalog includes those seven plus `profiles`, `doctor`, `experiment`, `memory`, `record_observation`, `finish_run`, `senses`, `friction` and `studio`. Both limited catalogs reject calls outside their list. Unset the variable and restart for all tools, including command approvals. Claude Code may still show skills requiring other tools. The CLI always exposes the full command set.
 
 `PLAYERMIND_MODEL=sonnet` selects the compact Senses budget when a request omits `mode`. The default is `opus`. These settings control output only. Choose the active model in Claude Code. Live PlayerMind Senses checks rely on the connected Studio integration for game viewport captures and Client Luau. If either is missing, Claude can still inspect the data that is available. See [Player senses](USAGE.md#18-player-senses).
 
@@ -104,16 +104,21 @@ The client only reads the official `kinetixia/PlayerMind` repository on `raw.git
 
 This design trusts the official repository and the HTTPS connection. Checksums cannot protect against an attacker who controls both the manifest and the code. There is no separate publisher signature. Keep the channel disabled in environments requiring independent signatures. See [privacy](PRIVACY.md#optional-update-checks).
 
-## Connect Roblox Studio (optional, for live runs)
+<a id="connect-roblox-studio-optional-for-live-runs"></a>
 
-PlayerMind doesn't ship its own Studio bridge. It uses Roblox's official Studio MCP server:
+## Connect Roblox Studio
+
+PlayerMind uses Roblox's official Studio MCP server. You need it for places without exported scripts and for live runs.
 
 1. Install Roblox Studio and open your place.
 2. In Studio, open **Assistant**, then **... > Settings > MCP Servers** (**Manage MCP Servers** in older versions), and turn on **Enable Studio as MCP server**.
-3. Connect it to Claude Code. The easiest route is Roblox's own Claude Code plugin: run `/plugin`, search for **Roblox Studio** and install it.
-4. Ask Claude to "list my open Roblox Studio windows". If it names your place, live runs will work.
+3. Run `/playermind:studio`. It names the open place and why it was chosen. This is enough to analyse a game from Studio.
+4. For live runs connect the server to Claude Code too. The easiest route is Roblox's own Claude Code plugin: run `/plugin`, search for **Roblox Studio** and install it.
+5. Ask Claude to "list my open Roblox Studio windows". If it names your place, live runs will work.
 
-Studio's MCP server runs on your own computer, so live runs don't work from Claude on the web.
+PlayerMind opens its own read-only connection only while a tool needs it. It starts Roblox's launcher from its standard location and runs fixed scripts that ship with the plugin. Set `PLAYERMIND_STUDIO=off` to turn this connection off.
+
+Studio's MCP server runs on your own computer, so none of this works from Claude on the web. Roblox Studio needs Windows or macOS.
 
 ## Use without the plugin
 

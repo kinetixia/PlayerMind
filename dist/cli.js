@@ -11,6 +11,9 @@ import { opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperi
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
 import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
+import { opStudio, STUDIO_ACTIONS } from "./studio/ops.js";
+import { session } from "./studio/project.js";
+import { DEVICES } from "./experiments/playtest.js";
 import { opSenses } from "./senses/index.js";
 import { opMetrics } from "./metrics.js";
 import { ENGINE_VERSION } from "./version.js";
@@ -27,6 +30,8 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   journeys                      list evidence-grounded journeys
   profiles [--add file.json]    list profiles or add/override one
   experiment <journey> <profile> [--level auto|A|B|C] [--set key=value]... [--allow-exec] [--fresh]
+          [--device desktop|phone|tablet|gamepad] [--players 1..8]   setup of a level C run
+  studio [detect|analyze|observe RUN] [--studio NAME|ID]   find the open place, analyse it from memory, record live facts
   observe <run> --source S --summary TEXT [--data JSON]   record a live observation
   finish <run> <pass|fail|inconclusive|not-run> [--notes TEXT]
   compare --metric M --expect increase|decrease|change|no-change
@@ -49,7 +54,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   memory                        still-valid facts from earlier experiments
   status                        project, index and experiment status
   doctor                        diagnose setup
-Global: --root DIR  --json`;
+Global: --root DIR  --json  --source folder|studio (where scripts are read from)`;
 const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 export function parseArgs(argv) {
     const a = { _: [], flags: Object.create(null), multi: Object.create(null) };
@@ -97,7 +102,22 @@ export async function main(argv) {
     const root = path.resolve(str(args, "root") ?? process.cwd());
     let res;
     try {
+        const source = str(args, "source");
+        if (source !== undefined && cmd !== "observe") {
+            if (source !== "folder" && source !== "studio")
+                throw new Error("--source must be folder or studio");
+            session(root).source = source;
+            delete args.flags.source;
+        }
         switch (cmd) {
+            case "studio": {
+                const [action = "detect", runId] = rest;
+                if (!STUDIO_ACTIONS.some((a) => a === action) || action === "folder" || rest.length > 2 || (runId !== undefined) !== (action === "observe") || Object.keys(args.flags).some((k) => !["root", "json", "studio"].includes(k))) {
+                    throw new Error("Use studio [detect|analyze|observe RUN] [--studio NAME|ID] [--json].");
+                }
+                res = await opStudio(root, { action, studio: str(args, "studio"), runId });
+                break;
+            }
             case "updates": {
                 if (rest.length > 1 || Object.keys(args.flags).some((k) => !["root", "json"].includes(k)))
                     throw new Error("Use updates <action> [--json].");
@@ -143,7 +163,14 @@ export async function main(argv) {
                 const level = (str(args, "level") ?? "auto");
                 if (!["auto", "A", "B", "C"].includes(level))
                     throw new Error("--level must be auto, A, B or C");
-                res = await opExperiment(root, { journeyId, profileId, level, overrides: parseOverrides(args.multi.set ?? []), allowExec: !!args.flags["allow-exec"], fresh: !!args.flags.fresh });
+                const device = str(args, "device"), players = str(args, "players");
+                if (device !== undefined && !DEVICES.some((d) => d === device))
+                    throw new Error(`--device must be ${DEVICES.join(", ")}`);
+                if (players !== undefined && !/^[1-8]$/.test(players))
+                    throw new Error("--players must be 1 to 8");
+                if ((device || players) && level !== "C")
+                    throw new Error("--device and --players set up a live run. Add --level C.");
+                res = await opExperiment(root, { device: device, players: players === undefined ? undefined : Number(players), journeyId, profileId, level, overrides: parseOverrides(args.multi.set ?? []), allowExec: !!args.flags["allow-exec"], fresh: !!args.flags.fresh });
                 break;
             }
             case "observe": {

@@ -2,6 +2,8 @@
 // preserved baseline and a variant, then judge a stated hypothesis.
 // It never checks out branches or edits files.
 
+import { redact } from "../util/redact.js";
+import { studioSources } from "../studio/project.js";
 import * as path from "node:path";
 import { Engine, EngineError } from "../engine.js";
 import { analyzeProject, ProjectAnalysis, SourceFile } from "../analyze/project.js";
@@ -39,7 +41,7 @@ export interface CompareOptions {
   profiles?: string[];
 }
 
-export async function snapshot(engine: Engine, spec: string): Promise<{ label: string; pa: ProjectAnalysis; files: SourceFile[] }> {
+export async function snapshot(engine: Engine, spec: string): Promise<{ label: string; pa: ProjectAnalysis; files: SourceFile[]; studio?: boolean }> {
   const config = await engine.ws.config();
   const local = spec === "WORKTREE" || spec.startsWith("dir:");
   const dir = spec.startsWith("dir:") ? path.resolve(engine.ws.root, spec.slice(4)) : engine.ws.root;
@@ -47,10 +49,20 @@ export async function snapshot(engine: Engine, spec: string): Promise<{ label: s
   const source = local
     ? await sourcesFromDir(dir, config.exclude, config.maxFileBytes, config.readXml)
     : await sourcesFromGit(engine.ws.root, spec, config.exclude, config.maxFileBytes, config.readXml);
+  const live = spec === "WORKTREE" ? await studioSources(engine.ws.root, config, source.files.some((f) => f.kind === "luau"), () => engine.loadIndex()) : null;
+  if (live) {
+    const pa = await analyzeProject(dir, live.files, { studio: true, cache: live.cache, excluded: live.excluded, multiplierMode: config.multiplierMode, economyReview: config.economyReview });
+    return { label: `Studio place ${redact(live.info.name)}`, pa, files: live.files, studio: true };
+  }
   const { files, dataFiles, excluded } = source;
   const label = "label" in source ? source.label : spec === "WORKTREE" ? "working tree" : `directory ${spec.slice(4)}`;
   const pa = await analyzeProject(dir, files, { dataFiles, excluded, multiplierMode: config.multiplierMode, economyReview: config.economyReview });
   return { label, pa, files };
+}
+
+/** Paths in Studio and in the folder differ, so pairing them would report every finding as new. */
+export function sameSource(a: { studio?: boolean }, b: { studio?: boolean }) {
+  if (a.studio !== b.studio) throw new EngineError("This session reads scripts from Studio, which can't be compared with Git revisions or folders. Use playermind_studio with action folder, or compare a config value with set.");
 }
 
 export async function compare(engine: Engine, opts: CompareOptions): Promise<Comparison> {
@@ -60,6 +72,7 @@ export async function compare(engine: Engine, opts: CompareOptions): Promise<Com
   const variantSpec = opts.variant ?? "WORKTREE";
   const base = await snapshot(engine, baselineSpec);
   const vari = baselineSpec === variantSpec ? base : await snapshot(engine, variantSpec);
+  sameSource(base, vari);
   const config = await engine.ws.config();
   const { profiles } = await loadProfiles(engine.ws);
   const wanted = (opts.profiles?.length ? opts.profiles : ["first-time", "casual", "progression"]).map((id) => {

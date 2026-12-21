@@ -14,7 +14,7 @@
 
 ## Instalacja
 
-Zainstaluj **Node.js 20 lub nowszy**. Otwórz **Claude Code** w folderze projektu Roblox ze skryptami Luau na dysku. Jeśli cały projekt masz w Studio, najpierw wyeksportuj skrypty.
+Zainstaluj **Node.js 20 lub nowszy**. Otwórz **Claude Code** w folderze projektu Roblox. Jeśli skrypty masz tylko w Studio, nie musisz ich eksportować. Otwórz grę w Studio, wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**. PlayerMind przeczyta je prosto stamtąd.
 
 ```text
 /plugin marketplace add kinetixia/PlayerMind
@@ -49,6 +49,7 @@ Pierwszy zakup  ·  Profil nowego gracza
 | Co chcesz sprawdzić? | Polecenie |
 | --- | --- |
 | Co trzeba ponownie sprawdzić po zmianie kodu? | `/playermind:autopilot` |
+| Czy w Studio jest otwarty ten projekt i ta sama wersja kodu? | `/playermind:studio` |
 | Jak wygląda postęp graczy o różnym tempie gry? | `/playermind:matrix` |
 | Ile czasu zajmie uzbieranie na kolejne zakupy? | `/playermind:economy` |
 | Czy przycisk jest widoczny i słychać potwierdzenie? | `/playermind:senses live` |
@@ -68,6 +69,12 @@ Możesz też opisać cel własnymi słowami.
 - **HOLD** wskazuje przeszkodę w spełnieniu kryteriów wydania. Otwórz wskazany plik lub uzupełnij wymagany test i ponów sprawdzenie.
 
 </details>
+
+## Razem z RoCore
+
+Gdy masz obie wtyczki, w czasie testu na żywo [RoCore](https://github.com/kinetixia/RoCore) mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Każda wtyczka działa też osobno.
+
+Połączenie ze Studio zostało sprawdzone na symulacji. [Scenariusze testów w Studio](STUDIO-TESTS-PL.md) prowadzą krok po kroku przez test solo, multiplayer i mobile.
 
 ## Dalej
 

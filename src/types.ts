@@ -114,7 +114,8 @@ export type FrictionCategory =
   | "integrity"
   | "broken-reference"
   | "broken-mechanic"
-  | "data-loss-risk";
+  | "data-loss-risk"
+  | "performance";
 
 export interface Finding {
   id: string; // stable hash of rule + location
@@ -177,6 +178,8 @@ export interface EconomyExtras {
 export interface ProjectIndex {
   engineVersion: string;
   inputHash?: string;
+  /** set when the scripts came from an open Studio place instead of the folder */
+  studio?: { name: string; placeId?: number; codeRevision: string };
   xml?: import("./scan/xml.js").XmlSummary[];
   root: string;
   indexedAt: string;
@@ -323,10 +326,22 @@ export interface ExperimentRun {
   limitations: string[];
   /** for inconclusive runs: what would settle it */
   resolveBy?: string[];
-  environment: { platform: string; node: string; integration: string };
+  environment: { platform: string; node: string; integration: string; studio?: StudioLink };
   validity: Validity;
   /** present for live runs: the protocol Claude follows through Studio MCP */
   livePlan?: unknown;
+}
+
+/** The Studio place and code behind a live run, without its Studio instance ID or player names. */
+export interface StudioLink {
+  name: string;
+  placeId?: number;
+  /** fingerprint of every script in the place, shared with RoCore */
+  codeRevision: string;
+  /** analysed scripts whose text differs in Studio, so the playtest runs other code */
+  different: string[];
+  compared: number;
+  checkedAt: string;
 }
 
 export interface MemoryFact {

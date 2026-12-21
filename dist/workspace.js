@@ -51,6 +51,11 @@ export function validateConfig(raw) {
         }
         cfg.economyReview = review;
     }
+    if (r.source !== undefined) {
+        if (r.source !== "auto" && r.source !== "folder" && r.source !== "studio")
+            throw new ConfigError("source must be auto, folder or studio");
+        cfg.source = r.source;
+    }
     if (r.multiplierMode !== undefined) {
         if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {
             throw new ConfigError("multiplierMode must be auto, highest or stack");

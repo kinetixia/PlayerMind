@@ -18,6 +18,8 @@ export interface SourceFile {
   sha256: string;
   size: number;
   text?: string;
+  /** Known location and type of a script read from Studio. Files on disk get theirs from Rojo and the file name. */
+  instance?: { path: string; type: "server" | "client" | "module" };
 }
 
 export type AnalysisCache = Map<string, FileAnalysis>;
@@ -26,7 +28,7 @@ export interface ProjectAnalysis {
   index: ProjectIndex;
   analyses: FileAnalysis[];
   mappings: RojoMapping[];
-  mappingSource: "rojo" | "default-template-guess" | "none";
+  mappingSource: "rojo" | "default-template-guess" | "studio" | "none";
 }
 
 let analyzerFingerprint: string | null = null;
@@ -61,6 +63,8 @@ export async function analyzeProject(
     bytesRead?: number;
     /** loads text for files the scanner reused but the cache no longer holds */
     loadText?: (path: string) => Promise<string>;
+    /** the files are every script of an open Studio place */
+    studio?: boolean;
   } = {},
 ): Promise<ProjectAnalysis> {
   const unknowns: string[] = [];
@@ -94,7 +98,9 @@ export async function analyzeProject(
   }
   mappings.sort((a, b) => b.fsPath.length - a.fsPath.length);
   const luau = files.filter((f) => f.kind === "luau" || f.kind === "test");
-  if (mappingSource === "none" && luau.some((f) => f.path.startsWith("src/"))) {
+  if (opts.studio) {
+    mappingSource = "studio";
+  } else if (mappingSource === "none" && luau.some((f) => f.path.startsWith("src/"))) {
     mappings = DEFAULT_TEMPLATE_MAPPINGS;
     mappingSource = "default-template-guess";
     unknowns.push("No Rojo project file found; instance paths are guessed from the default Rojo template (src/server, src/client, src/shared).");
@@ -124,8 +130,8 @@ export async function analyzeProject(
       }
     }
     if (f.kind === "luau" || f.kind === "test") {
-      const ip = instancePathFor(f.path, mappings);
-      const st = scriptTypeOf(f.path);
+      const ip = f.instance?.path ?? instancePathFor(f.path, mappings);
+      const st = f.instance?.type ?? scriptTypeOf(f.path);
       if (ip) rec.instancePath = ip;
       rec.scriptType = st;
       if (f.kind === "luau") {
@@ -155,7 +161,8 @@ export async function analyzeProject(
 
   // instance path -> file
   const byInstance = new Map<string, string>();
-  for (const r of records) if (r.instancePath) byInstance.set(r.instancePath, r.path);
+  // Studio allows siblings with the same name. Indexing returns the first one.
+  for (const r of records) if (r.instancePath && !(opts.studio && byInstance.has(r.instancePath))) byInstance.set(r.instancePath, r.path);
   // a file can be synced to more than one place (a shared folder AND an explicit node)
   for (const r of records) for (const ip of allInstancePathsFor(r.path, mappings)) if (!byInstance.has(ip)) byInstance.set(ip, r.path);
   // JSON/TOML modules and model files are instances too (require(script.Parent.Config) can be Config.json)
@@ -198,6 +205,11 @@ export async function analyzeProject(
           if (hit) {
             edge.status = "resolved";
             edge.resolvedTo = hit;
+          } else if (mappingSource === "studio") {
+            // Every script is listed, so a missing sibling of a known script is a broken
+            // reference. Anything else can be a package or created while the game runs.
+            edge.status = segs.length > 1 && instancePrefixes.has(segs.slice(0, -1).join(".")) ? "unresolved" : "external";
+            edge.resolvedTo = target;
           } else if (mappingSource === "rojo" && mappedRoots.some((root) => target.startsWith(root + ".") && root.length > 0)) {
             // Inside a Rojo-managed folder but nothing maps there. Only call it broken
             // when the folder that should hold it is really in this checkout;
@@ -235,7 +247,7 @@ export async function analyzeProject(
 
   if (!mechanics.some((m) => m.kind === "currency")) unknowns.push("No currency leaderstat detected; economy journeys may not apply or currency is stored elsewhere (e.g. attributes or a data module).");
   if (!economy) unknowns.push("No economy constants (prices, rewards) found in data modules; first-upgrade timing cannot be computed.");
-  if (records.filter((r) => r.kind === "luau").length === 0) unknowns.push("No Luau source files found. Studio-only projects need the Roblox Studio MCP to inspect scripts.");
+  if (records.filter((r) => r.kind === "luau").length === 0) unknowns.push("No Luau source files found. For a Studio-only project open the place in Roblox Studio with its MCP server enabled and use playermind_studio.");
 
   const index: ProjectIndex = {
     engineVersion: ENGINE_VERSION,

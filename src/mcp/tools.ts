@@ -12,6 +12,8 @@ import { ENGINE_VERSION } from "../version.js";
 import { opAutopilot } from "../autopilot/index.js";
 import { focuses } from "../autopilot/plan.js";
 import { opGate } from "../gate.js";
+import { opStudio, STUDIO_ACTIONS } from "../studio/ops.js";
+import { DEVICES, type Device } from "../experiments/playtest.js";
 import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
 import type { LevelRequest } from "../engine.js";
@@ -117,6 +119,8 @@ export const TOOLS: ToolDef[] = [
         overrides: numMap("Economy parameter overrides for a what-if run: reward, start, passive, or an item path like Upgrades[1].Price"),
         allow_exec: b("Allow running the test commands from .playermind/config.json (creator approval required)"),
         fresh: b("Bypass reuse"), full: b("Show full offline details"),
+        device: s("Live runs: simulated device, default desktop", { enum: [...DEVICES] }),
+        players: { type: "integer", minimum: 1, maximum: 8, description: "Live runs: players in the session" },
       },
       ["journey_id", "profile_id"],
     ),
@@ -130,7 +134,16 @@ export const TOOLS: ToolDef[] = [
         overrides: (a.overrides as Record<string, number>) ?? {},
         allowExec: a.allow_exec === true,
         fresh: a.fresh === true, brief: a.full !== true,
+        device: a.device as Device | undefined, players: a.players as number | undefined,
       }),
+  },
+  {
+    name: "playermind_studio",
+    title: "Open Studio project",
+    description: "Find the open Roblox Studio place (detect), analyze its scripts from memory without exporting (analyze), return to the folder (folder) or record live facts for a run (observe). Read only.",
+    inputSchema: obj({ action: s("Default detect", { enum: [...STUDIO_ACTIONS] }), studio: s("Place name, place ID or studio ID when several are open", { maxLength: 200 }), run_id: s("Live run for observe", { maxLength: 128 }) }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a, signal) => opStudio(root, { action: a.action as string | undefined, studio: a.studio as string | undefined, runId: a.run_id as string | undefined, signal }),
   },
   {
     name: "playermind_record_observation",

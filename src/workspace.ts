@@ -26,6 +26,8 @@ export interface PlayerMindConfig {
   readXml?: boolean;
   economyReview?: Review;
   multiplierMode?: "auto" | "highest" | "stack";
+  /** Where scripts are read from. auto uses the folder, or Studio when the folder has no Luau. */
+  source?: "auto" | "folder" | "studio";
 }
 
 export const DEFAULT_CONFIG: PlayerMindConfig = {
@@ -71,6 +73,10 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
       throw new ConfigError("Invalid economyReview. Use unique file and path pairs with a supported kind and optional currency.");
     }
     cfg.economyReview = review;
+  }
+  if (r.source !== undefined) {
+    if (r.source !== "auto" && r.source !== "folder" && r.source !== "studio") throw new ConfigError("source must be auto, folder or studio");
+    cfg.source = r.source;
   }
   if (r.multiplierMode !== undefined) {
     if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {

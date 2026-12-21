@@ -8,7 +8,7 @@ import { matchFindings } from "./compare/findings.js";
 import { Engine, EngineError } from "./engine.js";
 import { buildFlow } from "./analyze/flow.js";
 import { runStaticChecks } from "./checks/static.js";
-import { snapshot } from "./compare/index.js";
+import { sameSource, snapshot } from "./compare/index.js";
 import { economyIntel, economyIntelMarkdown, economyIntelFindings, EconomyIntel } from "./economy/intel.js";
 import { forecast, forecastMarkdown, type ForecastOptions } from "./economy/forecast.js";
 import { simulateEconomy } from "./economy/simulate.js";
@@ -230,6 +230,7 @@ export async function opImpact(root: string, o: { base?: string; head?: string }
   const headSpec = o.head ?? "WORKTREE";
   const base = await snapshot(e, baseSpec);
   const head = await snapshot(e, headSpec);
+  sameSource(base, head);
   const { profiles } = await loadProfiles(e.ws);
   const hashes = (idx: ProjectIndex) => new Map(idx.files.filter((f) => f.kind === "luau" || f.kind === "rojo-project" || f.kind === "roblox-xml").map((f) => [f.path, f.sha256]));
   const bh = hashes(base.pa.index);

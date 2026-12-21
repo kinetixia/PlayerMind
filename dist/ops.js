@@ -1,5 +1,6 @@
 // High-level operations shared by the CLI and the MCP server. Each returns
 // compact text for Claude plus structured data for programs.
+import { studioAvailable } from "./studio/project.js";
 import { overview, shortJourneys, shortMechanic } from "./report/brief.js";
 import { assess } from "./gate.js";
 import { timestampId } from "./util/hash.js";
@@ -303,7 +304,9 @@ export async function opDoctor(root) {
             checks.push({ ok: true, name: "Secret exclusion", detail: `${sensitive} sensitive file(s) skipped and never read` });
         }
     }
-    checks.push({ ok: null, name: "Roblox Studio MCP", detail: "PlayerMind cannot see other MCP servers. Claude checks its own tool list for list_roblox_studios; install Roblox's official Studio plugin for live (level C) runs." });
+    checks.push({ ok: studioAvailable() ? true : null, name: "Roblox Studio", detail: process.env.PLAYERMIND_STUDIO === "off" ? "turned off by PLAYERMIND_STUDIO=off" : studioAvailable()
+            ? "launcher found. Use playermind_studio to find the open place. Its MCP server must be enabled in Studio." : "MCP launcher not found on this computer. Reading from Studio and live runs need Roblox Studio on Windows or macOS." });
+    checks.push({ ok: null, name: "Studio tools for Claude", detail: "PlayerMind only reads from Studio. To play, Claude also needs its own Studio connection. Look for list_roblox_studios in its tool list." });
     const icon = (ok) => (ok === true ? "ok  " : ok === false ? "FAIL" : "note");
     return { text: checks.map((c) => `${icon(c.ok)} ${c.name}: ${c.detail}`).join("\n"), data: checks };
 }

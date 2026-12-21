@@ -1,0 +1,110 @@
+# Testy w prawdziwym Roblox Studio
+
+Te scenariusze sprawdzają PlayerMind 0.15.0 i RoCore 0.6.0 w Studio. Cały zestaw zajmuje około 40 minut. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+
+> [!IMPORTANT]
+> Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
+
+## Przygotowanie
+
+1. Potrzebujesz Windows albo macOS, aktualnego Roblox Studio, Node.js 20+ i Claude Code na tym samym komputerze.
+2. Zrób **kopię gry** i testuj na kopii. Wtyczki niczego nie zmieniają, ale sama gra może zapisywać dane w DataStore.
+3. W Studio wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**.
+4. W Claude Code zainstaluj obie wtyczki oraz oficjalną wtyczkę **Roblox Studio** (wpisz `/plugin` i ją wyszukaj).
+
+```text
+/plugin marketplace add kinetixia/PlayerMind
+/plugin install playermind@playermind
+/plugin marketplace add kinetixia/RoCore
+/plugin install rocore@rocore
+```
+
+5. Uruchom Claude Code ponownie.
+
+## 1. Czy wtyczki widzą otwartą grę
+
+| Krok | Oczekiwany wynik |
+| --- | --- |
+| Otwórz grę w Studio. W **pustym folderze** uruchom Claude Code i wpisz `/playermind:studio` | Nazwa Twojej gry i powód wyboru: tylko jedno otwarte miejsce |
+| Wpisz `/rocore:studio` | Ta sama gra i ta sama liczba skryptów |
+| Otwórz drugie okno Studio z pustym Baseplate i wpisz `/playermind:studio` jeszcze raz | Nadal Twoja gra albo lista okien z pytaniem. Nigdy Baseplate |
+| Zamknij Studio i wpisz `/playermind:studio` | Zrozumiały komunikat, co włączyć, bez zawieszenia |
+
+## 2. Analiza bez eksportowania skryptów
+
+| Krok | Oczekiwany wynik |
+| --- | --- |
+| W pustym folderze wpisz `/playermind:start` | Problemy znalezione w kodzie gry. Ścieżki zaczynają się od `studio/` |
+| Wpisz `/rocore:scan` | Lista kosztownych wywołań z tych samych skryptów |
+| Zajrzyj do folderu | Są tylko `.playermind` i `.rocore`. Nie ma żadnych plików ze skryptami |
+| Zmień jeden skrypt w Studio i wpisz `/playermind:studio analyze` | Inny skrót kodu niż poprzednio |
+
+Jeśli masz projekt Rojo, zmień skrypt tylko w Studio i wpisz `/playermind:studio` w folderze projektu. Powinna się pojawić nazwa pliku, który się różni.
+
+## 3. Test solo na komputerze
+
+1. Wpisz `/playermind:experiment J-first-upgrade first-time --level C`. Jeśli gra nie ma sklepu, wybierz inną ścieżkę z `/playermind:journeys`.
+2. Claude uruchamia test, gra i zapisuje obserwacje. W trakcie RoCore mierzy płynność klienta, a potem serwera.
+
+| Co sprawdzić | Oczekiwany wynik |
+| --- | --- |
+| Liczba graczy i urządzenie | 1 gracz, desktop, prawdziwa rozdzielczość okna |
+| Saldo | Takie samo jak na ekranie gry |
+| Pomiar RoCore | FPS podobne do **Shift+F5** w Studio. Wynik jest w tym samym teście PlayerMind |
+| Skrót kodu w trakcie gry | PlayerMind nie zgłasza, że nie odczytał kodu podczas testu |
+| Koniec testu | Studio wraca do trybu edycji |
+
+## 4. Multiplayer
+
+1. Wpisz `/playermind:experiment J-multiplayer social --level C --players 2`. Jeśli tej ścieżki nie ma na liście, użyj ścieżki z punktu 3 i dodaj `--players 2`.
+2. Gdy Claude o to poprosi, wybierz w Studio **Test > Clients and Servers** z **2 graczami** i kliknij **Start**.
+
+| Co sprawdzić | Oczekiwany wynik |
+| --- | --- |
+| Liczba graczy | 2 |
+| Nagroda za jedną akcję | Dostaje ją tylko jeden gracz i tylko raz |
+| Stan rundy | Taki sam na obu ekranach |
+| Jeden gracz wychodzi | Drugi może grać dalej |
+| Ten sam test w zwykłym trybie solo | Wynik **inconclusive**, nawet jeśli Claude uzna test za udany |
+
+Zapisz, który klient odpowiadał na pytania wtyczek. Dokumentacja Robloxa tego nie wyjaśnia.
+
+## 5. Mobile
+
+1. Wpisz `/playermind:experiment J-first-upgrade first-time --level C --device phone`.
+2. Jeśli Claude nie ustawi urządzenia sam, włącz w Studio symulator urządzeń i wybierz telefon w poziomie.
+
+| Co sprawdzić | Oczekiwany wynik |
+| --- | --- |
+| Urządzenie | phone i rozdzielczość telefonu |
+| Przyciski | Zgłoszone są te mniejsze niż 44 px i te poza ekranem |
+| Sterowanie | Przycisk skoku i drążek nie zasłaniają sklepu ani innych przycisków |
+| Cała ścieżka | Da się ją przejść samym dotykiem |
+| Ten sam test bez symulatora | Wynik **inconclusive** |
+
+Symulator zmienia ekran i dotyk, ale gra dalej działa na procesorze komputera. Płynność sprawdź na prawdziwym telefonie. Opublikuj kopię gry jako prywatną, zagraj 5 minut i zapisz model telefonu oraz miejsca, w których gra przycina.
+
+## 6. Zmiana i porównanie
+
+1. W `/rocore:studio measure` zmierz moment, w którym gra zwalnia.
+2. Popraw jedną rzecz wskazaną przez `/rocore:scan` i powtórz tę samą trasę oraz pomiar.
+3. Poproś o porównanie obu plików przez `/rocore:profile`.
+
+Oczekiwany wynik to `matched` i różnica p95. Jeśli zmienisz liczbę graczy albo urządzenie, RoCore powinien odmówić porównania.
+
+## Co odesłać
+
+Skopiuj i uzupełnij:
+
+```text
+System i wersja Studio:
+1. Wykrywanie:      OK / problem:
+2. Bez eksportu:    OK / problem:
+3. Solo:            OK / problem:
+4. Multiplayer:     OK / problem:   który klient odpowiadał:
+5. Mobile:          OK / problem:   prawdziwy telefon:
+6. Porównanie:      OK / problem:
+Komunikaty błędów (dokładna treść):
+```
+
+Jeśli wykrywanie nie działa, najbardziej pomoże to, co w Claude Code zwrócą narzędzia `list_roblox_studios` i `get_studio_state`. Przed wysłaniem usuń nazwę gry i ID, jeśli są prywatne. Nie wysyłaj skryptów gry ani zrzutów z nickami innych graczy.

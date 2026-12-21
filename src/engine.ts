@@ -28,8 +28,11 @@ import type {
 } from "./types.js";
 
 import { matchFindings } from "./compare/findings.js";
+import { studioSources, studioAvailable, withStudio, choose, linkOf } from "./studio/project.js";
+import { StudioError } from "./studio/client.js";
+import { savePlaytest, clearPlaytest, readTiming, type Device } from "./experiments/playtest.js";
 
-type ExperimentOptions = { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal };
+type ExperimentOptions = { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal; device?: Device; players?: number };
 
 export class EngineError extends Error {}
 
@@ -82,6 +85,8 @@ export class Engine {
     const previous = usable ? new Map(usable.scan.map((f) => [f.path, f])) : undefined;
     const head = await readHead(this.ws.root);
     const scan = await scanProject(this.ws.root, { readXml: config.readXml, gitAlgorithm: head?.algorithm, tracked: head?.blobs, exclude: config.exclude, maxFileBytes: config.maxFileBytes, ...(previous ? { previous } : {}) });
+    const live = await studioSources(this.ws.root, config, scan.files.some((f) => f.kind === "luau"), () => this.loadIndex());
+    if (live) return this.analyzeStudio(config, live);
     const cache: AnalysisCache = new Map(Object.entries(usable?.analyses ?? {}));
     const sources: SourceFile[] = scan.files.map((f) => {
       const s: SourceFile = { path: f.path, kind: f.kind, sha256: f.sha256, size: f.size };
@@ -102,22 +107,40 @@ export class Engine {
     analysis.index.inputHash = sha256(stableStringify({ config, dataFiles: scan.dataFiles }));
     // keep only cache entries still in use
     const inUse = new Set(analysis.analyses);
-    const live = new Set<string>();
-    for (const [k, v] of cache) if (inUse.has(v)) live.add(k);
+    const kept = new Set<string>();
+    for (const [k, v] of cache) if (inUse.has(v)) kept.add(k);
     const unchanged = !!usable && scan.files.every((f) => f.reused ||
       ((f.kind === "rojo-project" || f.kind === "roblox-xml") && previous?.get(f.path)?.sha256 === f.sha256)) &&
-      scan.files.length === usable.scan.length && live.size === Object.keys(usable.analyses).length && cache.size === live.size;
+      scan.files.length === usable.scan.length && kept.size === Object.keys(usable.analyses).length && cache.size === kept.size;
     if (!unchanged) {
       const nextCache: CacheFile = {
         engineVersion: ENGINE_VERSION,
         scan: scan.files.map(({ text: _t, ...rest }) => ({ ...rest, reused: false })),
-        analyses: Object.fromEntries([...cache].filter(([k]) => live.has(k))),
+        analyses: Object.fromEntries([...cache].filter(([k]) => kept.has(k))),
       };
       await writeJsonAtomic(cachePath, nextCache, false);
     }
+    return this.conclude(config, analysis);
+  }
+
+  /** Analyse scripts held in memory. Their text and the analyser cache are never written to disk. */
+  private async analyzeStudio(config: PlayerMindConfig, live: NonNullable<Awaited<ReturnType<typeof studioSources>>>): Promise<AnalyzeResult> {
+    const analysis = await analyzeProject(this.ws.root, live.files, {
+      studio: true, cache: live.cache, multiplierMode: config.multiplierMode, economyReview: config.economyReview,
+      excluded: live.excluded, bytesRead: live.bytes, revision: `studio+${live.info.codeRevision.slice(0, 12)}`,
+    });
+    const inUse = new Set(analysis.analyses);
+    for (const [k, v] of live.cache) if (!inUse.has(v)) live.cache.delete(k);
+    analysis.index.studio = live.info;
+    analysis.index.inputHash = sha256(stableStringify({ config, studio: true }));
+    analysis.index.unknowns.push(`Scripts were read from the open Studio place "${redact(live.info.name)}". Parts, UI and values created while playing are not part of this analysis.`);
+    return this.conclude(config, analysis);
+  }
+
+  private async conclude(config: PlayerMindConfig, analysis: ProjectAnalysis): Promise<AnalyzeResult> {
     const findings = runStaticChecks(analysis, config.maxCallDepth ? { maxCallDepth: config.maxCallDepth } : {});
     analysis.index.contracts = codeContracts(analysis);
-    const pretty = scan.files.length < 500;
+    const pretty = analysis.index.files.length < 500;
     await writeJsonAtomic(this.ws.p("index.json"), analysis.index, pretty);
     await writeJsonAtomic(this.ws.p("findings.json"), { generatedAt: new Date().toISOString(), validity: this.validityAll(analysis.index), findings } satisfies FindingsFile, pretty);
     const journeys = proposeJourneys(analysis.index, config);
@@ -218,8 +241,15 @@ export class Engine {
 
     if (requested === "C") {
       if (Object.keys(overrides).length) throw new EngineError("Live runs cannot apply model overrides.");
-      const plan = buildLivePlan(journey, profile, index);
+      const device = opts.device ?? "desktop";
+      const players = opts.players ?? (journey.scenario === "multiplayer" ? 2 : 1);
+      const least = journey.scenario === "multiplayer" ? 2 : 1;
+      if (!Number.isInteger(players) || players < least || players > 8) throw new EngineError(`Choose ${least} to 8 players for ${journey.id}.`);
+      const found = await this.findStudio(index, opts.signal);
+      const plan = buildLivePlan(journey, profile, index, { device, players, ...found });
       const run = this.newRun(index, journey, profile, "C-live", overrides);
+      run.startingConditions = { device, players };
+      if (found.link) run.environment.studio = found.link;
       run.status = "awaiting-observations";
       run.outcome = "not-run";
       run.environment.integration = "roblox-studio-mcp (driven by Claude)";
@@ -229,6 +259,7 @@ export class Engine {
       run.limitations.push("Live results depend on what the Studio MCP tools could observe; screenshots and console output are partial views.", "One playtest by one automated agent is an anecdote, not a measurement of real players.");
       run.livePlan = plan;
       await this.saveRun(run);
+      await savePlaytest(this.ws, { runId: run.id, journey: journey.id, profile: profile.id, device, players, ...(found.link ? { codeRevision: found.link.codeRevision } : {}) });
       return { run, reused: false, plan };
     }
 
@@ -359,6 +390,21 @@ export class Engine {
     return { run, reused: false };
   }
 
+  /** Find the open place for a live run. A run can start without it, with the reason in the plan. */
+  private async findStudio(index: ProjectIndex, signal?: AbortSignal): Promise<{ studioId?: string; link?: NonNullable<ExperimentRun["environment"]["studio"]>; problem?: string }> {
+    if (!studioAvailable()) return {};
+    try {
+      return await withStudio(async (studio) => {
+        const { choice, local, lists } = await choose(studio, this.ws.root, index);
+        const { link } = linkOf(choice, index, local, lists.get(choice.studio.id) ?? await studio.list(choice.studio.id));
+        return { studioId: choice.studio.id, link };
+      }, signal);
+    } catch (e) {
+      if (!(e instanceof StudioError)) throw e;
+      return { problem: e.message };
+    }
+  }
+
   private newRun(index: ProjectIndex, journey: Journey, profile: Profile, level: ExecutionLevel, overrides: Overrides, validity?: Validity): ExperimentRun {
     const run: ExperimentRun = {
       id: timestampId("run"),
@@ -460,6 +506,21 @@ export class Engine {
     }
   }
 
+  /** Update what is known about the Studio place behind an unfinished run. */
+  async linkStudio(runId: string, link: NonNullable<ExperimentRun["environment"]["studio"]>): Promise<ExperimentRun> {
+    return this.editLive(runId, async (run) => {
+      if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
+      const before = run.environment.studio;
+      if (before && before.codeRevision !== link.codeRevision && run.observations.some((o) => o.status === "observed")) {
+        const note = "The code in Studio changed while this run was being recorded.";
+        if (!run.limitations.includes(note)) run.limitations.push(note);
+      }
+      run.environment.studio = link;
+      await this.saveRun(run);
+      return run;
+    });
+  }
+
   async recordObservation(runId: string, obs: { source: string; summary: string; data?: Record<string, unknown>; status?: "observed" | "inferred" }): Promise<ExperimentRun> {
     return this.editLive(runId, async (run) => {
       if (run.level !== "C-live") throw new EngineError("observations can only be added to live (level C) runs; offline runs record their own evidence");
@@ -490,6 +551,7 @@ export class Engine {
     return this.editLive(runId, async (run) => {
       if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
       if (!["pass", "fail", "inconclusive", "not-run"].includes(outcome)) throw new EngineError("outcome must be pass|fail|inconclusive|not-run");
+      await this.addTiming(run);
       const observed = run.observations.filter((o) => o.status === "observed");
       if (observed.length === 0 && outcome !== "not-run") {
         run.limitations.push("No live observations were recorded, so the outcome was set to inconclusive.");
@@ -502,6 +564,11 @@ export class Engine {
         else if (typeof v === "string") run.metrics[key] = redact(v).slice(0, 500);
         else if (Number.isFinite(v)) run.metrics[key] = v;
       }
+      const doubts = outcome === "pass" ? passDoubts(run) : [];
+      if (doubts.length) {
+        run.limitations.push(...doubts);
+        outcome = "inconclusive";
+      }
       if (notes) run.limitations.push(`Notes: ${redact(notes).slice(0, 1000)}`);
       run.outcome = outcome;
       run.status = outcome === "not-run" ? "failed" : outcome === "inconclusive" ? "inconclusive" : "completed";
@@ -509,6 +576,39 @@ export class Engine {
       run.finishedAt = new Date().toISOString();
       await this.saveRun(run);
       await this.rememberRun(run);
+      await clearPlaytest(this.ws, run.id);
+      return run;
+    });
+  }
+
+  /** Attach frame timing that RoCore measured during this run. */
+  private async addTiming(run: ExperimentRun): Promise<void> {
+    for (const t of await readTiming(this.ws.root, run.id)) {
+      const source = `rocore ${t.side} timing`;
+      if (run.observations.some((o) => o.source === source && o.data?.capture === t.capture) || run.observations.length >= 256) continue;
+      const code = run.environment.studio?.codeRevision;
+      const sameSetup = run.startingConditions.device === undefined || run.startingConditions.device === t.conditions.device || t.side === "server";
+      const sameCode = !!code && t.codeRevision === code && sameSetup;
+      const s = t.summary;
+      run.observations.push({
+        at: t.measuredAt, level: "C-live", source, status: sameCode ? "observed" : "inferred",
+        summary: `${t.side === "client" ? `${s.rate} FPS` : `${s.rate} Hz`}, p95 ${s.p95} ms against a ${s.budget} ms budget, ${s.hitches} hitch(es) of 50 ms or more in ${s.seconds} s on ${t.conditions.device} with ${t.conditions.players} player(s).${sameCode ? "" : " The code or device does not match this run."}`,
+        data: { capture: t.capture, ...s, ...t.conditions },
+      });
+      if (!sameCode) continue;
+      run.metrics[`${t.side}P95Ms`] = s.p95;
+      run.metrics[`${t.side}Rate`] = s.rate;
+      run.metrics[`${t.side}Hitches`] = s.hitches;
+      if (!s.within) run.metrics[`${t.side}OverBudgetMs`] = s.budget;
+      if (!s.within) run.limitations.push(`Frame timing on the ${t.side} was above budget during this run. Use /rocore:optimize to find the cause.`);
+    }
+  }
+
+  async syncTiming(runId: string): Promise<ExperimentRun> {
+    return this.editLive(runId, async (run) => {
+      if (run.level !== "C-live" || run.status !== "awaiting-observations") throw new EngineError(`run ${runId} is not awaiting observations`);
+      await this.addTiming(run);
+      await this.saveRun(run);
       return run;
     });
   }
@@ -623,14 +723,32 @@ export class Engine {
     const latestLive = new Map<string, ExperimentRun>();
     for (const r of runs) {
       if (r.level !== "C-live" || stale.has(r.id) || r.status === "awaiting-observations" || (r.outcome !== "pass" && r.outcome !== "fail") || !r.observations.some((o) => o.status === "observed")) continue;
-      latestLive.set(JSON.stringify([r.journeyId, r.profileId]), r);
+      latestLive.set(JSON.stringify([r.journeyId, r.profileId, conditionsOf(r)]), r);
     }
     for (const r of latestLive.values()) {
+      for (const side of ["client", "server"] as const) {
+        const budget = r.metrics[`${side}OverBudgetMs`], p95 = r.metrics[`${side}P95Ms`];
+        if (typeof budget !== "number" || typeof p95 !== "number") continue;
+        out.push({
+          id: `F-${shortId("live-timing", side, r.id)}`,
+          rule: "live/slow-frames",
+          title: `${side === "client" ? "Frames" : "Server steps"} run slow during ${r.journeyId}${conditionsOf(r) ? ` (${conditionsOf(r)})` : ""}`,
+          category: "performance",
+          severity: p95 > budget * 2 ? "high" : "medium",
+          profiles: [r.profileId],
+          scenario: r.scenario,
+          evidence: `RoCore measured a p95 of ${p95} ms against a ${budget} ms budget, with ${r.metrics[`${side}Hitches`] ?? 0} hitch(es), while this journey was played in Studio.`,
+          provenance: { sources: [], method: "live-run", confidence: "medium", status: "observed", limits: "Timing in Studio on the creator's computer. Device simulation changes the screen and input, not the hardware." },
+          level: "C-live",
+          suggestedFix: "Run /rocore:optimize for this moment of the game and change one cause at a time.",
+          retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
+        });
+      }
       if (r.outcome !== "fail") continue;
       out.push({
         id: `F-${shortId("live", r.id)}`,
         rule: "live/journey-failed",
-        title: `Live playtest failed: ${r.journeyId} as ${r.profileId}`,
+        title: `Live playtest failed: ${r.journeyId} as ${r.profileId}${conditionsOf(r) ? ` (${conditionsOf(r)})` : ""}`,
         category: "dead-end",
         severity: "high",
         profiles: [r.profileId],
@@ -645,6 +763,25 @@ export class Engine {
     out.sort(byImpact);
     return { findings: out, index, journeys, runs, profiles, staleRuns };
   }
+}
+
+/** Device and player count of a live run when they differ from a solo desktop test. */
+export function conditionsOf(r: ExperimentRun): string {
+  if (r.level !== "C-live") return "";
+  const { device, players } = r.startingConditions;
+  return [typeof device === "string" && device !== "desktop" ? device : "", typeof players === "number" && players > 1 ? `${players} players` : ""].filter(Boolean).join(", ");
+}
+
+/** Reasons why a live run cannot count as a pass, whatever the caller concluded. */
+function passDoubts(run: ExperimentRun): string[] {
+  const out: string[] = [];
+  const seen = run.observations.filter((o) => o.status === "observed").map((o) => o.data ?? {});
+  const { device, players } = run.startingConditions;
+  const link = run.environment.studio;
+  if (link?.different.length) out.push(`The analysed scripts differ from the code in Studio (${link.different.length}: ${link.different.slice(0, 3).join(", ")}). Sync the place, then run playermind_studio with action observe again.`);
+  if (typeof players === "number" && players > 1 && !seen.some((d) => typeof d.players === "number" && d.players >= players)) out.push(`No observation shows ${players} players in the session, so this can't pass as a multiplayer test.`);
+  if (typeof device === "string" && device !== "desktop" && !seen.some((d) => d.device === device)) out.push(`No observation shows a ${device} client, so this can't pass as a ${device} test.`);
+  return out;
 }
 
 export function economyFingerprint(e: EconomyModel): string {

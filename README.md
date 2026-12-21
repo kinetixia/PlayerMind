@@ -16,7 +16,7 @@
 
 ## Install
 
-With **Node.js 20+** installed, open **Claude Code** in your Roblox project. Keep the Luau scripts on disk so PlayerMind can read them.
+With **Node.js 20+** installed, open **Claude Code** in your Roblox project. If your scripts exist only in Roblox Studio, open the place and [turn on its MCP server](INSTALLATION.md#connect-roblox-studio). PlayerMind reads them from there.
 
 ```text
 /plugin marketplace add kinetixia/PlayerMind
@@ -25,7 +25,7 @@ With **Node.js 20+** installed, open **Claude Code** in your Roblox project. Kee
 
 Restart Claude Code and run **`/playermind:start`**. You'll get up to three findings with source locations and suggested fixes. Open `.playermind/reports/latest.html` for the full offline report.
 
-[Local installation](INSTALLATION.md#from-a-local-folder) · [Studio setup](INSTALLATION.md#connect-roblox-studio-optional-for-live-runs) · [Automatic updates](INSTALLATION.md#automatic-updates)
+[Local installation](INSTALLATION.md#from-a-local-folder) · [Studio setup](INSTALLATION.md#connect-roblox-studio) · [Automatic updates](INSTALLATION.md#automatic-updates)
 
 ## Example
 
@@ -74,6 +74,7 @@ See [how the model handles timing](docs/EVIDENCE.md#first-purchase-timing) or [c
 | What you want to check | Start with |
 | --- | --- |
 | Which player journeys did my edit affect? | [`/playermind:autopilot`](USAGE.md#19-autopilot) |
+| Which open place is this, and does it run my latest code? | [`/playermind:studio`](USAGE.md#20-open-studio-project) |
 | Where does progression slow down for different players? | [`/playermind:matrix`](USAGE.md#16-journey-matrix) |
 | Which wallet pays for an upgrade? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
 | Can a player see the button and hear the reward cue? | [`/playermind:senses`](USAGE.md#18-player-senses) |
@@ -87,7 +88,7 @@ Use these names after `/playermind:` in Claude Code.
 
 | Task | Commands |
 | --- | --- |
-| Set up a project or check the installation | `start` · `init` · `status` · `doctor` · `updates` |
+| Set up a project or check the installation | `start` · `init` · `status` · `studio` · `doctor` · `updates` |
 | Trace mechanics, remotes and dependencies | `analyze` · `map` · `impact` · `history` |
 | Plan journeys, run tests and inspect feedback | `journeys` · `experiment` · `matrix` · `senses` · `friction` |
 | Compare prices, player profiles and cohort exports | `economy` · `compare` · `forecast` · `agents` · `swarm` · `metrics` |
@@ -105,6 +106,10 @@ Use these names after `/playermind:` in Claude Code.
 
 > [!TIP]
 > After changing a price, run `/playermind:senses live` in Studio. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.
+
+## Together with RoCore
+
+[RoCore](https://github.com/kinetixia/RoCore) checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
 
 ## Documentation
 

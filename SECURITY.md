@@ -28,6 +28,10 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 | Leaking secrets into Claude's context | Secret-looking files are never read; credential-looking values are redacted (field by field, keys included) from observations and test output; redaction patterns are linear-time |
 | HTML report injection | All content is escaped; the Content-Security-Policy allows only the page's own filter script, by hash (no `unsafe-inline` scripts, no inline event handlers), blocks forms and base URLs, and the page loads nothing external |
 | Oversized inputs | File size limit (`maxFileBytes`), observation size limit (20 KB), string length limits in tool schemas |
+| Code running in Studio | PlayerMind sends only Luau that ships with it. No text from a project, tool argument or model is inserted. The scripts read properties and return data. They change nothing and work in Studio only |
+| Starting the wrong program | The Studio launcher is used only from Roblox's standard install location. A project can't configure another one. Studio gets a minimal environment without tokens or keys |
+| A hostile place or Studio reply | Replies are size-limited and checked field by field. Script text is verified by length and two checksums. Names are cleaned before they are used in paths or shown. The wrong window is refused when Studio doesn't accept a `studio_id` |
+| A forged RoCore timing file | Plain numbers in fixed ranges only, for the exact run ID. Timing for different code or another device is marked as inferred and never enters the metrics. Anyone who can edit the project folder can still forge local evidence |
 | Tool argument abuse | Every MCP tool has a strict schema (`additionalProperties: false`, own properties only, so names like `constructor` can't slip through) validated before the handler runs. The server rejects malformed requests and bounds its input queue to 128 requests and 8 million characters |
 | Supply chain | No runtime dependencies. Dev dependencies are TypeScript and Node type definitions only |
 

@@ -3,7 +3,8 @@
 // not drive Studio itself; it supplies the protocol, read-only probes and a
 // place to record what was actually observed.
 
-import type { Journey, Profile, ProjectIndex } from "../types.js";
+import type { Journey, Profile, ProjectIndex, StudioLink } from "../types.js";
+import type { Device } from "./playtest.js";
 
 export interface LiveStep {
   n: number;
@@ -17,6 +18,9 @@ export interface LiveStep {
 export interface LivePlan {
   journeyId: string;
   profileId: string;
+  device: Device;
+  players: number;
+  studio?: { id: string; name: string; different: number };
   prerequisites: string[];
   steps: LiveStep[];
   rules: string[];
@@ -69,24 +73,51 @@ end
 return game:GetService("HttpService"):JSONEncode(found)`;
 
 export const LIVE_RULES = [
-  "Ask the creator which Studio instance to use before calling any tool (list_roblox_studios).",
+  "Pass studio_id in every Studio tool call. Use the ID in this plan. If there is none, call list_roblox_studios and ask the creator only when several places could be the right one. A place that was closed and reopened gets a new ID.",
   "Discover the available Studio MCP tools first; tool names below are from Roblox's docs and may change. If a capability is missing, record the step as not-run instead of improvising.",
   "Use an isolated test place with test data. Skip steps requiring a real payment, a production data write or a production account.",
   "Run only the listed Server probes and the playermind_senses Client probe in their respective datamodels with execute_luau. Do not edit scripts, insert assets or publish during an experiment.",
   "Record short measured facts via playermind_record_observation. Mark interpretations, missing capabilities and imports inferred. Never log raw screenshots or private content.",
   "A step you could not perform is 'not run', not 'pass'.",
+  "playermind_studio with action observe runs the listed probes itself and records what they return. Prefer it to copying probe output.",
   "Stop the playtest when finished (start_stop_play).",
 ];
 
-export function buildLivePlan(journey: Journey, profile: Profile, index: ProjectIndex): LivePlan {
+export interface LiveSetup { device?: Device; players?: number; studioId?: string; link?: StudioLink; problem?: string }
+
+const SCREENS: Record<Exclude<Device, "desktop">, string> = {
+  phone: "a phone in landscape, for example 844 by 390, with touch on and mouse off",
+  tablet: "a tablet in landscape, for example 1180 by 820, with touch on and mouse off",
+  gamepad: "a console screen of 1920 by 1080 with a gamepad and no touch",
+};
+
+export function buildLivePlan(journey: Journey, profile: Profile, index: ProjectIndex, setup: LiveSetup = {}): LivePlan {
+  const { device = "desktop", players = journey.scenario === "multiplayer" ? 2 : 1, studioId, link, problem } = setup;
   const steps: LiveStep[] = [];
   let n = 1;
   const push = (s: Omit<LiveStep, "n">) => steps.push({ n: n++, ...s });
-  push({
+  if (device !== "desktop") push({
+    intent: `Simulate ${SCREENS[device]}`,
+    capability: "device simulation in Studio",
+    suggestedTools: ["skill", "execute_luau"],
+    observe: "Set it up in Edit mode with Roblox's device simulation skill, or ask the creator to pick a device in Test > Device. Simulation changes the screen and input. It does not show how fast a real device runs the game.",
+  });
+  push(players > 1 ? {
+    intent: `Start a test server with ${players} players`,
+    capability: "multi-client test session",
+    suggestedTools: ["start_stop_play", "get_studio_state"],
+    observe: `Use start_stop_play only if its schema offers several clients. Otherwise ask the creator to choose Test > Clients and Servers with ${players} players. Without that session this run can't pass.`,
+  } : {
     intent: "Start a playtest",
     capability: "start/stop play mode",
     suggestedTools: ["get_studio_state", "start_stop_play"],
     observe: "Play state is running and Server/Client datamodels are available",
+  });
+  push({
+    intent: "Check the session and record the starting state",
+    capability: "PlayerMind's own Studio connection",
+    suggestedTools: ["playermind_studio"],
+    observe: `Call playermind_studio with action observe and this run ID. It records the player count, device, screen, currency and Tool counts and checks that Studio runs the analysed code.${players > 1 || device !== "desktop" ? ` This run needs ${[players > 1 ? `${players} players` : "", device !== "desktop" ? `a ${device} client` : ""].filter(Boolean).join(" and ")} in that record.` : ""}`,
   });
   if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
     push({
@@ -125,6 +156,24 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
     });
     if (journey.scenario === "inventory" || s.n === journey.steps.length) countInventory(`after step ${s.n}`);
   }
+  if (device === "phone" || device === "tablet") push({
+    intent: "Repeat the main action with touch only",
+    capability: "touch input or taps in the simulated viewport",
+    suggestedTools: ["user_mouse_input", "screen_capture", "playermind_studio"],
+    observe: "The jump button and thumbstick don't cover game controls, targets are at least 44 px, text stays readable and nothing needs a keyboard key.",
+  });
+  if (players > 1) push({
+    intent: "Compare what each player sees",
+    capability: "several clients",
+    suggestedTools: ["execute_luau", "screen_capture"],
+    observe: "Both clients show the same round state, one action rewards one player once, and a player who leaves doesn't block the others. Name the client you looked at. A client you can't reach is not run.",
+  });
+  push({
+    intent: "Measure frame timing while the main action repeats",
+    capability: "RoCore, if it is installed",
+    suggestedTools: ["rocore_studio"],
+    observe: "Call rocore_studio with action measure and side client, then side server. It finds this run by itself and PlayerMind adds the result when the run finishes. Without RoCore record this step as not run.",
+  });
   sense("after the last action");
   if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {
     push({
@@ -154,10 +203,16 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
   return {
     journeyId: journey.id,
     profileId: profile.id,
+    device,
+    players,
+    ...(studioId && link ? { studio: { id: studioId, name: link.name, different: link.different.length } } : {}),
     prerequisites: [
+      ...(studioId && link ? [`Open place found: ${link.name}. Use studio_id ${studioId}`] : []),
+      ...(problem ? [`No open place was selected yet. ${problem}`] : []),
+      ...(link?.different.length ? [`Sync first. ${link.different.length} difference(s) between the analysed code and Studio: ${link.different.slice(0, 5).join(", ")}. Until then this run can't pass`] : []),
       "Roblox Studio (Windows or macOS) with the place open and 'Enable Studio as MCP server' turned on",
       "The Roblox Studio MCP server connected to Claude Code (for example through Roblox's official Claude Code plugin)",
-      journey.scenario === "multiplayer" ? "A multi-client test session (Test > Clients and Servers) for multiplayer evidence" : "A solo playtest is enough",
+      players > 1 ? "A multi-client test session (Test > Clients and Servers) for multiplayer evidence" : "A solo playtest is enough",
     ],
     steps,
     rules: LIVE_RULES,

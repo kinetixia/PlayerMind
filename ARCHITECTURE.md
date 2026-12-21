@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     25 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 29 tools (7 core, 15 studio, 3 initially in auto), no network listener
+ ├─ skills/                     26 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 30 tools (7 core, 16 studio, 3 initially in auto), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -12,6 +12,8 @@ Claude Code
                             ops-intel: security, economy, map, impact, swarm
         │
    autopilot/              scoped edit hook, dependency-based selection and offline review
+   studio/                 find the open place, read its scripts into memory, observe a playtest
+   │                        (client, session, luau and detect are identical in RoCore)
    senses/                 Client probe, numeric snapshot review, PNG and PCM WAV comparisons
    report/senses.ts        local diagrams from measurements
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
@@ -40,6 +42,7 @@ Claude Code
    ├─ journeys/             evidence-grounded journey proposals
    ├─ profiles/             built-in + custom profiles, validation, hashing
    ├─ experiments/live.ts   level C protocol and read-only Luau probes
+   ├─ experiments/playtest.ts  hand-off of a live run to RoCore and of its timing back
    ├─ agents/               rule-based player agents played through the economy model, with decision logs
    ├─ history/              scan snapshots (format 1, last 50) and diffs: new, gone, came back
    ├─ compare/              snapshots from working tree, git objects or worktrees; verdicts
@@ -56,7 +59,7 @@ Analysis data lives in the project's `.playermind/` folder, which has its own `.
 
 | Path | Contents |
 |---|---|
-| `config.json` | exclusions, file size, XML opt-in, multiplier policy, call depth, creator tests |
+| `config.json` | script source, exclusions, file size, XML opt-in, multiplier policy, call depth, creator tests |
 | `imports/*.csv` | creator-supplied aggregate data read only on explicit request |
 | `index.json` | latest project index (mechanics, requires, economy, unknowns) |
 | `findings.json` | latest static findings and the file hashes they were computed from |
@@ -66,6 +69,7 @@ Analysis data lives in the project's `.playermind/` folder, which has its own `.
 | `runs/*.json` | experiment runs with observations, metrics and validity |
 | `comparisons/*.json` | comparisons |
 | `memory.json` | short facts from runs, each tied to the run's validity |
+| `playtest.json` | the live run in progress, for RoCore (ids, device, players and a code hash) |
 | `reports/` | friction maps |
 | `history/scan-*.json` | one snapshot per analysis whose result changed (finding ids, rules, locations, file hashes; no source) |
 
@@ -95,7 +99,8 @@ A chain stops at the first function that checks the value, at a call it can't re
 ## Decisions
 
 - **No runtime dependencies.** The MCP server is a small JSON-RPC implementation over stdio (initialize, tools/list, tools/call, ping). Fewer dependencies means less supply-chain risk for a tool that reads source code.
-- **No Studio bridge.** Live runs go through Roblox's official Studio MCP, driven by Claude. PlayerMind contributes the protocol, the probes and the evidence store.
+- **Read-only Studio connection.** PlayerMind talks to Roblox's official Studio MCP launcher to find the open place, read scripts into memory and collect session facts. Only fixed Luau that ships with the plugin is sent. Claude still drives the playtest with its own Studio tools.
+- **Two plugins, two small files.** PlayerMind and RoCore work without each other. During a live run PlayerMind writes `.playermind/playtest.json` and RoCore answers in `.rocore/playtests/`. Both sides validate every field and compare the code hash before trusting the numbers.
 - **Deterministic first.** Mechanics come from tokens and parsed constants. Keyword hints are allowed but always labelled `inferred`.
 - **Incremental.** Source reuse checks path, kind, size, mtime and ctime. Rojo and enabled XML are read each time. The scanner reserves its budget in traversal order and reads batches of up to 12 files. Per-file analysis is cached by content hash plus a hash of the analyser's own code, so updating the plugin never serves stale analysis. The cache file is only rewritten when something changed. Call sites (used to see whether a caller wraps a DataStore call in `pcall`) are stored as one compact string per file.
 - **Small context.** Tools return compact text with ids and `file:line` pointers. `playermind_query` and `playermind_memory` let Claude fetch only what it needs.
