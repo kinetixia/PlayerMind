@@ -43,6 +43,8 @@ function apply(s, x) {
   if (e.kill) s.respawn = seconds(s) + 2;
 }
 
+/** What the player sees now: the last opened screen, or the first one. */
+const screen = (s) => g.screens[s.open.findLast((n) => g.screens[n]) ?? "start"];
 const unquote = (q) => Buffer.from(q.replace(/\\(\d{3})/g, (_, d) => String.fromCharCode(Number(d))), "latin1").toString("utf8");
 const targetsIn = (code) => { const m = /^local TARGETS = \{(.*)\}$/m.exec(code); return m ? [...m[1].matchAll(/\{([^{}]*)\}/g)].map((x) => [...x[1].matchAll(/"([^"]*)"/g)].map((y) => unquote(y[1]))) : []; };
 const under = (x, path) => path.every((n, i) => x.names[i] === n);
@@ -59,6 +61,7 @@ function answer(s, side, code) {
   }
   if (code.startsWith("-- PlayerMind play probe | Client")) return { me: ME, more: false, buttons: buttons(s).map((b) => ({ n: b.names, k: "button", text: b.text ?? "" })),
     targets: targetsIn(code).map((p) => { const b = buttons(s).find((x) => x.names.join(".") === p.slice(1).join(".")); return b ? { n: b.names, k: "button", text: b.text ?? "" } : false; }) };
+  if (code.startsWith("-- PlayerMind Senses")) return screen(s).snapshot;
   if (code.startsWith("-- PlayerMind play errors")) return { me: ME, errors: s[side.toLowerCase()] };
   if (code.startsWith("-- PlayerMind play remotes")) return remotes.map((r) => r.names);
   if (code.startsWith("-- PlayerMind exploit check")) return { sent: true };
@@ -123,6 +126,7 @@ const tools = [
   { name: "character_navigation", inputSchema: { type: "object", properties: { datamodel_type: client, instance_path: id, speed_multiplier: { type: "number" }, studio_id: id, x: { type: "number" }, y: { type: "number" }, z: { type: "number" } }, required: ["datamodel_type", "studio_id"] } },
   { name: "user_keyboard_input", inputSchema: { type: "object", properties: { actions: { type: "array" }, datamodel_type: client, studio_id: id }, required: ["actions", "datamodel_type", "studio_id"] } },
   { name: "user_mouse_input", inputSchema: { type: "object", properties: { actions: { type: "array" }, datamodel_type: client, studio_id: id }, required: ["actions", "datamodel_type", "studio_id"] } },
+  ...(g.screens ? [{ name: "screen_capture", inputSchema: { type: "object", properties: { studio_id: id }, required: ["studio_id"] } }] : []),
 ].filter((t) => t.name !== g.without);
 const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -135,11 +139,12 @@ function act(s, name, a) {
     return "ok";
   }
   if (!s.playing) throw new Error("Play mode is not running");
+  if (name === "screen_capture") return { type: "image", mimeType: "image/png", data: readFileSync(screen(s).shot).toString("base64") };
   income(s);
   if (name === "execute_luau") {
     if (code(a).startsWith("-- PlayerMind exploit")) fire(s, a.code);
     if (g.deafAfter !== undefined && s.moves >= g.deafAfter) throw new Error("Plugin is busy");
-    return LUAU ? vm(s, a.datamodel_type, a.code) : JSON.stringify(answer(s, a.datamodel_type, a.code));
+    return LUAU && !a.code.startsWith("-- PlayerMind Senses") ? vm(s, a.datamodel_type, a.code) : JSON.stringify(answer(s, a.datamodel_type, a.code));
   }
   s.moves = (s.moves ?? 0) + 1;
   if (s.respawn) throw new Error("Character is dead");
@@ -182,7 +187,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (world.log) appendFileSync(world.log, JSON.stringify({ name: p.name, ...p.arguments, code: p.arguments.code?.split("\n")[0] }) + "\n");
   const s = load();
   let result;
-  try { result = { content: [{ type: "text", text: act(s, p.name, p.arguments) }] }; }
+  try { const r = act(s, p.name, p.arguments); result = { content: [typeof r === "string" ? { type: "text", text: r } : r] }; }
   catch (e) { result = { isError: true, content: [{ type: "text", text: e.message }] }; }
   store(s);
   send(result);

@@ -156,7 +156,7 @@ export function plan(scan, profiles, old, focus) {
 export function recommendations(tags, focus, blockers, tests) {
     if (focus === "all")
         return ["*"];
-    const names = new Set(["query", "gate"]);
+    const names = new Set(["query", "gate", "feedback"]);
     if (tags.length || focus === "live") {
         for (const n of ["journeys", "experiment", "matrix", "verify"])
             names.add(n);

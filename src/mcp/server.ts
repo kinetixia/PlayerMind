@@ -47,7 +47,7 @@ export function projectRoot(argv: string[], env: NodeJS.ProcessEnv): string {
 // A small optional catalog for clients that load every schema up front.
 // The same selection applies to discovery and dispatch.
 const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status"].map((n) => "playermind_" + n));
-const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction", "studio", "play"].map(n => "playermind_" + n)]);
+const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction", "studio", "play", "autopilot", "feedback"].map(n => "playermind_" + n)]);
 const entryNames = ["playermind_init", "playermind_status", "playermind_autopilot"];
 
 // One catalog per stdio session. A client opts into list_changed notifications

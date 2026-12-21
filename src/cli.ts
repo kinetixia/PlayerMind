@@ -12,6 +12,7 @@ import {
   opInit, opHistory, opAnalyze, opQuery, opJourneys, opProfiles, opExperiment, opObserve, opFinish, opCompare, opFriction, opVerify, opTrustTests, opMemory, opStatus, opDoctor, parseOverrides, isMetric, OpResult,
 } from "./ops.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "./ops-intel.js";
+import { opFeedback } from "./feedback.js";
 import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
 import { opStudio, STUDIO_ACTIONS } from "./studio/ops.js";
@@ -30,6 +31,8 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
 
   updates [status|enable|disable|check|apply|rollback|path]  manage this installation
   autopilot [--focus AREA] [--mode opus|sonnet]   check changes, choose retests and flag regressions
+          [--look] [--profile ID] [--expect CONTROL] [--press A,B] [--allow-playtest]   also look at the running game as one player
+  feedback [ID right|wrong|clear] [--note TEXT]   judge a finding, or list what was learned
   matrix [--profiles IDs] [--journeys IDs] [--report]   preview offline journey/profile pairs (comma-separated IDs)
   init                          create .playermind/ and index the project
   analyze [--force] [--brief]             detect mechanics, game type, economy, findings
@@ -76,7 +79,7 @@ interface Args {
   multi: Record<string, string[]>;
 }
 
-const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published", "loop"]);
+const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published", "loop", "look", "allow-playtest"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { _: [], flags: Object.create(null), multi: Object.create(null) };
@@ -234,10 +237,16 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       case "autopilot": {
-        if (rest.length || Object.keys(args.flags).some(k => !["root", "json", "focus", "mode"].includes(k))) {
-          throw new Error("Use autopilot [--focus AREA] [--mode opus|sonnet] [--json].");
+        if (rest.length || Object.keys(args.flags).some(k => !["root", "json", "focus", "mode", "look", "profile", "expect", "press", "allow-playtest"].includes(k))) {
+          throw new Error("Use autopilot [--focus AREA] [--mode opus|sonnet] [--look] [--profile ID] [--expect CONTROL] [--press A,B] [--allow-playtest] [--json].");
         }
-        res = await opAutopilot(root, { focus: str(args, "focus"), mode: str(args, "mode") });
+        res = await opAutopilot(root, { focus: str(args, "focus"), mode: str(args, "mode"), look: args.flags.look ? "always" : "never", profile: str(args, "profile"), expect: str(args, "expect"),
+          press: str(args, "press")?.split(",").map((x) => x.trim()).filter(Boolean), allowPlaytest: !!args.flags["allow-playtest"] });
+        break;
+      }
+      case "feedback": {
+        if (![0, 2].includes(rest.length) || Object.keys(args.flags).some((k) => !["root", "json", "note"].includes(k))) throw new Error("Use feedback [ID right|wrong|clear] [--note TEXT].");
+        res = await opFeedback(root, { id: rest[0], verdict: rest[1], note: str(args, "note") });
         break;
       }
       case "matrix": {

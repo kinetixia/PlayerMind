@@ -1,6 +1,7 @@
 // The PlayerMind engine: one façade used by the CLI and the MCP server.
 import { setTimeout as wait } from "node:timers/promises";
 import * as os from "node:os";
+import { applyFeedback, readFeedback } from "./feedback.js";
 import { byImpact } from "./report/verdict.js";
 import { promises as fs } from "node:fs";
 import { Workspace, assertSafeId } from "./workspace.js";
@@ -806,7 +807,8 @@ export class Engine {
             });
         }
         out.sort(byImpact);
-        return { findings: out, index, journeys, runs, profiles, staleRuns };
+        const { findings: judged, dismissed } = await applyFeedback(this.ws.root, out, await readFeedback(this.ws));
+        return { findings: judged, dismissed, index, journeys, runs, profiles, staleRuns };
     }
 }
 /** Device and player count of a live run when they differ from a solo desktop test. */

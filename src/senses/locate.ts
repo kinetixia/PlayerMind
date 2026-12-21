@@ -5,7 +5,7 @@ import { session } from "../studio/project.js";
 import { readTextInside } from "../util/fsSafe.js";
 
 export interface Place { file: string; line: number; more: number }
-const COMMON = /^(?:frame|button|textbutton|imagebutton|textlabel|imagelabel|label|text|title|icon|image|container|content|main|holder|background|bg|close|template|scrollingframe|canvasgroup|screengui|gui|hud|player|name|value|\(player\)|#|\?)$/i;
+export const COMMON = /^(?:frame|button|textbutton|imagebutton|textlabel|imagelabel|label|text|title|icon|image|container|content|main|holder|background|bg|close|template|scrollingframe|canvasgroup|screengui|gui|hud|player|name|value|\(player\)|#|\?)$/i;
 
 /** One place per control name, looked up from its own name outwards. */
 export async function locate(e: Engine, names: string[]): Promise<Map<string, Place>> {

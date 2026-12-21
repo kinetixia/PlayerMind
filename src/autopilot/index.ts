@@ -1,3 +1,8 @@
+import * as path from "node:path";
+import { promises as fs } from "node:fs";
+import { readFeedback } from "../feedback.js";
+import { studioAvailable } from "../studio/project.js";
+import { INTERFACE_FOCUS, describeView, flagEntry, saveView, takeView, viewState, type ViewResult } from "./view.js";
 import { decide, describe } from "./decision.js";
 import { checkTiming, comparePace } from "./pace.js";
 import { Engine } from "../engine.js";
@@ -12,6 +17,28 @@ export interface AutoOptions {
   mode?: string;
   signal?: AbortSignal;
   fromEdit?: boolean;
+  /** Set up .playermind/ in a Roblox project that has none. */
+  setup?: boolean;
+  /** Look at the running game: only when it is due, always, or never. Hooks never look. */
+  look?: "auto" | "always" | "never";
+  profile?: string;
+  expect?: string;
+  press?: string[];
+  allowPlaytest?: boolean;
+}
+
+/** A folder with Luau or a Rojo project, or an empty folder next to an open Studio. */
+async function looksRoblox(root: string): Promise<boolean> {
+  const queue = [root];
+  let left = 2000, visible = 0;
+  for (const dir of queue) for (const f of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (left-- <= 0) return false;
+    if (f.name.startsWith(".") || f.name === "node_modules") continue;
+    visible++;
+    if (f.isFile() && (/\.(?:luau|rbxlx?|rbxmx?)$/i.test(f.name) || f.name.endsWith(".project.json"))) return true;
+    if (f.isDirectory() && path.relative(root, dir).split(path.sep).length < 5) queue.push(path.join(dir, f.name));
+  }
+  return !visible && studioAvailable();
 }
 
 const safe = (v: string) => stripControl(redact(v)).replace(/\s+/g, " ").slice(0, 170);
@@ -33,6 +60,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   if (!["opus", "sonnet"].includes(mode)) throw new Error("Choose opus or sonnet.");
   const e = new Engine(root);
   opts.signal?.throwIfAborted();
+  if (opts.setup && !await e.ws.isInitialized() && await looksRoblox(e.ws.root)) await e.ws.init();
   const config = await e.requireInit();
   const path = e.ws.p("autopilot.json");
   const old = await load(path);
@@ -59,7 +87,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   const needsSenses = focus === "live" || active.some(a => a === "shop" || a === "audio" || a === "ui");
   const issues = evidence.findings.filter(f => f.level !== "C-live").slice(0, mode === "opus" ? 5 : 2).map(f => {
     const source = f.provenance.sources[0];
-    return { severity: f.severity, title: safe(f.title), at: source ? safe(source.file) + ":" + source.lineStart : undefined,
+    return { id: f.id, severity: f.severity, title: safe(f.title), at: source ? safe(source.file) + ":" + source.lineStart : undefined,
       fix: safe(f.suggestedFix), rule: safe(f.rule) };
   });
   const partial = gate.incomplete || !!scan.index.stats.analysisFailed;
@@ -76,20 +104,35 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
     return {journey:j.id,profile:chosen.profile};
   });
   const total = p.changes.added + p.changes.edited + p.changes.removed;
+  // Look before anything is reported, so that the picture leads the answer.
+  let view: ViewResult | undefined;
+  const eyes = await viewState(e.ws), viewMode = config.view?.mode ?? "auto";
+  const wantsView = opts.look === "always" || opts.look === "auto" && viewMode !== "off" && (!!eyes.due || INTERFACE_FOCUS.includes(focus));
+  const player = wantsView ? loaded.profiles.find(p => p.id === (opts.profile ?? config.view?.profile ?? "casual")) : undefined;
+  if (wantsView && !player) throw new Error("Unknown player profile. Choose from " + loaded.profiles.map(p => p.id).join(", "));
+  if (player && (studioAvailable() || eyes.due || opts.look === "always")) {
+    const wrong = new Set((await readFeedback(e.ws)).filter(i => i.verdict === "wrong").map(i => i.target));
+    view = await takeView(e, eyes, { profile: player, image: viewMode !== "numbers", edge: mode === "opus" ? 1024 : 768, allow: opts.allowPlaytest === true,
+      ignore: r => wrong.has(flagEntry(r.key).target), ...(opts.expect ? {expect: opts.expect} : {}), ...(opts.press ? {press: opts.press} : {}), ...(opts.signal ? {signal: opts.signal} : {}) });
+    if (view.status === "seen") await saveView(e.ws, eyes);
+  }
   const summary = [
     `Autopilot · ${p.initial ? "baseline" : total + (total === 1 ? " source change" : " source changes")} · ${p.areas.join(", ") || (p.global ? "general" : focus)}`,
     `Offline estimates ${rows.length}/${p.total} refreshed · ${risk} risks · ${p.retired} retired. Gate ${gate.decision} · ${gate.blockers.length} blockers, ${gate.failures.length} failed/blocked runs, ${gate.gaps.length} gaps.`,
     ...(!p.initial && !partial ? [`Static findings · ${p.introduced} new, ${p.absent} no longer flagged. Confirm fixes separately.`] : []),
     ...(partial ? ["Incomplete review. Previous baseline retained. Check doctor and scan warnings."] : []),
     ...(tests ? [`${tests} matching test commands deferred.`] : []),
-    ...(needsSenses ? ["Studio follow-up · check visual and sound feedback before and after the action."] : []),
-    `Next review · ${decision.action} · ${decision.tool}. No game edits, project commands or Studio runs.`,
+    ...(needsSenses && !view?.screens.length ? ["Studio follow-up · check visual and sound feedback before and after the action."] : []),
+    `Next review · ${decision.action} · ${decision.tool}. No game edits or project commands.${view?.screens.length ? "" : " No Studio runs."}`,
   ].join("\n");
-  const lines = [summary,describe(decision,mode === "sonnet")];
+  const lines = [summary];
+  if (view) lines.push(...describeView(view, player!, mode === "opus" ? 8 : 4));
+  if (view?.screens.some(s => s.remarks.length)) lines.push("These points come from the running game, so fix those in scope first and call again to compare. After that:");
+  lines.push(describe(decision,mode === "sonnet"));
   for (const reason of gate.gaps.slice(0, 2)) lines.push("- " + safe(reason));
   if (pending.length && !opts.fromEdit) lines.push("Earlier automatic checks · " + pending.join(", "));
   if (journeys.size) lines.push("Checked " + [...journeys].join(", "));
-  for (const f of issues) lines.push(`- ${f.severity} · ${f.title}${f.at ? " · " + f.at : ""} · ${f.fix}`);
+  for (const f of issues) lines.push(`- ${f.id} · ${f.severity} · ${f.title}${f.at ? " · " + f.at : ""} · ${f.fix}`);
   for (const f of gate.failures.slice(0, 3)) lines.push(`- ${f.status} ${f.journey}/${f.profile}`);
   const first = rows.find(row => row.journey === "J-first-upgrade" && row.firstItemSeconds !== null && (!decision.target || row.profile===decision.target.profile));
   if (first && decision.action!=="compare") lines.push(`Modeled first item · ${first.profile} · ${first.firstItemSeconds!.toFixed(1)} s continuous${first.discreteSeconds == null ? "" : `, ${first.discreteSeconds} s in full actions`}`);
@@ -104,8 +147,8 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
     await writeJsonAtomic(path, p.next, false);
   }
   return {
-    text: lines.join("\n"), summary, tools,
-    data: { focus, mode, decision, timing, pace:comparisons, initial: p.initial, global: p.global, partial, changes: p.changes, areas: p.areas, earlierChecks: pending, total: p.total, rows, risk, retired: p.retired,
+    text: lines.join("\n"), summary, tools, ...(view?.images.length ? { images: view.images } : {}),
+    data: { ...(view ? { view: { status: view.status, profile: player!.id, screens: view.screens, notes: view.lines } } : {}), focus, mode, decision, timing, pace:comparisons, initial: p.initial, global: p.global, partial, changes: p.changes, areas: p.areas, earlierChecks: pending, total: p.total, rows, risk, retired: p.retired,
       introduced: p.introduced, absent: partial ? null : p.absent, gate: gate.decision, blockers: gate.blockers.length, failed: gate.failures.length,
       gaps: gate.gaps.length, issues, testsDeferred: tests, needsSenses, retests, tools },
   };

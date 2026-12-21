@@ -7,6 +7,7 @@ import { parseInstances, parseState, resultIn, type Datamodel } from "../studio/
 import { ENGINE_VERSION } from "../version.js";
 import { redact } from "../util/redact.js";
 import { clientProbe, errorProbe, remoteCall, REMOTE_LIST, serverProbe, type Payload } from "./luau.js";
+import { CLIENT_PROBE } from "../senses/probe.js";
 import { isNumber, namesOf, type Reading, type Thing, type Value } from "./goal.js";
 
 const NEEDED = ["list_roblox_studios", "get_studio_state", "execute_luau", "start_stop_play", "character_navigation", "user_keyboard_input", "user_mouse_input"] as const;
@@ -45,6 +46,7 @@ function thing(v: unknown): (Thing & { off: boolean }) | null {
 let pace = 1;
 /** Tests shorten the pauses in process. There is no setting that does this. */
 export function setPace(factor = 1) { pace = factor; }
+const CAPTURE = "screen_capture";
 
 export class Control {
   /** true when this session pressed Play, so it also has to press Stop */
@@ -52,6 +54,7 @@ export class Control {
   /** the test player's name, used to address its buttons and to keep it out of reports */
   private me = "";
   private repeated = new Set<string>();
+  static pace() { return pace; }
   private constructor(private client: StudioClient, private id: string, private signal?: AbortSignal) {}
 
   static async open(id: string, signal?: AbortSignal): Promise<Control> {
@@ -134,6 +137,19 @@ export class Control {
       tools: Array.isArray(s.tools) ? s.tools.map((x) => clean(x)).filter(Boolean).slice(0, 50) : [], things, targets: found, more: s.more === true || c.more === true };
   }
 
+  /** The picture on the screen and the interface behind it, taken right after each other. */
+  async see(): Promise<{ bytes?: Buffer; problem: string; snapshot: unknown }> {
+    let bytes: Buffer | undefined, problem = "";
+    try {
+      const tool = this.client.tools.get(CAPTURE);
+      if (!tool) throw new StudioError("This Studio version can't take screenshots for plugins.");
+      bytes = await this.client.image(CAPTURE, fit(CAPTURE, tool, { studio_id: this.id }), { timeout: 45_000, ...(this.signal ? { signal: this.signal } : {}) });
+    } catch (e) {
+      this.signal?.throwIfAborted();
+      problem = (e as Error).message.slice(0, 200);
+    }
+    return { ...(bytes ? { bytes } : {}), problem, snapshot: await this.data("Client", CLIENT_PROBE) };
+  }
   async walk(to: number[], speed: number): Promise<void> {
     await this.call("character_navigation", { datamodel_type: "Client", x: to[0], y: to[1], z: to[2], speed_multiplier: speed }, 60_000);
   }

@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.17.0 i RoCore 0.7.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.18.0 i RoCore 0.7.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -126,6 +126,18 @@ Uruchom test gry i wpisz `/playermind:senses look`.
 | Dodaj skrypt z pętlą `task.wait(1)`, która co obrót wykonuje ciężką pracę, i wpisz `/rocore:studio measure` | Przycięcia co około 1 s i nazwa tego skryptu |
 | Dwa pomiary bez żadnej zmiany w kodzie, potem `/rocore:profile` | Zwykle informacja, że różnica mieści się w szumie |
 
+## 9. Autopilot, który sam patrzy
+
+Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wygląd sklepu".
+
+| Krok | Oczekiwany wynik |
+| --- | --- |
+| Gra nieopublikowana, Studio w trybie edycji | Po zmianie gra sama się włącza, sklep się otwiera, gra się wyłącza. Claude opisuje, co widział jako gracz casual |
+| Gra opublikowana | Claude pyta raz o zgodę. Przy następnej zmianie już nie pyta |
+| Rojo wyłączone | Informacja, że Studio ma stary kod. Bez oceny starego ekranu |
+| Gra włączona przez Ciebie przed zmianą | Prośba o jej zatrzymanie. Wtyczka sama jej nie wyłącza |
+| Powiedz „to nie jest błąd, bo..." przy zgłoszeniu | Zgłoszenie nie wraca przy następnym sprawdzeniu |
+
 ## Co odesłać
 
 Skopiuj i uzupełnij:
@@ -140,6 +152,7 @@ System i wersja Studio:
 6. Porównanie:      OK / problem:
 7. Agenci:          OK / problem:   które punkty:
 8. Zmysły i rytm:   OK / problem:   które punkty:
+9. Autopilot:       OK / problem:   które punkty:
 Komunikaty błędów (dokładna treść):
 ```
 

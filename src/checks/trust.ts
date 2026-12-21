@@ -73,7 +73,16 @@ export async function revokeTests(root: string) {
   return changeApproval(root, null);
 }
 
-async function changeApproval(root: string, value: string | null) {
+/** Consent for short solo playtests, bound to one published place and kept outside the project. */
+const PLAYTEST = "#playtest";
+export async function playtestAllowed(root: string, place: string): Promise<boolean> {
+  const { data, key } = await store(root);
+  return Object.hasOwn(data, key + PLAYTEST) && data[key + PLAYTEST] === place;
+}
+export async function allowPlaytest(root: string, place: string) { await changeApproval(root, place, PLAYTEST); }
+export async function revokePlaytest(root: string) { return changeApproval(root, null, PLAYTEST); }
+
+async function changeApproval(root: string, value: string | null, kind = "") {
   const { file } = await store(root);
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const lock = file + ".lock";
@@ -87,7 +96,8 @@ async function changeApproval(root: string, value: string | null) {
     }
   }
   try {
-    const { data, key } = await store(root);
+    const { data, key: folder } = await store(root);
+    const key = folder + kind;
     const existed = Object.hasOwn(data, key);
     if (value) data[key] = value;
     else delete data[key];

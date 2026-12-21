@@ -106,6 +106,8 @@ Use these names after `/playermind:` in Claude Code.
 - **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place.
 
 > [!TIP]
+> You don't need commands. Ask Claude to improve your shop. After the edit the [Autopilot](USAGE.md#19-autopilot) starts the game, looks at the screen as a casual player and checks the repair.
+>
 > After changing a price, run `/playermind:senses live` in Studio, or `/playermind:senses look` for one quick check. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.
 
 ## Together with RoCore

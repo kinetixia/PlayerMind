@@ -96,13 +96,13 @@ export function inspectClient(value: unknown) {
     const visible = r[6]!, scrolling = r[7]!, fits = r[8]!, font = r[9]!, contrast = r[10]!;
     const label = called(["Label", "Button", "Field"][r[0]!]!, i, uiNames) + " at " + box.x + "," + box.y;
     check((!contrast || contrast >= 100) && (fits !== -1 || (!font && !contrast)));
-    if (!box.width || !box.height) add(2, "zero-size", label);
+    if (!box.width || !box.height) add(2, "zero-size", label, uiNames[i]);
     else if (!visible) add(r[0] ? 1 : 2, "outside", label + " outside screen or ancestor clip", uiNames[i]);
     else {
-      if (visible < 99 && !scrolling) add(2, "clipped", label + " · " + visible + "% visible");
+      if (visible < 99 && !scrolling) add(2, "clipped", label + " · " + visible + "% visible", uiNames[i]);
       if (fits === 0) add(1, "overflow", label + " · TextFits=false", uiNames[i]);
-      if (font && font < 14) add(3, "small-text", label + " · TextSize " + font);
-      if (contrast && contrast < (font >= 24 ? 300 : 450)) add(2, "contrast", label + " · " + contrast / 100 + " to 1");
+      if (font && font < 14) add(3, "small-text", label + " · TextSize " + font, uiNames[i]);
+      if (contrast && contrast < (font >= 24 ? 300 : 450)) add(2, "contrast", label + " · " + contrast / 100 + " to 1", uiNames[i]);
       const hit = r[11] ?? -1;
       check(hit === -1 || (!!r[0] && hit % 20 === 0));
       const cover = blockers.get(i);
@@ -118,7 +118,7 @@ export function inspectClient(value: unknown) {
           + area(placed, { x: topbar[1]!, y: 0, width: Math.max(0, width - topbar[1]!), height: topbar[2]! });
         if (covered >= 0.2 * box.width * box.height) add(1, "topbar", label + " · " + Math.round(100 * covered / (box.width * box.height)) + "% under Roblox top bar buttons", uiNames[i]);
       }
-      if (r[0] && Math.min(box.width, box.height) < 44) add(3, "small-target", label + " · " + box.width + "×" + box.height);
+      if (r[0] && Math.min(box.width, box.height) < 44) add(3, "small-target", label + " · " + box.width + "×" + box.height, uiNames[i]);
     }
     return { ...box, target: !!r[0], visible, parent: r[1]!, label, name: uiNames[i] ?? "", hasText: fits !== -1, font, fits,
       ink: r[12] === undefined || r[12] < 0 ? null : r[12], paper: r[13] === undefined || r[13] < 0 ? null : r[13] };
@@ -131,7 +131,7 @@ export function inspectClient(value: unknown) {
       const b = boxes[j]!;
       if (!b.target || b.parent !== a.parent || b.visible !== 100) continue;
       const ratio = overlap(a, b);
-      if (ratio >= 0.2) add(2, "overlap", a.label + " and #" + (j + 1) + " · " + Math.round(100 * ratio) + "% of smaller target");
+      if (ratio >= 0.2) add(2, "overlap", a.label + " and #" + (j + 1) + " · " + Math.round(100 * ratio) + "% of smaller target", a.name);
     }
   }
   for (const f of colorOnly(boxes)) add(f.priority, f.code, f.detail);

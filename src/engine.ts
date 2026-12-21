@@ -2,6 +2,7 @@
 
 import { setTimeout as wait } from "node:timers/promises";
 import * as os from "node:os";
+import { applyFeedback, readFeedback } from "./feedback.js";
 import { byImpact } from "./report/verdict.js";
 import { promises as fs } from "node:fs";
 import { Workspace, assertSafeId, PlayerMindConfig } from "./workspace.js";
@@ -710,7 +711,7 @@ export class Engine {
 
   // ---------- friction ----------
 
-  async frictionFindings(snapshot?: AnalyzeResult, loaded?: Awaited<ReturnType<typeof loadProfiles>>): Promise<{ findings: Finding[]; index: ProjectIndex; journeys: Journey[]; runs: ExperimentRun[]; profiles: Profile[]; staleRuns: string[] }> {
+  async frictionFindings(snapshot?: AnalyzeResult, loaded?: Awaited<ReturnType<typeof loadProfiles>>): Promise<{ findings: Finding[]; index: ProjectIndex; journeys: Journey[]; runs: ExperimentRun[]; profiles: Profile[]; staleRuns: string[]; dismissed: Finding[] }> {
     const { index, findings, journeys } = snapshot ?? await this.current();
     const { profiles } = loaded ?? await loadProfiles(this.ws);
     const out = [...findings];
@@ -799,7 +800,8 @@ export class Engine {
       });
     }
     out.sort(byImpact);
-    return { findings: out, index, journeys, runs, profiles, staleRuns };
+    const { findings: judged, dismissed } = await applyFeedback(this.ws.root, out, await readFeedback(this.ws));
+    return { findings: judged, dismissed, index, journeys, runs, profiles, staleRuns };
   }
 }
 

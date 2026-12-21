@@ -135,9 +135,9 @@ export async function opCompare(root, o) {
 export async function opFriction(root, opts = {}) {
     const e = new Engine(root);
     await e.requireInit();
-    const { findings, index, runs, journeys, profiles, staleRuns } = await e.frictionFindings();
+    const { findings, index, runs, journeys, profiles, staleRuns, dismissed } = await e.frictionFindings();
     const name = path.basename(e.ws.root);
-    const gate = assess({ findings, index, runs, journeys, staleRuns }, (await e.ws.config()).tests.map((t) => t.name), {}, (await loadProfiles(e.ws)).errors);
+    const gate = assess({ findings, index, runs, journeys, staleRuns, dismissed }, (await e.ws.config()).tests.map((t) => t.name), {}, (await loadProfiles(e.ws)).errors);
     const md = frictionMarkdown(findings, index, runs, name, staleRuns) +
         `\n## Default release gate · ${gate.decision}\n\n${gate.blockers.length} high or critical findings, ${gate.failures.length} failed or blocked runs, ${gate.gaps.length} evidence gaps. Coverage is optional by default.\n`;
     const stamp = timestampId("friction");
@@ -160,8 +160,8 @@ export async function opFriction(root, opts = {}) {
     const counts = ["critical", "high", "medium", "low"].map((s) => `${findings.filter((f) => f.severity === s).length} ${s}`).join(", ");
     const top = findings.slice(0, 10).map((f) => `- ${findingLine(f)}\n  fix: ${f.suggestedFix}`);
     return {
-        text: `Friction map: ${counts}.\nWritten: ${written.join(", ")} (open the .html in a browser; it makes no network requests).\n\n${top.join("\n")}${findings.length > 10 ? `\n... ${findings.length - 10} more in the report` : ""}`,
-        data: { written, findings: findings.length },
+        text: `Friction map: ${counts}.\nWritten: ${written.join(", ")} (open the .html in a browser; it makes no network requests).\n\n${top.join("\n")}${findings.length > 10 ? `\n... ${findings.length - 10} more in the report` : ""}${dismissed.length ? `\n${dismissed.length} finding(s) left out, because the creator marked them wrong.` : ""}`,
+        data: { written, findings: findings.length, dismissed: dismissed.length },
     };
 }
 export async function opVerify(root, opts = {}) {

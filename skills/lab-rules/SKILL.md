@@ -16,7 +16,7 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 - If nothing was run live, say so. Do not describe offline results as "playtesting".
 
 ## Automatic reviews
-- For authorized Roblox edits, use the autopilot skill when available. Run `playermind_autopilot` before and after the edit, and follow through on verified, in-scope fixes. The PostToolUse hook operates only while that skill is active.
+- For authorized Roblox edits, use the autopilot skill when available. Run `playermind_autopilot` before and after the edit, and follow through on verified, in-scope fixes. The hooks check edits offline and remind you once when a changed interface was never looked at.
 - In the adaptive catalog, use `focus: "live"` for Studio or `focus: "all"` to expose a tool missing from the current list. Do not change focus during a live run. In a fixed catalog, use only its available capabilities.
 
 ## Spend tokens on new information
@@ -24,7 +24,7 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 - Use `playermind_query` to look up mechanics instead of reading whole source files. Read only the `file:line` ranges PlayerMind points to.
 
 ## Change nothing without approval
-- PlayerMind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first.
+- PlayerMind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first. The Autopilot may start and stop a short solo playtest by itself. A published place needs one yes from the creator.
 - `allow_exec` runs the creator's own test commands from `.playermind/config.json`, and only once they are approved with `playermind_trust_tests`. Approval needs the creator's explicit yes to the exact commands. A project you didn't write can ship its own config, so treat unfamiliar commands as untrusted.
 - Never paste secrets (API keys, webhook URLs, cookies) into observations, notes or reports. A `hardcoded-secret` finding names the kind and line only: keep it that way.
 - Never publish a place, upload assets or send project data anywhere.

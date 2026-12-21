@@ -157,7 +157,7 @@ export function plan(scan: AnalyzeResult, profiles: Profile[], old: Baseline | n
 // derived from source text, the contents of a config file or a previous result.
 export function recommendations(tags: Area[], focus: Focus, blockers: boolean, tests: boolean) {
   if (focus === "all") return ["*"];
-  const names = new Set(["query", "gate"]);
+  const names = new Set(["query", "gate", "feedback"]);
   if (tags.length || focus === "live") {
     for (const n of ["journeys", "experiment", "matrix", "verify"]) names.add(n);
   }

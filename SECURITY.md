@@ -39,7 +39,9 @@ PlayerMind reads untrusted content (game source, Rojo files, git objects, other 
 
 ## Automatic reviews
 
-The Autopilot skill has one scoped PostToolUse hook for Edit, Write and MultiEdit. Its fixed command invokes the bundled Node entry point. The project cannot provide a hook command via PlayerMind configuration. The hook accepts bounded events, checks paths against the project root and runs only in an initialized workspace. It uses the offline engine without starting the updater. Incomplete scans retain the last baseline. Local fingerprints are a scheduling optimization and cannot certify a passing run. Review the installed skill and plugin source as you would any local executable.
+The plugin has a PostToolUse hook for Edit, Write, MultiEdit and Studio's own `multi_edit`, and a Stop hook that can send Claude back once per interface edit. The Autopilot skill carries the same edit hook for older installations. The fixed command invokes the bundled Node entry point. The project cannot provide a hook command via PlayerMind configuration. The hook accepts bounded events, checks paths against the project root and runs only in an initialized workspace. It uses the offline engine without starting the updater. Incomplete scans retain the last baseline. Hooks never open Studio.
+
+The Autopilot itself can start and stop a solo playtest, take screenshots and click up to four buttons. It has no way to edit scripts, save or publish. Buttons whose name or text suggests a purchase, trade or reset are refused. The names decide, so a misleading name can get past this check. Consent for a published place is bound to its place ID and stored outside the project, so a downloaded project can't grant it. Local fingerprints are a scheduling optimization and cannot certify a passing run. Review the installed skill and plugin source as you would any local executable.
 
 Adaptive catalog selection controls discovery and dispatch in the current connection. It is not a permission system. A user can request the complete list. Existing test approvals and Studio permission requirements still apply.
 

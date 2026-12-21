@@ -8,7 +8,7 @@ import { loadProfiles } from "./profiles/index.js";
 
 const rank: Severity[] = ["critical", "high", "medium", "low", "info"];
 export type GateOptions = { severity?: string; requireTests?: boolean; requireLive?: boolean; requireCritical?: boolean; requireAllProfiles?: boolean };
-type Evidence = { findings: Finding[]; journeys: Journey[]; runs: ExperimentRun[]; staleRuns: string[]; index: ProjectIndex };
+type Evidence = { findings: Finding[]; journeys: Journey[]; runs: ExperimentRun[]; staleRuns: string[]; index: ProjectIndex; dismissed?: Finding[] };
 
 export function assess(input: Evidence, tests: string[], options: GateOptions = {}, profileErrors: string[] = []) {
   const minimum = options.severity ?? "high";
@@ -88,7 +88,8 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
     if (!contracts || !input.journeys.some(j => ["adversarial", "session-flow"].includes(j.scenario))) gaps.push("No critical journeys found · NOT_VERIFIED");
   }
   const decision = blockers.length || failures.length || gaps.length ? "HOLD" : "CLEAR";
-  return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
+  return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size,
+    dismissed: (input.dismissed ?? []).filter((f) => rank.indexOf(f.severity) <= cutoff).map((f) => ({ id: f.id, title: f.title, severity: f.severity })) };
 }
 
 export async function opGate(root: string, opts: GateOptions = {}): Promise<OpResult> {
@@ -100,6 +101,7 @@ export async function opGate(root: string, opts: GateOptions = {}): Promise<OpRe
     `Threshold ${result.minimum}. ${result.blockers.length} findings, ${result.failures.length} failed or blocked runs, ${result.gaps.length} evidence gaps. ${result.stale} stale runs ignored.`,
     ...result.gaps.slice(0, 15).map((g) => "- " + g),
     ...result.blockers.slice(0, 15).map((b) => `- ${b.severity.toUpperCase()} [${b.level}] ${b.title}${b.source ? ` (${b.source.file}:${b.source.lineStart})` : ""}. ${b.retest}`),
+    ...(result.dismissed.length ? [`Left out because the creator marked them wrong: ${result.dismissed.slice(0, 10).map((d) => `${d.severity.toUpperCase()} ${d.title}`).join("; ")}.`] : []),
     ...result.failures.slice(0, 15).map((r) => `- ${r.status} ${r.journey}/${r.profile} (${r.id})`),
     "", "## Passing profiles by journey",
     ...result.coverage.map((row) => `- ${row.journey} · tests ${row.tested}, Studio ${row.observed}, failed or blocked ${row.failed}`),

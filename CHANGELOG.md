@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0
+
+- The Autopilot looks at your interface by itself. After an interface edit it starts a short solo playtest, takes screenshots as one player, casual by default, opens the screen that was edited, stops the playtest and compares with the last look. No command is needed.
+- Each profile looks for other things. A casual player who can't press the shop button is STOPPED, a hard-to-read label only SLOWS them. Each point names the script and line when it can be found.
+- Claude sees the same screenshots, repairs what belongs to the task and looks again. After two repairs without progress it stops.
+- Claude can't quietly finish with an interface nobody has looked at. A hook reminds it once per edit, also for edits made straight in Studio.
+- PlayerMind learns from you. Say that a finding is wrong for your game and it stays hidden until the cited code changes. After three verdicts a rule is listed earlier or later within its severity. The gate still names hidden high findings.
+- The Autopilot sets up a Roblox project by itself on first use.
+- Safety: a published place needs one yes, stored outside the project. Buttons that look like a purchase, trade or reset are never pressed. A game you started yourself is never stopped. `"view": {"mode": "off"}` in the config turns the look off and `"numbers"` keeps the pictures on your computer.
+- Tested on a simulated game, not in Roblox Studio itself.
+
 ## 0.17.0
 
 - Added `/playermind:senses look`. One call takes a screenshot of the running playtest, reads the interface and sound state and says what the player can't use, read or hear.

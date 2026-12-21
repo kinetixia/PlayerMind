@@ -142,14 +142,14 @@ export function look(client: Client, frame: Frame, lossy = false) {
     if (b.ink === null || !at) { unmeasured++; continue; }
     const seen = textContrast(frame, at, b.ink, lossy);
     if (!seen) {
-      if (b.font * sy >= 14) findings.push({ code: "text-hidden", priority: 2, detail: b.label + " · its text color does not appear in the image. Something may cover it." });
+      if (b.font * sy >= 14) findings.push({ code: "text-hidden", priority: 2, ...(b.name ? { name: b.name } : {}), detail: b.label + " · its text color does not appear in the image. Something may cover it." });
       else unmeasured++;
       continue;
     }
     measured++;
     const need = b.font >= 24 ? 3 : 4.5;
     // An opaque background was already checked from its color.
-    if (seen.worst < need && b.paper === null) findings.push({ code: "pixel-contrast", priority: seen.worst < 2 ? 1 : 2, detail: b.label + " · " + seen.worst.toFixed(1) + " to 1 against what is behind it, needs " + need });
+    if (seen.worst < need && b.paper === null) findings.push({ code: "pixel-contrast", priority: seen.worst < 2 ? 1 : 2, ...(b.name ? { name: b.name } : {}), detail: b.label + " · " + seen.worst.toFixed(1) + " to 1 against what is behind it, needs " + need });
   }
   const { map, width, height } = attention(frame);
   const order: (Seen & { color: Rgb })[] = [];

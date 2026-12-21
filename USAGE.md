@@ -336,9 +336,32 @@ playermind autopilot --focus all --json
 
 Every review refreshes static checks and assesses current release evidence. Only affected estimates are repeated. The JSON result includes pairs, change counts, findings, follow-ups and the gate decision. `gate` remains the command to use for a blocking exit code. The optional `sonnet` budget limits top findings to two instead of five. Neither budget changes the active model.
 
-**During an edit** the scoped Claude Code hook checks supported project files after Edit, Write or MultiEdit. It runs only in an initialized project while the skill is active. It skips unrelated edits and sends a compact summary. The next explicit review may have zero new pairs because the hook already refreshed them. Edits through a shell, another editor or an unsupported client are picked up on the next review. To suppress the hook set `PLAYERMIND_AUTOPILOT=off`. The skill instructs Claude to verify a suspected cause and retry authorized fixes at most twice, stopping when no progress is made.
+### It looks at the game by itself
 
-**Limits** include dynamic Luau dependencies, Studio-only assets and behavior outside the source model. Changes without a known area cause a broad refresh. Use `all` after a large refactor. Counts of findings that disappear reflect changes to static evidence. Review missing coverage and confirm important fixes with an actual test. Autopilot never executes project commands, even trusted ones, and never opens Studio or reads captures automatically. Use the existing experiment workflow for requested tests and Studio access.
+Ask for what you want, for example "make the shop easier to read". After the edit the Autopilot
+
+1. waits until Studio has the new code and starts a short solo playtest,
+2. takes a screenshot and judges it as one player, casual by default,
+3. presses the button that opens the edited screen and looks again,
+4. stops the playtest and compares with the last look.
+
+Claude gets the same pictures, repairs what belongs to your request and looks again. STOPPED means that the player can't do what they came for. SLOWED means that something gets in the way. FINE means that nothing was measured as wrong at that moment.
+
+| What you can say or set | Effect |
+|---|---|
+| "Look as a first-time player" | Another profile. Set a default with `"view": {"profile": "first-time"}` in `.playermind/config.json` |
+| "They should notice the daily reward first" | Checks whether that control stands out |
+| "That's not a bug, it opens after the intro" | The point stays hidden. `playermind feedback` lists what was learned |
+| `"view": {"mode": "numbers"}` or `"off"` | Keeps pictures on your computer, or turns the look off |
+| `playermind autopilot --look` | The same look from a terminal, if you want to be sure |
+
+A published place needs your yes once. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface, and the opened screen is guessed from names in the edited files.
+
+### Checks without Studio
+
+**During an edit** the Claude Code hook checks supported project files after Edit, Write or MultiEdit. It runs only in an initialized project. It skips unrelated edits and sends a compact summary. The next explicit review may have zero new pairs because the hook already refreshed them. Edits through a shell, another editor or an unsupported client are picked up on the next review. To suppress the hook set `PLAYERMIND_AUTOPILOT=off`. The skill instructs Claude to verify a suspected cause and retry authorized fixes at most twice, stopping when no progress is made.
+
+**Limits** include dynamic Luau dependencies, Studio-only assets and behavior outside the source model. Changes without a known area cause a broad refresh. Use `all` after a large refactor. Counts of findings that disappear reflect changes to static evidence. Review missing coverage and confirm important fixes with an actual test. Autopilot never executes project commands, even trusted ones, and never records its look as a passed playtest. Use the experiment workflow for a full journey.
 
 ## 20. Open Studio project
 

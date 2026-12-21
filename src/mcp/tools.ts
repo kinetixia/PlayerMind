@@ -10,6 +10,7 @@ import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast }
 import { updater, type Updates } from "../updates/manager.js";
 import { ENGINE_VERSION } from "../version.js";
 import { opAutopilot } from "../autopilot/index.js";
+import { opFeedback } from "../feedback.js";
 import { focuses } from "../autopilot/plan.js";
 import { opGate } from "../gate.js";
 import { opStudio, STUDIO_ACTIONS } from "../studio/ops.js";
@@ -261,13 +262,27 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_autopilot",
     title: "PlayerMind Autopilot",
-    description: "Rank next actions from edits, current tests, Studio coverage and purchase pacing. No execution. Focus live for Studio tools, all for every tool.",
+    description: "Check a Roblox task before and after edits. After interface edits it looks at the running game by itself as one player, with a screenshot and a comparison to the last look. Then ranks next actions. Focus live for Studio tools, all for every tool.",
     inputSchema: obj({
       focus: s("Extra checks", { enum: [...focuses] }),
       mode: s("Detail budget", { enum: ["opus", "sonnet"] }),
+      look: s("Look at the game: auto after interface edits and for ui or shop (default), always, never", { enum: ["auto", "always", "never"] }),
+      profile: s("Player to look as, default casual", { maxLength: 128 }),
+      expect: s("Control this player should notice", { maxLength: 60 }),
+      press: { type: "array", items: { type: "string", maxLength: 120 }, description: "Button names to press in order to reach the screen, at most 4. Default: guessed from the edit" },
+      allow_playtest: b("The creator said yes to short solo playtests in this published place"),
     }),
     annotations: { ...local, idempotentHint: false },
-    run: (root, a, signal) => opAutopilot(root, { focus: a.focus as string | undefined, mode: a.mode as string | undefined, signal }),
+    run: (root, a, signal) => opAutopilot(root, { focus: a.focus as string | undefined, mode: a.mode as string | undefined, signal, setup: true, look: (a.look as "auto" | undefined) ?? "auto",
+      profile: a.profile as string | undefined, expect: a.expect as string | undefined, press: a.press as string[] | undefined, allowPlaytest: a.allow_playtest === true }),
+  },
+  {
+    name: "playermind_feedback",
+    title: "Learn from the creator",
+    description: "Record what the creator says about a finding: right, or wrong for this game. Wrong ones stay hidden while the cited code is unchanged. Without id it lists what was learned.",
+    inputSchema: obj({ id: s("Finding id, F-… or V-…", { maxLength: 64 }), verdict: s("Only the creator's own judgment", { enum: ["right", "wrong", "clear"] }), note: s("Their reason, short", { maxLength: 300 }) }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a) => opFeedback(root, a as { id?: string; verdict?: string; note?: string }),
   },
   {
     name: "playermind_matrix",

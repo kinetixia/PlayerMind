@@ -1,0 +1,20 @@
+{
+  "description": "Check Roblox edits offline and make sure somebody looks at a changed interface before Claude finishes. Set PLAYERMIND_AUTOPILOT=off to disable both.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|mcp__.*__multi_edit",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js\"", "timeout": 45 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js\"", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}

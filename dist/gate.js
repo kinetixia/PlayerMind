@@ -103,7 +103,8 @@ export function assess(input, tests, options = {}, profileErrors = []) {
             gaps.push("No critical journeys found · NOT_VERIFIED");
     }
     const decision = blockers.length || failures.length || gaps.length ? "HOLD" : "CLEAR";
-    return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
+    return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size,
+        dismissed: (input.dismissed ?? []).filter((f) => rank.indexOf(f.severity) <= cutoff).map((f) => ({ id: f.id, title: f.title, severity: f.severity })) };
 }
 export async function opGate(root, opts = {}) {
     const e = new Engine(root);
@@ -114,6 +115,7 @@ export async function opGate(root, opts = {}) {
         `Threshold ${result.minimum}. ${result.blockers.length} findings, ${result.failures.length} failed or blocked runs, ${result.gaps.length} evidence gaps. ${result.stale} stale runs ignored.`,
         ...result.gaps.slice(0, 15).map((g) => "- " + g),
         ...result.blockers.slice(0, 15).map((b) => `- ${b.severity.toUpperCase()} [${b.level}] ${b.title}${b.source ? ` (${b.source.file}:${b.source.lineStart})` : ""}. ${b.retest}`),
+        ...(result.dismissed.length ? [`Left out because the creator marked them wrong: ${result.dismissed.slice(0, 10).map((d) => `${d.severity.toUpperCase()} ${d.title}`).join("; ")}.`] : []),
         ...result.failures.slice(0, 15).map((r) => `- ${r.status} ${r.journey}/${r.profile} (${r.id})`),
         "", "## Passing profiles by journey",
         ...result.coverage.map((row) => `- ${row.journey} · tests ${row.tested}, Studio ${row.observed}, failed or blocked ${row.failed}`),

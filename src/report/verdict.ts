@@ -28,6 +28,8 @@ const VERDICT: Record<Verdict, number> = { confirmed: 3, suspected: 2, informati
 const CATEGORY: Partial<Record<Finding["category"], number>> = { integrity: 3, "data-loss-risk": 2, "broken-reference": 1, "broken-mechanic": 1 };
 
 /** Order by real impact: hypotheses last, then severity, then how sure we are, then exploits before data loss before broken references. */
+/** Highest first: informational findings always come last. */
+export const tier = (f: Finding) => (verdictOf(f) === "informational" ? 0 : 100) + SEV[f.severity];
 export function byImpact(a: Finding, b: Finding): number {
   const ia = verdictOf(a) === "informational" ? 1 : 0;
   const ib = verdictOf(b) === "informational" ? 1 : 0;

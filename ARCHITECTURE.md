@@ -11,7 +11,7 @@ Claude Code
    ops.ts, ops-intel.ts  ── same operations back the CLI (dist/cli.js);
                             ops-intel: security, economy, map, impact, swarm
         │
-   autopilot/              scoped edit hook, dependency-based selection and offline review
+   autopilot/              edit and stop hooks, dependency-based selection, offline review and the look at a changed interface (view.ts)
    studio/                 find the open place, read its scripts into memory, observe a playtest
    │                        (client, session, luau and detect are identical in RoCore)
    play/                   gameplay agents: goal (conditions), agents (decision rules), control (input and

@@ -56,6 +56,15 @@ export function validateConfig(raw) {
             throw new ConfigError("source must be auto, folder or studio");
         cfg.source = r.source;
     }
+    if (r.view !== undefined) {
+        const v = r.view;
+        if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).some((k) => k !== "mode" && k !== "profile") || (v.mode !== undefined && !["auto", "numbers", "off"].includes(v.mode))) {
+            throw new ConfigError('view accepts mode "auto", "numbers" or "off" and a profile id');
+        }
+        if (v.profile !== undefined)
+            assertSafeId(String(v.profile), "view profile");
+        cfg.view = v;
+    }
     if (r.multiplierMode !== undefined) {
         if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {
             throw new ConfigError("multiplierMode must be auto, highest or stack");

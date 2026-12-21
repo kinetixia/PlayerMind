@@ -3,14 +3,30 @@
 import { promises as fs, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isInside } from "../util/fsSafe.js";
+import { isInside, readTextInside } from "../util/fsSafe.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { classify } from "../scan/scanner.js";
 import { Workspace } from "../workspace.js";
+import { studioAvailable } from "../studio/project.js";
 import { opAutopilot } from "./index.js";
+import { INTERFACE, markDue, saveView, viewState } from "./view.js";
+
+/** Studio's own edit tool. Its input only tells whether the interface was touched. */
+const STUDIO_EDIT = /^mcp__.{1,100}__multi_edit$/;
+async function ready(project: string) {
+  const ws = new Workspace(await fs.realpath(project));
+  await ws.assertSafe();
+  return await ws.isInitialized() ? ws : null;
+}
 
 export async function afterEdit(event: unknown, project?: string) {
   if (!project || !path.isAbsolute(project) || !event || typeof event !== "object") return;
+  const other = event as { hook_event_name?: unknown; tool_name?: unknown; tool_input?: unknown };
+  if (other.hook_event_name === "PostToolUse" && typeof other.tool_name === "string" && STUDIO_EDIT.test(other.tool_name)) {
+    const ws = await ready(project);
+    if (ws && INTERFACE.test(JSON.stringify(other.tool_input ?? ""))) await markDue(ws);
+    return;
+  }
   const e = event as { hook_event_name?: unknown; tool_name?: unknown; tool_input?: { file_path?: unknown } };
   const file = e.tool_input?.file_path;
   if (e.hook_event_name !== "PostToolUse" || typeof e.tool_name !== "string" || !["Edit", "Write", "MultiEdit"].includes(e.tool_name)
@@ -22,16 +38,29 @@ export async function afterEdit(event: unknown, project?: string) {
   if (!settings && rel.split("/").some(part => ALWAYS_SKIP_DIRS.has(part))) return;
   if (!settings && !["luau", "test", "rojo-project", "roblox-xml", "config"].includes(classify(rel, true) ?? "")
     && !/(^|\/)\.(gitignore|playermindignore)$/.test(rel) && !rel.endsWith(".json")) return;
-  const root = await fs.realpath(project);
-  const ws = new Workspace(root);
-  await ws.assertSafe();
-  if (!(await ws.isInitialized())) return;
+  const ws = await ready(project);
+  if (!ws) return;
+  const root = ws.root;
+  if (!settings && INTERFACE.test(await readTextInside(root, rel, 1_000_000).catch(() => ""))) await markDue(ws, rel);
   const result = await opAutopilot(root, { fromEdit: true });
   const d = result.data;
   if (!d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed) return;
   // Send only fixed labels and counts. Keep user-controlled filenames, labels,
   // code and free-form finding text out of automatically injected context.
   return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: result.summary } };
+}
+
+/** Claude is about to finish. If the interface changed and nobody looked at it, say so once. */
+export async function beforeStop(event: unknown, project?: string) {
+  const e = event as { hook_event_name?: unknown; stop_hook_active?: unknown } | null;
+  if (!project || !path.isAbsolute(project) || e?.hook_event_name !== "Stop" || e.stop_hook_active === true || !studioAvailable()) return;
+  const ws = await ready(project);
+  if (!ws || (await ws.config()).view?.mode === "off") return;
+  const state = await viewState(ws);
+  if (!state.due || state.due.asked) return;
+  state.due.asked = true;
+  await saveView(ws, state);
+  return { decision: "block", reason: "The game's interface changed and nobody has looked at it in the running game yet. playermind_autopilot takes its own screenshot as one player and compares it with the last look. Call it with focus auto, fix problems that belong to this task, and then finish. If it can't reach Studio, tell the creator that the look is missing." };
 }
 
 async function main() {
@@ -44,6 +73,11 @@ async function main() {
   }
   if (size > 4_000_000) throw new Error("Oversized event");
   const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (input?.hook_event_name === "Stop") {
+    const stop = await beforeStop(input, process.env.CLAUDE_PROJECT_DIR).catch(() => undefined);
+    if (stop) process.stdout.write(JSON.stringify(stop) + "\n");
+    return;
+  }
   const result = await afterEdit(input, process.env.CLAUDE_PROJECT_DIR);
   if (result) process.stdout.write(JSON.stringify(result) + "\n");
 }

@@ -60,7 +60,7 @@ Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and 
 
 Set `PLAYERMIND_TOOLS=auto` on the MCP server to start with `init`, `status` and `autopilot`. After each Autopilot review the server adds or removes tools and emits `notifications/tools/list_changed` when the set changes. This requires a client that refreshes its tool list. Use `focus: "live"` before Studio and `focus: "all"` to expose all tools. For clients without list refresh, keep the default full catalog. Check selection and the edit hook work independently of catalog mode. Core and Studio catalogs omit the Autopilot tool.
 
-Install the updated skills along with the runtime to get the scoped Claude Code edit hook. On a standalone managed upgrade, check which plugin directory Claude loads with `node dist/cli.js updates path`. Restart Claude Code with the updated plugin directory for new skills. The hook runs only during an active Autopilot skill and needs Node on PATH and Claude's project and plugin root variables. Set `PLAYERMIND_AUTOPILOT=off` to disable hook checks. Explicit reviews remain available.
+Update the plugin with `/plugin` to get the hooks in `hooks/hooks.json`. They check edits and remind Claude to look at a changed interface. The managed runtime updater doesn't deliver that file, and the skill then only checks edits while it is active. On a standalone managed upgrade, check which plugin directory Claude loads with `node dist/cli.js updates path`. Restart Claude Code with the updated plugin directory for new skills. The hooks need Node on PATH and Claude's project and plugin root variables. Set `PLAYERMIND_AUTOPILOT=off` to disable all hooks. Explicit reviews remain available.
 
 ## Automatic updates
 

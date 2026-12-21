@@ -28,6 +28,8 @@ export interface PlayerMindConfig {
   multiplierMode?: "auto" | "highest" | "stack";
   /** Where scripts are read from. auto uses the folder, or Studio when the folder has no Luau. */
   source?: "auto" | "folder" | "studio";
+  /** The Autopilot's look at the running game. auto sends a picture to Claude, numbers keeps it local. */
+  view?: { mode?: "auto" | "numbers" | "off"; profile?: string };
 }
 
 export const DEFAULT_CONFIG: PlayerMindConfig = {
@@ -77,6 +79,14 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
   if (r.source !== undefined) {
     if (r.source !== "auto" && r.source !== "folder" && r.source !== "studio") throw new ConfigError("source must be auto, folder or studio");
     cfg.source = r.source;
+  }
+  if (r.view !== undefined) {
+    const v = r.view as Record<string, unknown>;
+    if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).some((k) => k !== "mode" && k !== "profile") || (v.mode !== undefined && !["auto", "numbers", "off"].includes(v.mode as string))) {
+      throw new ConfigError('view accepts mode "auto", "numbers" or "off" and a profile id');
+    }
+    if (v.profile !== undefined) assertSafeId(String(v.profile), "view profile");
+    cfg.view = v as PlayerMindConfig["view"];
   }
   if (r.multiplierMode !== undefined) {
     if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {
