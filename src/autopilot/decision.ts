@@ -111,6 +111,10 @@ export function decide(input:Inputs): Decision {
   const receipts = staticIssues.find(f=>f.rule.startsWith("monetization/receipt-"));
   if (receipts && (focus==="shop" || active.includes("shop") || input.rows.length===0)) return inspect(receipts,input);
 
+  const unknown = input.index.contracts?.coverage?.reasons[0];
+  if (unknown) return {action:"inspect", tool:"security", reason:"UNKNOWN · "+clean(unknown),
+    next:"Resolve the callback or dependency at the indicated source before recommending changes.",
+    verify:"Repeat the analysis and verify the actual handler in an isolated Studio test."};
   const mismatch = input.timing.find(t=>t.investigate);
   if (mismatch && ["auto","live","economy","shop","all"].includes(focus)) {
     return {action:"compare",tool:"economy",target:{journey:"J-first-upgrade",profile:mismatch.profile},

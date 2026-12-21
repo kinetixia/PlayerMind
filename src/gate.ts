@@ -6,7 +6,7 @@ import { verificationOf } from "./report/verdict.js";
 import { loadProfiles } from "./profiles/index.js";
 
 const rank: Severity[] = ["critical", "high", "medium", "low", "info"];
-export type GateOptions = { severity?: string; requireTests?: boolean; requireLive?: boolean; requireAllProfiles?: boolean };
+export type GateOptions = { severity?: string; requireTests?: boolean; requireLive?: boolean; requireCritical?: boolean; requireAllProfiles?: boolean };
 type Evidence = { findings: Finding[]; journeys: Journey[]; runs: ExperimentRun[]; staleRuns: string[]; index: ProjectIndex };
 
 export function assess(input: Evidence, tests: string[], options: GateOptions = {}, profileErrors: string[] = []) {
@@ -66,8 +66,25 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
       } else if (!row.observed) gaps.push(`No current live pass. Retest with ${row.retest}`);
     }
   }
+  const incomplete = gaps.length > 0;
+  const contracts = input.index.contracts;
+  for (const reason of contracts?.coverage?.reasons ?? []) gaps.push("UNKNOWN · " + reason);
+  for (const r of contracts?.receipts ?? []) if (r.observation === "unresolved") gaps.push(`Receipt NOT_VERIFIED · ${r.file}:${r.line}`);
+  const p = contracts?.persistence;
+  if (p && ((p.saves > 0 && p.shutdown === "missing") || p.shutdown === "no-write")) gaps.push(`Shutdown ${p.shutdown} · completion NOT_VERIFIED`);
+  if (options.requireCritical) {
+    for (const scenario of ["adversarial", "session-flow"] as const) {
+      const required = input.journeys.filter(j => j.scenario === scenario);
+      const detected = scenario === "adversarial" ? contracts?.remotes.handlers || contracts?.receipts?.length : p?.dataStores || p?.sessionLibrary;
+      if (!required.length && detected) gaps.push(`No ${scenario} journey available · NOT_VERIFIED`);
+      for (const j of required) if (!coverage.some(row => row.journey === j.id && row.observed)) {
+        gaps.push(`${j.id} NOT_VERIFIED · record a current passing Studio test`);
+      }
+    }
+    if (!contracts || !input.journeys.some(j => ["adversarial", "session-flow"].includes(j.scenario))) gaps.push("No critical journeys found · NOT_VERIFIED");
+  }
   const decision = blockers.length || failures.length || gaps.length ? "HOLD" : "CLEAR";
-  return { decision, minimum, blockers, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
+  return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
 }
 
 export async function opGate(root: string, opts: GateOptions = {}): Promise<OpResult> {

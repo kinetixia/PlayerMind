@@ -195,6 +195,7 @@ function comparisonsHtml(cs: Comparison[]): string {
 </section>`;
 }
 
+import { coverageLines } from "./coverage.js";
 export function renderFrictionHtml(input: HtmlInput): string {
   const { index, findings, runs, journeys, profiles, comparisons } = input;
   const stale = new Set(input.staleRuns ?? []);
@@ -365,6 +366,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
 
   ${input.gate ? `<section class="sheet" id="gate">
     <h2>Release gate · ${input.gate.decision}</h2>
+    ${coverageLines(index.contracts, 12).map(row => `<p>${esc(row)}</p>`).join("")}
     <p class="lede">${input.gate.blockers.length} high or critical findings, ${input.gate.failures.length} failed or blocked runs, ${input.gate.gaps.length} gaps. Coverage is optional by default. Use <code>gate --require-tests --require-live</code> for a stricter check.</p>
     ${input.gate.gaps.slice(0, 5).map((g) => `<p>${esc(g)}</p>`).join("")}
     ${input.gate.coverage.length ? `<details><summary>Passing profiles per journey</summary>

@@ -1,3 +1,4 @@
+import { coverageLines } from "./coverage.js";
 // Compact text renderings meant for Claude's context and the terminal.
 // Short by design: ids and file:line pointers instead of pasted source.
 
@@ -45,6 +46,7 @@ export function indexSummary(index: ProjectIndex, journeys?: Journey[]): string 
     lines.push(`priced items (${e.items.length}): ${e.items.slice(0, 10).map((i) => `${i.name}=${i.cost}`).join(", ")}${e.items.length > 10 ? ", ..." : ""}`);
     for (const n of e.notes) lines.push(`note: ${n}`);
   }
+  lines.push(...coverageLines(index.contracts, 5));
   const contracts = index.contracts;
   if (contracts?.persistence.dataStores || contracts?.persistence.sessionLibrary) {
     lines.push(`Shutdown · ${contracts.persistence.shutdown ?? "unknown"} · completion NOT_VERIFIED`);

@@ -14,7 +14,8 @@ for (const path of process.argv.slice(2)) {
 assert.equal(pair.length,2,"Pass two built PlayerMind directories, old and new");
 const fixture = join(pair[1].base,"test/fixtures/simulator");
 const parent = await fs.mkdtemp(join(tmpdir(),"pm-speed-"));
-const rounds = 5;
+const rounds = Number(process.env.PLAYERMIND_BENCH_ROUNDS ?? 5);
+assert.ok(Number.isInteger(rounds) && rounds>=3 && rounds<=31 && rounds%2===1,"Use 3–31 odd rounds");
 try {
   const tree = join(parent,"template");
   await fs.mkdir(tree);
@@ -48,6 +49,6 @@ try {
       await fs.rm(root,{recursive:true,force:true});
     }
   }
-  const stat = samples => ({medianMs:[...samples].sort((a,b)=>a-b)[2],samples});
+  const stat = samples => ({medianMs:[...samples].sort((a,b)=>a-b)[Math.floor(rounds/2)],samples});
   console.log(JSON.stringify({node:process.version,platform:process.platform,rounds,fixture:"125 groups of 8 simulator scripts + 1 project file. One warm-up pair excluded. Order alternated.",results:pair.map(x=>({version:x.version,cold:stat(x.cold),warm:stat(x.warm)}))},null,2));
 } finally { await fs.rm(parent,{recursive:true,force:true}); }

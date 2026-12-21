@@ -24,7 +24,16 @@ function funnel(c, name) {
       <div class="track" aria-hidden="true"><div style="width:${100 * s.reached / c.players}%"></div></div>
       <small>${pct(s.reached / c.players)} reached · ${num(s.lost)} lost (${pct(s.lossRate)})</small></div>`).join("")}</article>`;
 }
-export function metricReport(a, b, delta) {
+function calibration(c, preview, title) {
+    if (!c.calibration)
+        return "";
+    const data = c.calibration;
+    return `<article><h2>${title} · calibration</h2><p>Tutorial ${pct(data.tutorial?.rate)} · first purchase among buyers ${time(data.meanPurchaseSeconds)}</p>
+    ${preview ? `<p>First affordable item ${time(preview.modeled)} · model minus observed ${sign(preview.drift, "s")}</p>
+    ${preview.scenarios.map(s => `<p>${s.actionsPerMinute.toFixed(2)} actions/min · ${time(s.seconds)}</p>`).join("")}` : ""}
+    <small>Scenarios use weighted cohort quartiles where available. Purchase timing is conditional on buying. No retention forecast.</small></article>`;
+}
+export function metricReport(a, b, delta, preview = null, after = null) {
     const rows = ["d1", "d7", "d30"].map((day) => {
         const before = a.retention.find((r) => r.day === day);
         const after = b?.retention.find((r) => r.day === day);
@@ -61,6 +70,7 @@ ${delta?.warnings.map((w) => `<aside>${esc(w)}</aside>`).join("") ?? ""}
 <h3>Population and sessions</h3><section class="grid">${header(a, "Baseline")}${b ? header(b, "Variant") : ""}</section>
 ${delta?.meanSessionDeltaSeconds != null ? `<p>Mean session change <strong>${sign(delta.meanSessionDeltaSeconds, "seconds")}</strong></p>` : ""}
 ${rows ? `<h3>Retention</h3><p>Each day includes only cohorts with a reported count. Missing values stay unknown.</p><section class="grid">${rows}</section>` : ""}
+${a.calibration || b?.calibration ? `<section class="grid">${calibration(a, preview, "Baseline")}${b ? calibration(b, after, "Variant") : ""}</section>` : ""}
 ${funnels ? `<h3>Journey funnel</h3><section class="grid">${funnels}</section>` : ""}
 ${delta?.steps.length ? `<h3>Change in drop-off</h3><article>${delta.steps.map((s) => `<p>${esc(s.journey)} <strong>${sign(s.deltaPoints)}</strong></p>`).join("")}</article>` : ""}
 <footer>pp = percentage points. Wilson 95% intervals assume independent players and apply to individual rates. Interpret differences as descriptive. They cannot establish why players left.</footer>

@@ -1,3 +1,4 @@
+import { coverageLines } from "./report/coverage.js";
 import { matchFindings } from "./compare/findings.js";
 // Project-level intelligence on top of the engine: the security report, the
 // economy report, the system map, update impact and the player swarm. Each
@@ -39,6 +40,7 @@ export async function opSecurity(root) {
     const c = index.contracts?.remotes;
     const receipts = index.contracts?.receipts ?? [];
     const L = ["# Security report", "Static coverage is limited. Permissions, ownership, retries and runtime validation require independent checks."];
+    L.push(...coverageLines(index.contracts, 12));
     for (const rc of receipts.slice(0, 10))
         L.push(`Receipt at ${rc.file}:${rc.line} · ${rc.observation} · durable deduplication ${rc.durability}`);
     L.push(live.length ? `${live.length} issue(s) were reproduced in a live playtest.` : "Nothing below was reproduced in a running game. Everything comes from reading the code (level A) or calculating from config (level B).");
@@ -60,7 +62,7 @@ export async function opSecurity(root) {
     section("Confirmed in code", confirmed, "None.");
     section("Possible: a pattern match a caller, wrapper or framework could cancel", possible, "None.");
     L.push("To reproduce one: /playermind:experiment J-adversarial adversarial --level C with Roblox Studio connected, in a test place. Never point exploit tests at a live game's DataStores.");
-    return { text: L.join("\n"), data: { receipts, live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
+    return { text: L.join("\n"), data: { receipts, coverage: index.contracts?.coverage, handlers: c, live: live.length, confirmed: confirmed.length, possible: possible.length, findings: sec.map((f) => f.id) } };
 }
 export async function opForecast(root, opts) {
     const e = new Engine(root);
@@ -86,9 +88,15 @@ export async function opEconomy(root) {
     const x = economyIntel(index.economy, profiles);
     const fs = economyIntelFindings(x);
     let text = economyIntelMarkdown(x);
+    const costs = index.economy.costs ?? [];
+    if (costs.length)
+        text += "\n\n## Cost evidence\n" + costs.slice(0, 20).map(c => `- ${c.path} · ${c.amount} ${c.currency ?? "unit unknown"} · ${c.kind} (${c.basis}, ${c.timed ? "modeled" : "excluded"}) · ${c.source.file}:${c.source.lineStart}` +
+            (c.use ? ` · debited at ${c.use.file}:${c.use.lineStart}` : "") + (c.unlock ? " · requires " + c.unlock : "") +
+            (c.effect ? ` · ${c.effect.kind} ${c.effect.value}` : "")).join("\n");
+    text += "\n" + index.economy.notes.slice(0, 8).join("\n");
     if (fs.length)
         text += `\n\n## Findings\n${fs.map((f) => `- [${f.severity.toUpperCase()}] ${f.title} (${f.provenance.status})`).join("\n")}`;
-    return { text, data: x };
+    return { text, data: { ...x, costs, notes: index.economy.notes } };
 }
 function remoteMap(pa) {
     const flow = buildFlow(pa);

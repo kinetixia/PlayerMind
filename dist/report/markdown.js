@@ -1,5 +1,4 @@
-// Compact text renderings meant for Claude's context and the terminal.
-// Short by design: ids and file:line pointers instead of pasted source.
+import { coverageLines } from "./coverage.js";
 import { basisOf, certaintyOf, checkedBy, verificationOf } from "./verdict.js";
 export const LEVEL_LEGEND = "Levels: A = static inspection of files | B = deterministic checks/models (no game running) | C = live Studio playtest. Status: observed > confirmed > inferred > hypothetical.";
 export const HONESTY = "Profiles are test configurations, not real players. Nothing here predicts how real people will behave.";
@@ -42,6 +41,7 @@ export function indexSummary(index, journeys) {
         for (const n of e.notes)
             lines.push(`note: ${n}`);
     }
+    lines.push(...coverageLines(index.contracts, 5));
     const contracts = index.contracts;
     if (contracts?.persistence.dataStores || contracts?.persistence.sessionLibrary) {
         lines.push(`Shutdown · ${contracts.persistence.shutdown ?? "unknown"} · completion NOT_VERIFIED`);

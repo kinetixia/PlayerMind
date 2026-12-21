@@ -129,3 +129,9 @@ To use the MCP server in another MCP client, see `.mcp.json.example`.
 ## Uninstall
 
 `/plugin uninstall playermind`. Project data lives in each project’s `.playermind/` folder. Standalone versions live under `~/.playermind-updates/`. Test command approvals are stored separately. See [storage and removal](PRIVACY.md#what-playermind-stores).
+
+## Pin and verify a local build
+
+Choose a trusted full commit ID and use `git checkout --detach <commit>` in a clean clone. Keep the checkout outside the game directory. Leave automatic updates disabled and launch Claude Code with `--plugin-dir` pointing at this checkout. For offline use set `PLAYERMIND_OFFLINE=1`. To roll back, relaunch from the previous pinned checkout.
+
+For maintainers with the locked development dependencies installed, run `npm run verify:release` **before** any build. It compiles into a fresh temporary directory, compares the full file list and every byte with `dist/`, then checks the manifest, plugin, marketplace and runtime versions. Follow with `npm run typecheck` and `npm test`. These checks are local. File hashes detect drift relative to the selected manifest. They cannot establish who published the manifest.

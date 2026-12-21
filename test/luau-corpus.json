@@ -1,0 +1,122 @@
+[
+  {
+    "name": "direct",
+    "source": "rs.EVENT:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "table",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "safe table",
+    "source": "local jobs = {\n update = function(player, amount)\n  SAFE\nend\n}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "quiet"
+  },
+  {
+    "name": "indexed table",
+    "source": "local jobs = {\n [\"update\"] = function(player, amount)\n  BODY\nend\n}\nrs.EVENT:Connect(jobs[\"update\"])",
+    "expect": "hit"
+  },
+  {
+    "name": "separate",
+    "source": "local jobs = {}\njobs.update = function(player, amount)\n  BODY\nend\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "constant",
+    "source": "local key = \"EVENT\"\nrs[key]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "literal",
+    "source": "rs[\"EVENT\"]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "dynamic",
+    "source": "rs[choose()]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "unknown"
+  },
+  {
+    "name": "mutated key",
+    "source": "local key = \"EVENT\"\nkey = other\nrs[key]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "unknown"
+  },
+  {
+    "name": "shadowed key",
+    "source": "local key = \"EVENT\"\ndo local key = other\nrs[key]:Connect(function(player, amount)\n  BODY\nend) end",
+    "expect": "unknown"
+  },
+  {
+    "name": "parameter",
+    "source": "local key = \"EVENT\"\nlocal function init(key)\nrs[key]:Connect(function(player, amount)\n  BODY\nend) end",
+    "expect": "unknown"
+  },
+  {
+    "name": "escaped scope",
+    "source": "do local key = \"EVENT\"\nend\nrs[key]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "unknown"
+  },
+  {
+    "name": "mutated table",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\njobs.update = other\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "dynamic write",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\njobs[k] = other\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "shadowed table",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\ndo local jobs = other\nrs.EVENT:Connect(jobs.update) end",
+    "expect": "unknown"
+  },
+  {
+    "name": "unrelated table",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\nlocal other = {update = noop}\nrs.EVENT:Connect(jobs.update)",
+    "expect": "hit"
+  },
+  {
+    "name": "long strings",
+    "source": "--[=[ rs.EVENT:Connect(jobs.update) ]=]\nlocal decoy = [==[ local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\n ]==]\nlocal key = \"EVENT\"\nrs[key]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "string only",
+    "source": "-- rs.EVENT:Connect(jobs.update)\nlocal text = [=[ rs[key]:Connect(function(player, amount)\n  BODY\nend) ]=]",
+    "expect": "quiet"
+  },
+  {
+    "name": "signal alias",
+    "source": "local pulse = rs.EVENT\npulse:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "hit"
+  },
+  {
+    "name": "field alias",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\nlocal fn = jobs.update\nrs.EVENT:Connect(fn)",
+    "expect": "hit"
+  },
+  {
+    "name": "mutated alias",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\nlocal fn = jobs.update\nfn = other\nrs.EVENT:Connect(fn)",
+    "expect": "unknown"
+  },
+  {
+    "name": "duplicate field",
+    "source": "local jobs = {\n update = function(player, amount)\n  BODY\nend\n}\njobs.update = function() end\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  },
+  {
+    "name": "non-target literal",
+    "source": "rs[\"Changed\"]:Connect(function(player, amount)\n  BODY\nend)",
+    "expect": "quiet"
+  },
+  {
+    "name": "conditional definition",
+    "source": "local jobs = {}\nif ready then jobs.update = function(player, amount)\n  BODY\nend end\nrs.EVENT:Connect(jobs.update)",
+    "expect": "unknown"
+  }
+]

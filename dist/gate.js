@@ -73,8 +73,32 @@ export function assess(input, tests, options = {}, profileErrors = []) {
                 gaps.push(`No current live pass. Retest with ${row.retest}`);
         }
     }
+    const incomplete = gaps.length > 0;
+    const contracts = input.index.contracts;
+    for (const reason of contracts?.coverage?.reasons ?? [])
+        gaps.push("UNKNOWN · " + reason);
+    for (const r of contracts?.receipts ?? [])
+        if (r.observation === "unresolved")
+            gaps.push(`Receipt NOT_VERIFIED · ${r.file}:${r.line}`);
+    const p = contracts?.persistence;
+    if (p && ((p.saves > 0 && p.shutdown === "missing") || p.shutdown === "no-write"))
+        gaps.push(`Shutdown ${p.shutdown} · completion NOT_VERIFIED`);
+    if (options.requireCritical) {
+        for (const scenario of ["adversarial", "session-flow"]) {
+            const required = input.journeys.filter(j => j.scenario === scenario);
+            const detected = scenario === "adversarial" ? contracts?.remotes.handlers || contracts?.receipts?.length : p?.dataStores || p?.sessionLibrary;
+            if (!required.length && detected)
+                gaps.push(`No ${scenario} journey available · NOT_VERIFIED`);
+            for (const j of required)
+                if (!coverage.some(row => row.journey === j.id && row.observed)) {
+                    gaps.push(`${j.id} NOT_VERIFIED · record a current passing Studio test`);
+                }
+        }
+        if (!contracts || !input.journeys.some(j => ["adversarial", "session-flow"].includes(j.scenario)))
+            gaps.push("No critical journeys found · NOT_VERIFIED");
+    }
     const decision = blockers.length || failures.length || gaps.length ? "HOLD" : "CLEAR";
-    return { decision, minimum, blockers, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
+    return { decision, minimum, blockers, incomplete, gaps, executed, failures, coverage, missingCommands, stale: stale.size };
 }
 export async function opGate(root, opts = {}) {
     const e = new Engine(root);

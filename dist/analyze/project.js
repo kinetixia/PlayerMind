@@ -1,5 +1,6 @@
 // Project-level analysis: combines per-file results, resolves requires
 // through the Rojo tree, builds the economy model and guesses game type.
+import { classifyCosts } from "../economy/costs.js";
 import { analyzeLuauFile } from "./fileAnalysis.js";
 import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, isRojoDataFile, DEFAULT_TEMPLATE_MAPPINGS } from "../scan/rojo.js";
 import { readInstances } from "../scan/xml.js";
@@ -14,7 +15,7 @@ function analyzerVersion() {
     if (analyzerFingerprint)
         return analyzerFingerprint;
     try {
-        const parts = ["./fileAnalysis.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
+        const parts = ["./fileAnalysis.js", "./callbacks.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
         analyzerFingerprint = sha256(Buffer.concat(parts)).slice(0, 16);
     }
     catch {
@@ -216,7 +217,7 @@ export async function analyzeProject(root, files, opts = {}) {
     if (xml.some((s) => s.scripts))
         unknowns.push("Embedded scripts in XML exports were counted only. Export their Luau sources separately for code analysis.");
     const mechanics = mergeMechanics(analyses.flatMap((a) => a.mechanics).concat(instanceMechanics));
-    const economy = buildEconomy(analyses, mechanics, opts.multiplierMode);
+    const economy = buildEconomy(analyses, mechanics, opts.multiplierMode, requires, opts.economyReview);
     const candidates = guessGameTypes(mechanics, analyses.length);
     const gameType = candidates[0] ?? { type: "unknown", score: 0, confidence: "low", evidence: [] };
     if (!mechanics.some((m) => m.kind === "currency"))
@@ -275,19 +276,27 @@ function pick(cands) {
     const rank = { high: 3, medium: 2, low: 1 };
     return [...cands].sort((a, b) => rank[b.confidence] - rank[a.confidence] || (a.method.startsWith("config") ? -1 : 1) - (b.method.startsWith("config") ? -1 : 1) || a.path.localeCompare(b.path))[0];
 }
-export function buildEconomy(analyses, mechanics, policy = "auto") {
+export function buildEconomy(analyses, mechanics, policy = "auto", edges = [], review) {
     const all = analyses.flatMap((a) => a.economy.map((e) => ({ ...e, file: a.path })));
     if (all.length === 0)
         return null;
     // a "cost" below 1 (CostMultiplier = 0.03, a discount rate) is a rate, not a price anyone pays
-    const costs = all.filter((e) => e.role === "cost" && (e.value >= 1 || (e.value === 0 && e.effect)));
+    const detected = [...new Set(mechanics.filter(m => m.kind === "currency").map(m => m.name))];
+    const classified = classifyCosts(all, analyses, edges, review, detected.length === 1 ? detected[0] : undefined, detected.length > 1);
+    const { costs, currency } = classified;
+    const sameUnit = (e) => {
+        const named = e.method.startsWith("luau:") ? e.name : e.path.match(/(?:^|\.)(?:starting|start)_?(coins|gems|cash|money)$/i)?.[1];
+        if (!named)
+            return detected.length <= 1 || !!review?.currency;
+        return !currency ? detected.length <= 1 : named.toLowerCase() === currency.toLowerCase();
+    };
     // purchases and gamepasses grant currency too; those aren't what a player earns per action
     const paidFiles = new Set(analyses.filter((a) => a.mechanics.some((m) => m.kind === "monetization")).map((a) => a.path));
-    const rewards = all.filter((e) => e.role === "reward" && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));
+    const rewards = all.filter((e) => e.role === "reward" && sameUnit(e) && e.value > 0 && !(e.method.startsWith("luau:") && paidFiles.has(e.file)));
     // income that comes with a purchasable item (a dropper's Income next to its Price) is an item effect, not the base income
     const passives = all.filter((e) => e.role === "passive" && e.value > 0 && !e.itemIncome);
-    const starts = all.filter((e) => e.role === "start" && e.value >= 0);
-    if (costs.length === 0 && rewards.length === 0 && passives.length === 0 && !all.some((e) => e.role === "odds" || e.role === "paid"))
+    const starts = all.filter((e) => e.role === "start" && sameUnit(e) && e.value >= 0);
+    if (classified.rows.length === 0 && rewards.length === 0 && passives.length === 0 && !all.some((e) => e.role === "odds" || e.role === "paid"))
         return null;
     const notes = [];
     const passive = pick(passives);
@@ -297,7 +306,12 @@ export function buildEconomy(analyses, mechanics, policy = "auto") {
         reward = pick(rewards.filter((r) => !r.method.startsWith("luau:")));
     }
     const start = pick(starts);
-    const currency = mechanics.find((m) => m.kind === "currency")?.name;
+    if (classified.unmatched)
+        notes.push(`${classified.unmatched} creator cost override(s) no longer match the source.`);
+    if (classified.rows.some(r => !r.timed))
+        notes.push("Only unlocked shop prices in the modeled currency enter the timeline. Check excluded prices and uncertain units.");
+    if (reward || passive)
+        notes.push(`Assumed income · ${reward ? reward.value + " per action from " + reward.file + ":" + reward.line : "no action income"} · ${passive ? passive.value + " per second from " + passive.file + ":" + passive.line : "no passive income"}.`);
     const seen = new Set();
     const items = costs
         .filter((c) => {
@@ -315,6 +329,7 @@ export function buildEconomy(analyses, mechanics, policy = "auto") {
         notes.push("No base earning rate found. Only purchases funded by the starting balance or income from affordable items can be timed.");
     const confidence = reward && reward.confidence === "high" && items.length > 0 ? "high" : reward || passive ? "medium" : "low";
     const model = {
+        costs: classified.rows,
         startingAmount: start?.value ?? 0,
         items,
         confidence,
@@ -346,7 +361,7 @@ export function buildEconomy(analyses, mechanics, policy = "auto") {
     if (currency)
         model.currency = currency;
     const src = (c) => ({ file: c.file, lineStart: c.line, lineEnd: c.line });
-    const paid = all.filter((e) => e.role === "paid" && e.value > 0);
+    const paid = classified.purchases;
     const sells = all.filter((e) => e.role === "sell" && e.value >= 0);
     const oddsGroups = new Map();
     for (const o of all.filter((e) => e.role === "odds" && Number.isFinite(e.value) && e.value >= 0)) {

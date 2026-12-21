@@ -5,11 +5,15 @@ import { metricReport } from "./report/metrics.js";
 import { readFileNoFollow, writeTextAtomic } from "./util/fsSafe.js";
 import { IgnoreMatcher } from "./util/ignore.js";
 import { SENSITIVE_PATTERNS } from "./util/redact.js";
+import { simulateEconomy } from "./economy/simulate.js";
+import { loadProfiles } from "./profiles/index.js";
+import type { EconomyModel, Profile } from "./types.js";
 import { Engine } from "./engine.js";
 import type { OpResult } from "./ops.js";
 
 const days = ["d1", "d7", "d30"] as const;
-const columns = new Set(["cohort", "players", "sessions", "session_seconds", ...days]);
+const calibrationColumns = ["buyers","first_purchase_seconds","tutorial_completions","apm_p25","apm_p50","apm_p75"];
+const columns = new Set([...calibrationColumns, "cohort", "players", "sessions", "session_seconds", ...days]);
 const milestone = /^J-(?:onboarding|first-reward|first-upgrade|progression|shop|inventory|session-flow|multiplayer|adversarial)$/;
 
 // All allowed cells are single numeric values, ISO dates or fixed headers.
@@ -32,6 +36,9 @@ export function aggregateMetrics(csv: string, available: Set<string>) {
   }
   if (header.some((k) => !columns.has(k) && !milestone.test(k))) throw new Error("Only aggregate retention, session and journey columns are accepted.");
   if (header.includes("sessions") !== header.includes("session_seconds")) throw new Error("Provide sessions together with session_seconds.");
+  if (header.includes("buyers") !== header.includes("first_purchase_seconds")) throw new Error("Provide buyers and their total first_purchase_seconds together.");
+  const paces = header.filter(k=>k.startsWith("apm_"));
+  if (paces.length && paces.length !== 3) throw new Error("Provide all three cohort pace quartiles.");
   if (header.length === 2) throw new Error("Include at least one retention, session or journey metric.");
   const funnel = header.filter((k) => milestone.test(k));
   const seen = new Set<string>();
@@ -77,7 +84,14 @@ export function aggregateMetrics(csv: string, available: Set<string>) {
       if (!sessions && seconds) throw new Error(`Session time without sessions in row ${row}.`);
       if (sessions) meanSessionSeconds = seconds / sessions;
     }
-    return { date, players, retention, meanSessionSeconds };
+    if (header.includes("buyers")) {
+      const buyers = count("buyers"), seconds = count("first_purchase_seconds");
+      if (buyers > players || (!buyers && seconds)) throw new Error(`Invalid purchase totals in row ${row}.`);
+    }
+    if (header.includes("tutorial_completions") && count("tutorial_completions") > players) throw new Error(`Invalid tutorial completions in row ${row}.`);
+    const pace = paces.length ? ["apm_p25","apm_p50","apm_p75"].map(count) : undefined;
+    if (pace && (pace[0]! > pace[1]! || pace[1]! > pace[2]! || pace[2]! > 6000)) throw new Error(`Invalid cohort pace in row ${row}.`);
+    return { date, players, retention, meanSessionSeconds, pace };
   }).sort((a, b) => a.date.localeCompare(b.date));
 
   const players = totals.get("players")!;
@@ -95,7 +109,13 @@ export function aggregateMetrics(csv: string, available: Set<string>) {
     const returned = totals.get(day)!;
     return { day, eligible, returned, rate: eligible ? returned / eligible : null, interval95: wilson95(returned, eligible) };
   });
-  return { players, cohorts, retention, sessions, meanSessionSeconds: sessions ? totals.get("session_seconds")! / sessions : null, steps };
+  const buyers = totals.get("buyers"), completed = totals.get("tutorial_completions");
+  const calibration = header.some(k=>calibrationColumns.includes(k)) ? {
+    buyers, meanPurchaseSeconds:buyers ? totals.get("first_purchase_seconds")! / buyers : null,
+    tutorial:completed === undefined ? undefined : {rate:completed/players,interval95:wilson95(completed,players)!},
+    pace:paces.length ? [0,1,2].map(i=>cohorts.reduce((sum,c)=>sum+c.players*c.pace![i]!,0)/players) : undefined,
+  } : undefined;
+  return { players, cohorts, retention, sessions, calibration, meanSessionSeconds: sessions ? totals.get("session_seconds")! / sessions : null, steps };
 }
 
 // Wilson score interval for a binomial proportion. Empty cohorts have no interval.
@@ -142,7 +162,24 @@ async function readImport(e: Engine, file: string) {
   return bytes.toString("utf8");
 }
 
-function describe(result: Cohorts, label: string) {
+// These are scenarios based on weighted cohort quartiles. They cannot
+// reconstruct individual behavior or pooled percentiles from aggregates.
+export function calibrate(result: Cohorts, model: EconomyModel | null, base: Profile | undefined) {
+  const c = result.calibration;
+  if (!c || !model?.items.length || !base) return null;
+  const seconds = (p:Profile) => simulateEconomy(model,p).discreteSecondsToFirstItem;
+  const modeled = seconds(base);
+  const observed = c.meanPurchaseSeconds;
+  const scenarios = (c.pace ?? [base.params.actionsPerMinute]).map(actionsPerMinute=>{
+    const params = {...base.params,actionsPerMinute,sessionMinutes:(result.meanSessionSeconds ?? base.params.sessionMinutes*60)/60};
+    const first = seconds({...base,params});
+    return {actionsPerMinute,seconds:first,withinSession:first===null ? null : first<=params.sessionMinutes*60};
+  });
+  const drift = observed === null || modeled === null ? null : modeled-observed;
+  return {profile:base.id,modeled,observed,drift,scenarios};
+}
+
+function describe(result: Cohorts, label: string, preview: ReturnType<typeof calibrate>) {
   const pct = (p: number | null) => p === null ? "unknown" : `${(100 * p).toFixed(2)}%`;
   const lines = [
     `# ${label} · ${result.players} players in ${result.cohorts.length} cohorts`,
@@ -153,6 +190,14 @@ function describe(result: Cohorts, label: string) {
     lines.push(`- ${row.day.toUpperCase()} · ${pct(row.rate)} (${row.returned} of ${row.eligible} eligible)${range ? ` · Wilson 95% ${pct(range.low)}–${pct(range.high)}` : ""}`);
   }
   if (result.meanSessionSeconds !== null) lines.push(`- Mean session · ${result.meanSessionSeconds.toFixed(1)} seconds over ${result.sessions} sessions`);
+  const c = result.calibration;
+  if (c?.tutorial) lines.push(`Tutorial · ${pct(c.tutorial.rate)} completed · Wilson 95% ${pct(c.tutorial.interval95.low)}–${pct(c.tutorial.interval95.high)}`);
+  if (c?.buyers !== undefined) lines.push(`First purchase · ${c.meanPurchaseSeconds?.toFixed(2) ?? "unknown"} s among ${c.buyers} buyers. Nonbuyers excluded.`);
+  if (preview) {
+    lines.push(`Model · ${preview.profile} · first affordable item ${preview.modeled ?? "unknown"} s · ${preview.drift == null ? "unknown difference" : preview.drift === 0 ? "same time" : "DIFF "+preview.drift.toFixed(2)+" s vs buyers"}`);
+    for (const s of preview.scenarios) lines.push(`- ${s.actionsPerMinute.toFixed(2)} actions/min · ${s.seconds ?? "unknown"} s · within session ${s.withinSession ?? "unknown"}`);
+    lines.push("Scenarios use player-weighted cohort quartiles when supplied. Affordability can precede a purchase. No live test or retention prediction.");
+  }
   if (result.steps.length) lines.push("", "## Funnel in CSV column order");
   for (const step of result.steps) lines.push(`- ${step.journey} · ${step.reached} reached, ${step.lost} lost (${pct(step.lossRate)} of previous step)${step.available ? "" : " · journey absent from current index"}`);
   return lines;
@@ -164,14 +209,17 @@ export async function opMetrics(root: string, file: string, opts: { compare?: st
   if (opts.compare === file) throw new Error("Choose two different exports.");
   const a = await readImport(e, file);
   const b = opts.compare === undefined ? undefined : await readImport(e, opts.compare);
-  const { journeys } = await e.current();
+  const { journeys, index } = await e.current();
   const available = new Set(journeys.map((j) => j.id));
   const result = aggregateMetrics(a, available);
   const variant = b === undefined ? undefined : aggregateMetrics(b, available);
-  const lines = describe(result, variant ? "Baseline" : "Imported aggregates");
+  const profile = result.calibration || variant?.calibration ? (await loadProfiles(e.ws)).profiles.find(p=>p.id==="first-time") : undefined;
+  const preview = calibrate(result,index.economy,profile);
+  const after = variant ? calibrate(variant,index.economy,profile) : null;
+  const lines = describe(result, variant ? "Baseline" : "Imported aggregates",preview);
   const comparison = variant && compareMetrics(result, variant);
   if (variant && comparison) {
-    lines.push("", ...describe(variant, "Variant"), "", "## Change from baseline");
+    lines.push("", ...describe(variant, "Variant",after), "", "## Change from baseline");
     const fmt = (n: number | null, unit: string) => n === null ? "unknown" : `${n > 0 ? "+" : ""}${n.toFixed(2)} ${unit}`;
     for (const row of comparison.retention) lines.push(`- ${row.day.toUpperCase()} · ${fmt(row.deltaPoints, "pp")}`);
     for (const s of comparison.steps) lines.push(`- ${s.journey} drop-off · ${fmt(s.deltaPoints, "pp")}`);
@@ -183,9 +231,9 @@ export async function opMetrics(root: string, file: string, opts: { compare?: st
   if (opts.report) {
     const name = timestampId("cohorts") + ".html";
     await e.ws.assertSafe();
-    await writeTextAtomic(e.ws.p("reports", name), metricReport(result, variant, comparison));
+    await writeTextAtomic(e.ws.p("reports", name), metricReport(result, variant, comparison, preview, after));
     report = ".playermind/reports/" + name;
     lines.push("Report saved to " + report);
   }
-  return { text: lines.join("\n"), data: { ...result, variant, comparison, report } };
+  return { text: lines.join("\n"), data: { ...result, variant, comparison, preview, after, report } };
 }

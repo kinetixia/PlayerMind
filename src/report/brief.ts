@@ -1,3 +1,4 @@
+import { coverageLines } from "./coverage.js";
 // Compact MCP views. Keep the provenance and the source of each claim.
 // CLI users can request the same views with --brief.
 import type { AnalyzeResult } from "../engine.js";
@@ -20,6 +21,7 @@ export function overview({ index, findings, journeys }: AnalyzeResult): string {
   const partial = index.unknowns.filter((s) => s.startsWith("Partial analysis:"));
   if (partial.length) lines.push(`INCOMPLETE (${partial.length}) ${clip(partial[0]!, 220)}`);
   if (index.xml?.length) lines.push(`${index.xml.length} XML exports. Saved state only.`);
+  lines.push(...coverageLines(index.contracts, 1));
   const p = index.contracts?.persistence;
   if (p?.dataStores || p?.sessionLibrary) lines.push(`Shutdown · ${p.shutdown ?? "unknown"} · completion NOT_VERIFIED`);
   const receipts = index.contracts?.receipts?.filter(r => r.durability === "NOT_VERIFIED") ?? [];

@@ -1,5 +1,33 @@
 # Benchmarks
 
+## 0.13.0 callback coverage and model checks
+
+[Text inputs](bench/tokens-0130.json) · [Paired scans](bench/speed-0130.json) · [Earlier run](bench/speed-0130-initial.json) · [Autopilot edits](bench/autopilot-0130.json) · [Shared cases](test/luau-corpus.json)
+
+Values below sum five separate project reviews using identical sources. Context sizes use character count divided by four, rounded per observation. These estimates exclude model output, follow-up conversations, correction work, host caching and billing. Discovery costs depend on how the client exposes tools.
+
+| Overview workflow | 0.12.0 | 0.13.0 |
+|---|---:|---:|
+| Without plugin, read all source files | 3,654 | 3,654 |
+| Without plugin, read keyword-selected files | 3,493 | 3,493 |
+| Already initialized, analyze reply alone | 1,568 | 1,698 |
+| First use, only init and analyze schemas loaded | 2,694 | 2,824 |
+| First use, core catalog | 5,840 | 6,123 |
+| First use, full catalog | 21,151 | 21,435 |
+
+The full catalog costs substantially more on these small inputs. Only the two-schema scenario assumes a host that defers unrelated tools. A client with tool-list updates can select `PLAYERMIND_TOOLS=auto` to start at three tools, about 306 estimated tokens. Later refreshes cost extra. The default stays compatible with clients that require a fixed list. For the larger synthetic upgrade fixture, the keyword-selected files totaled 5,925, first use with all schemas 4,375 and the next overview 427. A targeted line search can be cheaper for a single lookup.
+
+Seven synthetic Autopilot steps refreshed 67 out of 133 journey/profile pairs. The summed median reply estimates were 1,441 for Autopilot against 4,090 for the previous full matrix and gate. Gate decisions and all recalculated estimates agreed. This compares workflows, with tool refreshes shown separately in the raw results.
+
+| Median for 1,000 scripts | 0.12.0 | 0.13.0 |
+|---|---:|---:|
+| Cold | 466.16 ms | 517.69 ms |
+| Reused analysis | 142.64 ms | 153.27 ms |
+
+Linux x64 with Node 24.22.3, eleven alternating pairs after a warm-up. The new analysis took longer in this run. An earlier five-pair run before skipping redundant callback work showed 542.58 vs 780.51 ms cold and 146.98 vs 165.79 ms warm. Timing varied across runs for both versions. Reproduce the final comparison with `PLAYERMIND_BENCH_ROUNDS=11 node scripts/speed-bench.mjs /path/to/built-0.12.0 .`.
+
+The five projects matched all 26 expected mechanics and nine expected rule entries, with five additional findings requiring review. The common Luau corpus covers 24 narrow cases. Dedicated checks cover indexed invokes, transitive dependencies, persistence, wallet separation and hand-calculated purchase times. These fixtures cannot estimate field precision, recall or retention. The [evaluation procedure](docs/EVIDENCE.md#independent-evaluation) requires new, independently labeled projects. No paid sessions or live player data were used.
+
 ## 0.12.0 evidence-based selection
 
 [Autopilot edits](bench/autopilot-0120.json) · [Source comparisons](bench/tokens-0120.json) · [Scan timings](bench/speed-0120.json)

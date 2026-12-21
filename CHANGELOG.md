@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- Follow table callbacks, aliases and immutable signal keys. Report unresolved critical paths in analysis, security, Autopilot and the release gate. Add `--require-critical` for Studio evidence.
+- Link direct wallet debits to resolved config modules and separate price types, unlocks and currencies. Support creator classifications in `economyReview`.
+- Compare first-item estimates to aggregate exports, including purchase time, session length, pace quartiles and tutorial completion.
+- Add a 24-case shared Luau corpus, an offline reference scorer and a reproducible local release check.
+
 ## 0.12.0
 
 - Select the next check and relevant adaptive MCP tool using current test results, affected mechanics and missing Studio coverage. Show the decision, reason, target and verification step.

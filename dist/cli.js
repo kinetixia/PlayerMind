@@ -33,7 +33,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
           [--baseline REV|WORKTREE|dir:PATH] [--variant REV|WORKTREE|dir:PATH]
           [--set key=value]... [--profiles a,b] [--hypothesis TEXT]
   friction [--no-html]          write the friction map (.md + .html) to .playermind/reports
-  gate [--severity high] [--require-tests] [--require-live|--require-all-profiles]   local readiness check (exit 3 on HOLD)
+  gate [--severity high] [--require-tests] [--require-critical] [--require-live|--require-all-profiles]   local readiness check (exit 3 on HOLD)
   verify [--allow-exec]         recheck findings and rerun stale experiments
   trust-tests [HASH|--revoke]            show the configured test commands; approve them with their HASH
   security                      security report: confirmed in code / possible / reproduced live
@@ -50,7 +50,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   status                        project, index and experiment status
   doctor                        diagnose setup
 Global: --root DIR  --json`;
-const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
+const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear"]);
 export function parseArgs(argv) {
     const a = { _: [], flags: Object.create(null), multi: Object.create(null) };
     for (let i = 0; i < argv.length; i++) {
@@ -206,10 +206,10 @@ export async function main(argv) {
                 break;
             }
             case "gate": {
-                if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "require-tests", "require-live", "require-all-profiles", "severity"].includes(k))) {
-                    throw new Error("Use gate [--severity critical|high|medium|low] [--require-tests] [--require-live].");
+                if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "require-tests", "require-critical", "require-live", "require-all-profiles", "severity"].includes(k))) {
+                    throw new Error("Use gate [--severity critical|high|medium|low] [--require-tests] [--require-critical] [--require-live].");
                 }
-                res = await opGate(root, { severity: str(args, "severity"), requireTests: !!args.flags["require-tests"], requireLive: !!args.flags["require-live"], requireAllProfiles: !!args.flags["require-all-profiles"] });
+                res = await opGate(root, { severity: str(args, "severity"), requireTests: !!args.flags["require-tests"], requireCritical: !!args.flags["require-critical"], requireLive: !!args.flags["require-live"], requireAllProfiles: !!args.flags["require-all-profiles"] });
                 break;
             }
             case "verify":

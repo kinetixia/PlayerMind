@@ -62,7 +62,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
     return { severity: f.severity, title: safe(f.title), at: source ? safe(source.file) + ":" + source.lineStart : undefined,
       fix: safe(f.suggestedFix), rule: safe(f.rule) };
   });
-  const partial = !!gate.gaps.length || !!scan.index.stats.analysisFailed;
+  const partial = gate.incomplete || !!scan.index.stats.analysisFailed;
   const risk = rows.filter(r => r.estimate === "risk").length;
   const timing = checkTiming(scan.index.economy,loaded.profiles,evidence.runs,gate.executed);
   const decision = decide({timing,journeys:scan.journeys,index:scan.index,gate,findings:evidence.findings,
@@ -86,6 +86,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
     `Next review · ${decision.action} · ${decision.tool}. No game edits, project commands or Studio runs.`,
   ].join("\n");
   const lines = [summary,describe(decision,mode === "sonnet")];
+  for (const reason of gate.gaps.slice(0, 2)) lines.push("- " + safe(reason));
   if (pending.length && !opts.fromEdit) lines.push("Earlier automatic checks · " + pending.join(", "));
   if (journeys.size) lines.push("Checked " + [...journeys].join(", "));
   for (const f of issues) lines.push(`- ${f.severity} · ${f.title}${f.at ? " · " + f.at : ""} · ${f.fix}`);

@@ -244,9 +244,9 @@ export const TOOLS: ToolDef[] = [
     title: "Local release readiness",
     description: "Check release conditions without executing tests or publishing.",
     inputSchema: obj({ severity: s("Minimum blocking severity, default high", { enum: ["critical", "high", "medium", "low"] }),
-      require_tests: b("Require a current pass for each configured command"), require_live: b("Studio pass per journey"), require_all_profiles: b("Studio pass for each recommended pair") }),
+      require_critical: b("Require current Studio passes for security and persistence journeys"), require_tests: b("Require a current pass for each configured command"), require_live: b("Studio pass per journey"), require_all_profiles: b("Studio pass for each recommended pair") }),
     annotations: local,
-    run: (root, a) => opGate(root, { severity: a.severity as string | undefined, requireTests: a.require_tests === true, requireLive: a.require_live === true, requireAllProfiles: a.require_all_profiles === true }),
+    run: (root, a) => opGate(root, { severity: a.severity as string | undefined, requireTests: a.require_tests === true, requireCritical: a.require_critical === true, requireLive: a.require_live === true, requireAllProfiles: a.require_all_profiles === true }),
   },
   {
     name: "playermind_verify",

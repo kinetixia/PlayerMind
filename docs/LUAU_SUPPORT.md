@@ -7,6 +7,10 @@ PlayerMind never runs Luau. It has two readers, both written for this project:
 
 Everything else (remote handlers, DataStore calls, function summaries, call chains) is pattern matching on tokens in `src/analyze/fileAnalysis.ts`. It is not a full parser, and it doesn't build a syntax tree.
 
+## Callback resolution
+
+The server analysis follows direct table fields, separate function assignments, simple aliases and local string keys. It discards uncertain bindings after a write, escape or shadow. An unresolved indexed connection is recorded as dynamic. Indirect factories, arbitrary table mutation, nested modules and generated keys can require manual inspection. This is a conservative token analysis with no game execution. See [coverage and limitations](EVIDENCE.md).
+
 ## Supported
 
 | Syntax | Tokenizer | Notes |

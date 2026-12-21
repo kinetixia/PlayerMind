@@ -4,6 +4,12 @@ PlayerMind is a Claude Code plugin that helps Roblox creators check how differen
 
 It doesn't generate your game. It's a lab for asking "will a new player understand this?", "is the first upgrade too far away?" and "did my change actually help?", and it keeps what it saw separate from what it guessed.
 
+## Callback coverage and economy checks in 0.13.0
+
+Start with `/playermind:autopilot`, then use `/playermind:security` to review server handlers, unresolved dynamic connections and dependencies. Local callback tables and constant signal keys are followed where the binding is clear. If a critical path is unresolved the gate holds and gives a source location. Use `/playermind:gate --require-critical` for current Studio evidence on security and persistence journeys.
+
+`/playermind:economy` separates ordinary prices, crafting, rebirths, energy and Robux transactions. Check inferred wallets, observed debits in source and locked items before adjusting a price. Optional aggregate imports compare modeled affordability with actual time to purchase among buyers. See [the evidence guide](docs/EVIDENCE.md) for a sample export, corrections and limits. [Local benchmarks](BENCHMARKS.md) include first-use cost, repeated reviews and the previous engine.
+
 ## Adaptive decisions in 0.12.0
 
 `/playermind:autopilot` chooses a next step, explains the evidence and gives a check. It uses current test and Studio records, source changes, the requested focus, profile coverage and the cost of the first upgrade. An incomplete scan leads to diagnostics. A current failure takes precedence over an offline estimate. After a successful live run the next review can choose a different uncovered profile. A normal shop run cannot verify durable grants.
@@ -38,7 +44,7 @@ The first-upgrade experiment shows two times. `secondsToFirstItem` smooths incom
 | `/playermind:forecast` | Simulates variable pace and drop chances. Compare two prices using the same sample of sessions | Seeded model with P10, P50 and P90 timing and explicit assumptions |
 | `/playermind:metrics` | Compare two aggregate exports and save an offline HTML report with retention intervals, session length and funnel losses | Each day has its own eligible population. A blank day stays unknown |
 | `/playermind:matrix` | Compare offline estimates across player profiles and journeys in one scan | Test and Studio results appear separately. A preview never counts as a pass |
-| `/playermind:gate` | Check release criteria against the current scan, executed tests and recorded Studio sessions | Coverage requirements are optional. Missing required evidence blocks the gate |
+| `/playermind:gate` | Check release criteria against the current scan, executed tests and recorded Studio sessions | Critical gaps hold by default. Missing required evidence blocks the gate |
 | `/playermind:updates` | Show the running version, next launch and last known update status | Local status only. The standalone update channel is controlled from the CLI |
 | `/playermind:map` | Which remotes exist, who fires them, what each handler checks and what server state it reaches; what a file requires and what depends on it | Read from code |
 | `/playermind:impact` | What an update touches: changed files, systems that depend on them, security findings resolved or new, broken requires, economy values that moved | Static comparison of two revisions; says what to retest live |

@@ -32,7 +32,7 @@ export async function snapshot(engine, spec) {
         : await sourcesFromGit(engine.ws.root, spec, config.exclude, config.maxFileBytes, config.readXml);
     const { files, dataFiles, excluded } = source;
     const label = "label" in source ? source.label : spec === "WORKTREE" ? "working tree" : `directory ${spec.slice(4)}`;
-    const pa = await analyzeProject(dir, files, { dataFiles, excluded, multiplierMode: config.multiplierMode });
+    const pa = await analyzeProject(dir, files, { dataFiles, excluded, multiplierMode: config.multiplierMode, economyReview: config.economyReview });
     return { label, pa, files };
 }
 export async function compare(engine, opts) {

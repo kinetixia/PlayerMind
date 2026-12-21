@@ -148,6 +148,7 @@ export interface EconomyItem {
 export type MultiplierMode = "stack" | "highest";
 
 export interface EconomyModel {
+  costs?: import("./economy/costs.js").Classified[];
   multiplierMode?: MultiplierMode;
   multiplierEvidence?: { mode: MultiplierMode; source: SourceRef }[];
   currency?: string;
@@ -214,6 +215,10 @@ export interface SaveEvidence {
 
 export interface CodeContracts {
   receipts: (ReceiptEvidence & { file: string })[];
+  coverage?: {
+    dynamic: number; dependencies: number; resolved: number; criticalUnknown: number;
+    reasons: string[];
+  };
   remotes: { handlers: number; followed: number; allChecked: number; unchecked: string[]; unfollowed: string[] };
   persistence: { dataStores: boolean; sessionLibrary: boolean; loads: number; saves: number; savesOnLeave: boolean; bindToClose: boolean; shutdown: SaveEvidence["observation"] | "missing"; completion: "NOT_VERIFIED"; leaveHandler: boolean };
 }

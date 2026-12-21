@@ -2,6 +2,7 @@
 // file text + its instance path, so results can be cached by content hash.
 // Nothing here executes project code.
 
+import { callbackFacts } from "./callbacks.js";
 import { tokenize, Token, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten, LuauValue } from "../luau/table.js";
 import { readLifecycle, type LifecycleFacts } from "./lifecycle.js";
@@ -78,6 +79,9 @@ export interface EconomyCandidate {
   role: "cost" | "reward" | "passive" | "start" | "paid" | "sell" | "odds";
   /** sell: the price of the same entry, when it has one */
   pairedCost?: number;
+  unit?: string;
+  costKind?: "gamepass" | "product";
+  unlock?: string;
   /** odds: the table the entry belongs to (an egg's pet list), so chances can be normalised together */
   group?: string;
   path: string; // config path or code description
@@ -118,6 +122,7 @@ export interface FileFacts extends LifecycleFacts {
   remotesFiredToClient: string[];
   remotesListenedOnClient: string[];
   remoteHandlers: RemoteHandler[];
+  dynamicConnections?: number[];
   /** functions in this file whose client-style arguments reach a write unchecked */
   functionSinks?: FunctionSink[];
   /** every named function defined in this file: "f" for local/global functions, "M.f" for table members */
@@ -151,6 +156,7 @@ export interface FileAnalysis {
   mechanics: Mechanic[];
   requires: RawRequire[];
   economy: EconomyCandidate[];
+  debits?: {alias:string;path:string;currency:string;line:number}[];
   multipliers?: { mode: "stack" | "highest"; line: number }[];
   facts: FileFacts;
 }
@@ -405,10 +411,20 @@ function isMethodDefinition(toks: Token[], colonIdx: number): boolean {
 }
 
 export function analyzeLuauFile(file: string, text: string, scriptType: FileAnalysis["scriptType"], instancePath?: string): FileAnalysis {
-  const toks = tokenize(text);
+  const raw = tokenize(text);
+  // Direct inline handlers need no binding pass. Keep indexed access,
+  // named arguments, signal aliases and assigned callbacks on the full path.
+  const bindings = scriptType !== "client" && /Connect|Once|OnServer|\]\s*=/.test(text) &&
+    raw.some((t,i) => isOp(t,"[") || (isName(t) && (
+      (t.value==="OnServerEvent" && !isOp(raw[i+1],":")) ||
+      (t.value==="OnServerInvoke" && isName(raw[i+2])) ||
+      (["Connect","ConnectParallel","Once"].includes(t.value) && isName(raw[i+2])))));
+  const callbacks = bindings ? callbackFacts(raw, /^(OnServerEvent|OnServerInvoke)$/) : undefined;
+  const toks = callbacks?.tokens ?? raw;
   const mechanics: Mechanic[] = [];
   const requires: RawRequire[] = [];
   const economy: EconomyCandidate[] = [];
+  const debits: NonNullable<FileAnalysis["debits"]> = [];
   const multipliers: NonNullable<FileAnalysis["multipliers"]> = [];
   const facts: FileFacts = {
     dataStoreCalls: [],
@@ -423,6 +439,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     remotesFiredToClient: [],
     remotesListenedOnClient: [],
     remoteHandlers: [],
+    ...(callbacks?.unknown.length ? { dynamicConnections: callbacks.unknown } : {}),
     waitForChild: [],
     promptsProductPurchase: [],
     processReceipt: false,
@@ -639,6 +656,22 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       }
     }
 
+    // A direct debit from a named balance can bind a config price to a
+    // currency after Rojo resolves the module. Never evaluate expressions.
+    if (isOp(t, "-=") && isName(toks[i+1]) && isOp(toks[i+2], ".")) {
+      const account = isName(toks[i-1],"Value") && isOp(toks[i-2],".") ? i-3 : i-1;
+      const path: string[] = [];
+      let j=i+2;
+      while (j<i+40 && isOp(toks[j],".") && isName(toks[j+1])) {
+        path.push(toks[j+1]!.value);
+        j+=2;
+      }
+      if (isName(toks[account]) && path.length && (toks[j]?.type === "eof" || isOp(toks[j],";") ||
+          toks[j]?.type === "keyword" || (isName(toks[j]) && toks[j]!.line > t.line))) {
+        debits.push({alias:toks[i+1]!.value,path:path.join("."),currency:toks[account]!.value,line:t.line});
+      }
+    }
+
     // require(...)
     if (isName(t, "require") && isOp(toks[i + 1], "(")) {
       const argTok = toks[i + 2];
@@ -792,14 +825,14 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
       } else if (ev === "OnServerEvent" || ev === "OnServerInvoke") {
         const remote = remoteName(remoteNameBefore(toks, i)) ?? "remote";
         facts.remotesHandledOnServer.push(remote);
-        const h = analyzeHandler(toks, i, remote, statVars);
+        const h = analyzeHandler(toks, i, remote, statVars, callbacks);
         if (h) facts.remoteHandlers.push(h);
         add(mech("remote", remote, file, instancePath, t.line, h?.endLine ?? t.line, `luau:${ev}`, "high", "confirmed", "server handler"));
       } else if (isName(toks[i - 1], "Client") && isOp(toks[i + 2], ":") && isName(toks[i + 3], "Connect") && scriptType !== "client") {
         // Knit RemoteSignal: self.Client.Buy:Connect(function(player, ...) ... end)
         const remote = `${ev} (Knit signal)`;
         facts.remotesHandledOnServer.push(ev);
-        const h = analyzeHandler(toks, i, remote, statVars);
+        const h = analyzeHandler(toks, i, remote, statVars, callbacks);
         if (h) facts.remoteHandlers.push({ ...h, framework: "knit" });
         add(mech("remote", ev, file, instancePath, t.line, h?.endLine ?? t.line, "luau:knit-remote-signal", "high", "confirmed", "server handler (Knit)"));
       } else if (ev === "Touched") {
@@ -906,7 +939,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
   if (sites.length) facts.callSites = sites.map((s) => s.join("\t")).join("\n");
   if (nameAliases.length) facts.nameAliases = nameAliases.slice(0, 500);
   if (facts.usesMemoryStore && !facts.usesDataStoreService) for (const c of facts.dataStoreCalls) c.memory = true;
-  return { path: file, scriptType, mechanics, requires, economy, facts, ...(multipliers.length ? { multipliers } : {}), ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
+  return { path: file, scriptType, mechanics, requires, economy, facts, ...(debits.length ? {debits} : {}), ...(multipliers.length ? { multipliers } : {}), ...(LIBRARY_FILE.test(file) ? { library: true } : {}) };
 }
 
 function findLine(toks: Token[], value: string): number | undefined {
@@ -1078,14 +1111,14 @@ const CUSTOM_VALIDATOR = /^(is[A-Z_]\w*|valid\w*|validate\w*|check\w*|verify\w*|
 
 const VALIDATORS = new Set(["typeof", "type", "tonumber", "math", "assert", "clamp", "IsA", "table"]);
 
-function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: Map<string, string>): RemoteHandler | null {
+function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: Map<string, string>, callbacks?: ReturnType<typeof callbackFacts>): RemoteHandler | null {
   // .OnServerEvent:Connect(function(player, a, b) ... end)
   let j = evIdx + 2;
   if (isOp(toks[j], ":") && isName(toks[j + 1]) && /^(Connect|Once|ConnectParallel)$/.test(toks[j + 1]!.value) && isOp(toks[j + 2], "(")) j += 3;
   else if (isOp(toks[j], "=")) j += 1; // OnServerInvoke = function
   else return null;
   let fnIdx = j;
-  if (isName(toks[fnIdx]) && (isOp(toks[fnIdx + 1], ")") || toks[fnIdx + 1]?.line !== toks[fnIdx]!.line)) {
+  if (isName(toks[fnIdx]) && (isOp(toks[fnIdx + 1], ")") || toks[fnIdx+1]?.type === "eof" || isOp(toks[fnIdx+1], ";") || (!isOp(toks[fnIdx+1], ".") && toks[fnIdx + 1]?.line !== toks[fnIdx]!.line))) {
     // handler passed by name: follow it when it's a function defined in this file
     const def = findFunctionDef(toks, toks[fnIdx]!.value);
     if (def !== null) fnIdx = def;
@@ -1097,8 +1130,10 @@ function analyzeHandler(toks: Token[], evIdx: number, remote: string, statVars: 
       path.push(toks[q + 1]!.value);
       q += 2;
     }
-    if (path.length > 1 && isOp(toks[q], ")")) {
-      const def = findQualifiedFunctionDef(toks, path);
+    if (path.length > 1 && (isOp(toks[q], ")") || (isOp(toks[evIdx+2], "=") &&
+        (toks[q]?.type === "eof" || isOp(toks[q], ";") || toks[q]?.line !== toks[q-1]?.line)))) {
+      const field = path.length === 2 ? callbacks?.resolve(fnIdx, path[1]!) : undefined;
+      const def = field === undefined ? findQualifiedFunctionDef(toks, path) : field;
       if (def !== null) fnIdx = def;
     }
   }
@@ -1604,6 +1639,12 @@ export function economyFromTable(t: LuauValue, basePath = "", paidFile = false):
     const group = parentSegs[parentSegs.length - 2];
     const itemName = siblingName(strings, parentPath) ?? (own ? (group && !/^\d+$/.test(own) ? `${own} (${singular(group)})` : own) : key);
     const siblings = numbersByParent.get(parentPath) ?? [];
+    const sibling = (k:string) => strings.get(parentPath ? parentPath+"."+k : k);
+    const unit = sibling("Currency") ?? sibling("currency") ?? sibling("Resource");
+    const gate = siblings.find(s=>/^(RequiredLevel|UnlockLevel|MinLevel|RequiredRebirths)$/i.test(s.key) && s.value > 0);
+    const unlock = gate ? gate.key+" "+gate.value : sibling("Requires") ?? sibling("Unlock");
+    const costKind = siblings.some(x=>/^(gamepass|gamepassid|passid)$/i.test(x.key)) ? "gamepass" as const :
+      siblings.some(x=>/productid$/i.test(x.key)) ? "product" as const : undefined;
     if (START_KEY.test(key)) out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
     else if (SELL_KEY.test(key)) {
       const cost = siblings.find((x) => COST_KEY.test(x.key) && !SELL_KEY.test(x.key) && !ROBUX_KEY.test(x.key));
@@ -1614,7 +1655,7 @@ export function economyFromTable(t: LuauValue, basePath = "", paidFile = false):
       out.push({ role: "odds", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:odds-key", group: parentOf(parentPath).parent });
     } else if (ROBUX_KEY.test(key) || (COST_KEY.test(key) && (paidFile || siblings.some((x) => PASS_ID_KEY.test(x.key)) || parentSegs.some((x) => PAID_SEG.test(x)) || /gamepass|game pass/i.test(itemName)))) {
       const effect = parentPath ? effectOf(parentPath) : undefined;
-      out.push({ role: "paid", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:robux-price", ...(effect ? { effect } : {}) });
+      out.push({ role: "paid", costKind, unlock, path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:robux-price", ...(effect ? { effect } : {}) });
     }
     // a cost per second (SprintCostPerSecond) is an ongoing drain: neither a price nor income
     else if (COST_KEY.test(key) && /per_?sec/i.test(key)) continue;
@@ -1622,10 +1663,10 @@ export function economyFromTable(t: LuauValue, basePath = "", paidFile = false):
     else if (COST_KEY.test(key) && /scale|mult|factor|exponent|growth|rate|ratio|percent|pct|discount/i.test(key)) continue;
     else if (COST_KEY.test(key)) {
       const effect = parentPath ? effectOf(parentPath) : undefined;
-      out.push({ role: "cost", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key", ...(effect ? { effect } : {}) });
+      out.push({ role: "cost", unit, unlock, path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:cost-key", ...(effect ? { effect } : {}) });
     } else if (PASSIVE_KEY.test(key) && !DRAIN_KEY.test(key)) out.push({ role: "passive", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "medium", method: "config:passive-key", ...(parentPath && hasPriceSibling(parentPath) ? { itemIncome: true } : {}) });
     else if (REWARD_KEY.test(key)) out.push({ role: "reward", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: key.toLowerCase() === "value" ? "low" : "high", method: "config:reward-key" });
-    else if (/Prices?$|Costs?$/i.test(parentPath.split(".").pop() ?? "")) out.push({ role: "cost", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "medium", method: "config:price-table" });
+    else if (/Prices?$|Costs?$/i.test(parentPath.split(".").pop() ?? "")) out.push({ role: "cost", unit, unlock, path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "medium", method: "config:price-table" });
   }
   return out;
 }

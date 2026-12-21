@@ -720,10 +720,36 @@ export function codeContracts(pa) {
     const followed = handlers.filter((h) => h.followed !== false);
     const checked = followed.filter((h) => h.allChecked);
     const paths = persistencePaths(pa.analyses);
+    const critical = new Set(pa.analyses.filter(a => a.scriptType !== "client" &&
+        (a.facts.remoteHandlers.length || a.facts.processReceipt || a.facts.bindToClose || a.facts.playerRemoving ||
+            a.facts.dataStoreCalls.length || a.facts.dynamicConnections?.length)).map(a => a.path));
+    const dependencies = pa.index.requires;
+    // Follow resolved dependencies from each critical file, including cycles.
+    const children = new Map();
+    for (const edge of dependencies)
+        if (edge.status === "resolved" && edge.resolvedTo) {
+            const targets = children.get(edge.from) ?? [];
+            targets.push(edge.resolvedTo);
+            children.set(edge.from, targets);
+        }
+    for (const file of critical)
+        for (const target of children.get(file) ?? [])
+            critical.add(target);
+    const unresolved = dependencies.filter(r => critical.has(r.from) && r.status !== "resolved");
+    const dynamic = pa.analyses.flatMap(a => (a.facts.dynamicConnections ?? []).map(line => `${a.path}:${line} · dynamic connection key`));
+    const reasons = [
+        ...[...paths.leaves, ...paths.closes].filter(h => h.observation === "unknown" || h.observation === "detached")
+            .map(h => `${h.path}:${h.line} · ${h.observation} persistence callback · completion NOT_VERIFIED`),
+        ...dynamic,
+        ...handlers.filter(h => h.followed === false).map(h => `${h.path}:${h.line} · ${h.remote} · ${h.params.length ? "variadic forwarding" : "external, mutated or ambiguous callback"}`),
+        ...unresolved.map(r => `${r.from}:${r.line} · ${r.status} dependency in a critical file`),
+    ];
     const ds = pa.analyses.filter((a) => !a.library && a.scriptType !== "client").flatMap((a) => a.facts.dataStoreCalls.filter((c) => !c.memory).map((c) => ({ ...c, a })));
     const saves = ds.filter((c) => c.method === "SetAsync" || c.method === "UpdateAsync");
     return {
         receipts: pa.analyses.flatMap(a => (a.facts.receipts ?? []).map(r => ({ ...r, file: a.path }))),
+        coverage: { dynamic: dynamic.length, dependencies: dependencies.length, resolved: dependencies.filter(r => r.status === "resolved").length,
+            criticalUnknown: unresolved.length, reasons: reasons.slice(0, 40) },
         remotes: {
             handlers: handlers.length,
             followed: followed.length,

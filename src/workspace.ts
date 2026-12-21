@@ -1,3 +1,4 @@
+import { kinds, type Review } from "./economy/costs.js";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { readJson, writeJsonAtomic, writeTextAtomic, exists, isInside, PathSafetyError } from "./util/fsSafe.js";
@@ -23,6 +24,7 @@ export interface PlayerMindConfig {
   maxCallDepth?: number;
   /** Read instance metadata from Roblox XML exports. */
   readXml?: boolean;
+  economyReview?: Review;
   multiplierMode?: "auto" | "highest" | "stack";
 }
 
@@ -54,6 +56,20 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
   if (r.readXml !== undefined) {
     if (typeof r.readXml !== "boolean") throw new ConfigError("readXml must be a boolean");
     cfg.readXml = r.readXml;
+  }
+  if (r.economyReview !== undefined) {
+    const review = r.economyReview as Review;
+    const valid = (s: unknown) => typeof s === "string" && s.length > 0 && s.length <= 240 && !/[\x00-\x1f\x7f]/.test(s);
+    const unit = (s: unknown) => s === undefined || (typeof s === "string" && /^[\w -]{1,48}$/.test(s) && !!s.trim());
+    if (!review || typeof review !== "object" || Array.isArray(review) || !unit(review.currency) ||
+        Object.keys(review).some(k=>k!=="currency" && k!=="costs") ||
+        (review.costs !== undefined && (!Array.isArray(review.costs) || review.costs.length>500 ||
+          review.costs.some(c=>!c || !valid(c.file) || !valid(c.path) || !kinds.includes(c.kind) || !unit(c.currency) ||
+            Object.keys(c).some(k=>!["file","path","kind","currency"].includes(k))) ||
+          new Set(review.costs.map(c=>JSON.stringify([c.file,c.path]))).size !== review.costs.length))) {
+      throw new ConfigError("Invalid economyReview. Use unique file and path pairs with a supported kind and optional currency.");
+    }
+    cfg.economyReview = review;
   }
   if (r.multiplierMode !== undefined) {
     if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {

@@ -91,7 +91,7 @@ export class Engine {
     const revision = head && head.rev + (scan.missingTracked || scan.files.some((f) => head.blobs.get(f.path) !== f.blobId) ? "+dirty" : "");
     const analysis = await analyzeProject(this.ws.root, sources, {
       cache,
-      multiplierMode: config.multiplierMode,
+      multiplierMode: config.multiplierMode, economyReview: config.economyReview,
       excluded: scan.excluded,
       dataFiles: scan.dataFiles,
       reused: scan.files.filter((f) => f.reused).length,
@@ -673,6 +673,7 @@ function howToResolve(journey: Journey, profile: Profile, index: ProjectIndex, l
     else if (!index.economy?.items.length) out.push("No prices were found, so time-to-afford can't be computed. Keep prices in a config table with Price/Cost keys.");
   }
   if (journey.scenario === "adversarial" && c) {
+    if (c.coverage?.reasons.length) out.push("UNKNOWN · " + c.coverage.reasons.slice(0, 3).join(", "));
     if (c.receipts?.some(rc => rc.durability === "NOT_VERIFIED")) out.push("NOT_VERIFIED. Replay one receipt across test servers and confirm exactly one grant.");
     if (c.remotes.unfollowed.length) out.push(`These handlers forward to code PlayerMind can't follow, so check their validation by hand: ${c.remotes.unfollowed.slice(0, 5).join(", ")}.`);
     if (c.remotes.unchecked.length) out.push(`These handlers use client arguments without a visible type/range check: ${c.remotes.unchecked.slice(0, 5).join(", ")}. Check them, or validate the arguments in the handler.`);
@@ -704,7 +705,7 @@ function contractOutcome(scenario: Journey["scenario"], index: ProjectIndex, rel
   const openIssues = relevant.filter((f) => f.severity !== "info" && f.severity !== "low" && f.provenance.status !== "hypothetical");
   if (scenario === "adversarial") {
     const r = c.remotes;
-    if (c.receipts?.some(rc => rc.durability === "NOT_VERIFIED") || r.handlers === 0 || r.followed < r.handlers || openIssues.length) return null;
+    if (c.coverage?.reasons.length || c.receipts?.some(rc => rc.durability === "NOT_VERIFIED") || r.handlers === 0 || r.followed < r.handlers || openIssues.length) return null;
     if (r.allChecked === r.followed) {
       return {
         outcome: "pass",

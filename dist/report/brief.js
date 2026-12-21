@@ -1,3 +1,4 @@
+import { coverageLines } from "./coverage.js";
 import { byImpact } from "./verdict.js";
 const clip = (s, n) => s.length <= n ? s : s.slice(0, n - 1) + "…";
 const ref = (s) => s ? `${clip(s.file, 180)}:${s.lineStart}` : "no source";
@@ -15,6 +16,7 @@ export function overview({ index, findings, journeys }) {
         lines.push(`INCOMPLETE (${partial.length}) ${clip(partial[0], 220)}`);
     if (index.xml?.length)
         lines.push(`${index.xml.length} XML exports. Saved state only.`);
+    lines.push(...coverageLines(index.contracts, 1));
     const p = index.contracts?.persistence;
     if (p?.dataStores || p?.sessionLibrary)
         lines.push(`Shutdown · ${p.shutdown ?? "unknown"} · completion NOT_VERIFIED`);

@@ -1,5 +1,5 @@
 // Static report of aggregate counts. No external resources, scripts, CSV rows or filenames.
-import type { Cohorts, compareMetrics } from "../metrics.js";
+import type { Cohorts, compareMetrics, calibrate } from "../metrics.js";
 import { esc } from "./html.js";
 
 const pct = (p?: number | null) => p == null ? "Unknown" : (100 * p).toFixed(2) + "%";
@@ -29,7 +29,15 @@ function funnel(c: Cohorts, name: string) {
       <small>${pct(s.reached / c.players)} reached · ${num(s.lost)} lost (${pct(s.lossRate)})</small></div>`).join("")}</article>`;
 }
 
-export function metricReport(a: Cohorts, b?: Cohorts, delta?: ReturnType<typeof compareMetrics>) {
+function calibration(c: Cohorts, preview: ReturnType<typeof calibrate>, title:string) {
+  if (!c.calibration) return "";
+  const data = c.calibration;
+  return `<article><h2>${title} · calibration</h2><p>Tutorial ${pct(data.tutorial?.rate)} · first purchase among buyers ${time(data.meanPurchaseSeconds)}</p>
+    ${preview ? `<p>First affordable item ${time(preview.modeled)} · model minus observed ${sign(preview.drift,"s")}</p>
+    ${preview.scenarios.map(s=>`<p>${s.actionsPerMinute.toFixed(2)} actions/min · ${time(s.seconds)}</p>`).join("")}` : ""}
+    <small>Scenarios use weighted cohort quartiles where available. Purchase timing is conditional on buying. No retention forecast.</small></article>`;
+}
+export function metricReport(a: Cohorts, b?: Cohorts, delta?: ReturnType<typeof compareMetrics>, preview:ReturnType<typeof calibrate>=null, after:ReturnType<typeof calibrate>=null) {
   const rows = ["d1", "d7", "d30"].map((day) => {
     const before = a.retention.find((r) => r.day === day);
     const after = b?.retention.find((r) => r.day === day);
@@ -65,6 +73,7 @@ ${delta?.warnings.map((w) => `<aside>${esc(w)}</aside>`).join("") ?? ""}
 <h3>Population and sessions</h3><section class="grid">${header(a, "Baseline")}${b ? header(b, "Variant") : ""}</section>
 ${delta?.meanSessionDeltaSeconds != null ? `<p>Mean session change <strong>${sign(delta.meanSessionDeltaSeconds, "seconds")}</strong></p>` : ""}
 ${rows ? `<h3>Retention</h3><p>Each day includes only cohorts with a reported count. Missing values stay unknown.</p><section class="grid">${rows}</section>` : ""}
+${a.calibration || b?.calibration ? `<section class="grid">${calibration(a,preview,"Baseline")}${b ? calibration(b,after,"Variant") : ""}</section>` : ""}
 ${funnels ? `<h3>Journey funnel</h3><section class="grid">${funnels}</section>` : ""}
 ${delta?.steps.length ? `<h3>Change in drop-off</h3><article>${delta.steps.map((s) => `<p>${esc(s.journey)} <strong>${sign(s.deltaPoints)}</strong></p>`).join("")}</article>` : ""}
 <footer>pp = percentage points. Wilson 95% intervals assume independent players and apply to individual rates. Interpret differences as descriptive. They cannot establish why players left.</footer>
