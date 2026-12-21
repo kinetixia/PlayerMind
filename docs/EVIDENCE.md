@@ -16,6 +16,20 @@ For a client-supplied amount, type and bounds do not establish the entitlement t
 
 The analysis handles common early returns, negation, conjunction and disjunction with bounded condition depth. Dynamic dispatch, shadowing, generated code, helper contracts and complex control flow can require manual verification. Inspect the server rule and recheck in an isolated place before changing live logic.
 
+## Payments and saves
+
+Use `/playermind:security` to review `contracts.receipts`. Reading a purchase ID, marking it in memory and referencing it in `UpdateAsync` have different implications. An ID in a log alone cannot prevent duplicate rewards. PlayerMind follows direct calls up to six levels within a file. Dynamic dispatch, cross-module handlers and synchronization may need manual review.
+
+`contracts.persistence.shutdown` distinguishes a missing handler, a handler without a recognized write, detached work, a visible write and unknown code. In an isolated test place with a separate store, shut down a server while a player is connected. Rejoin and inspect the saved fields. Replay a test receipt after an interrupted save and check that the balance changed exactly once.
+
+## First purchase timing
+
+`secondsToFirstItem` smooths income over time. `discreteSecondsToFirstItem` awards the first action after one interval, then repeats it at the profile pace. Both count passive income continuously. The schedule and forecast use the continuous assumption.
+
+Record `secondsToFirstItem` on a successful Studio first-upgrade run. Autopilot compares a current, unmodified run with the discrete model. If the gap exceeds the largest of two seconds, one action interval and 20% of model time, review the inputs and unlock conditions. This check leaves prices, assumptions and the release gate unchanged.
+
+The CLI JSON fields `decision`, `pace` and `timing` show the next check, alternatives, profile changes and discrepancies. Local Autopilot state stores the earlier estimate against the hashed item and profile identity until the next manual check. A new identity starts a fresh comparison. A current failure takes precedence over an estimate.
+
 ## Review a cost
 
 Run `/playermind:economy`. Each row gives the source path, unit, effect when known, unlock condition and inclusion in the timeline. A direct debit such as `player.Energy.Value -= Config.Sprint.Cost` can link a resolved module to a balance. Conflicting units produce an ambiguous row. A stable local holding the config field can be passed directly to the debit. The scanner also infers categories from config names and neighboring identifiers. These heuristics miss indirect aliases, custom inventories and runtime currency conversions.
