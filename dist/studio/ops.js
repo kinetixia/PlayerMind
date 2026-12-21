@@ -5,6 +5,8 @@ import { opAnalyze } from "../ops.js";
 import { PROBE_INVENTORY, PROBE_LEADERSTATS } from "../experiments/live.js";
 import { CLIENT_PROBE } from "../senses/probe.js";
 import { inspectClient } from "../senses/client.js";
+import { locate } from "../senses/locate.js";
+import { SCREEN_PROBE, UNREACHABLE } from "../senses/unreachable.js";
 import { StudioError } from "./client.js";
 import { deviceOf } from "./session.js";
 import { choose, linkOf, session, withStudio } from "./project.js";
@@ -145,7 +147,11 @@ async function observe(root, o) {
         try {
             const x = inspectClient(got.screen);
             const counts = Object.entries(x.counts).map(([k, n]) => `${n} ${k}`).join(", ");
-            await add("execute_luau client screen probe", `Screen: ${x.controls} visible or placed controls, ${counts || "no layout issue measured"}. Sound: ${x.audio.playing} of ${x.audio.sources} source(s) playing.${x.partial ? " Partial sample." : ""}`, { controls: x.controls, counts: x.counts, audio: x.audio, partial: x.partial });
+            // A control that is on screen but takes no press stops the player here.
+            const stuck = x.findings.filter((q) => UNREACHABLE.includes(q.code) && q.name).slice(0, 12);
+            const places = await locate(e, stuck.map((q) => q.name));
+            const unreachable = stuck.map((q) => ({ name: q.name, code: q.code, detail: q.detail, ...(places.get(q.name) ? { file: places.get(q.name).file, line: places.get(q.name).line } : {}) }));
+            await add(SCREEN_PROBE, `Screen: ${x.controls} visible or placed controls, ${counts || "no layout issue measured"}.${unreachable.length ? ` Can't be pressed: ${unreachable.slice(0, 4).map((u) => u.name).join(", ")}.` : ""} Sound: ${x.audio.playing} of ${x.audio.sources} source(s) playing.${x.partial ? " Partial sample." : ""}`, { controls: x.controls, counts: x.counts, ...(unreachable.length ? { unreachable } : {}), audio: x.audio, partial: x.partial });
         }
         catch {
             missed.push("screen: unreadable result");

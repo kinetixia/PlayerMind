@@ -53,6 +53,7 @@ Pierwszy zakup  ·  Profil nowego gracza
 | Jak wygląda postęp graczy o różnym tempie gry? | `/playermind:matrix` |
 | Ile czasu zajmie uzbieranie na kolejne zakupy? | `/playermind:economy` |
 | Czy przycisk jest widoczny i słychać potwierdzenie? | `/playermind:senses live` |
+| Czego gracz nie może teraz kliknąć, przeczytać albo usłyszeć? | `/playermind:senses look` |
 | Czy serwer kontroluje wysokość nagród? | `/playermind:security` |
 | Jakich testów brakuje przed publikacją? | `/playermind:gate` |
 

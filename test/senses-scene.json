@@ -1,0 +1,170 @@
+{
+ "scene": {
+  "player": [
+   "Ann",
+   "Annie"
+  ],
+  "gui": [
+   {
+    "class": "ScreenGui",
+    "name": "HUD",
+    "under": 58,
+    "children": [
+     {
+      "class": "TextButton",
+      "name": "ShopButton",
+      "box": [20,60,120,48],
+      "text": "SECRET TEXT",
+      "bg": 2236962,
+      "ink": 16777215
+     },
+     {
+      "class": "TextButton",
+      "name": "Sprint",
+      "box": [700,240,120,60],
+      "text": "SECRET TEXT",
+      "bg": 2236962,
+      "ink": 16777215
+     },
+     {
+      "class": "TextButton",
+      "name": "Codes",
+      "box": [10,-50,90,44],
+      "text": "SECRET TEXT",
+      "bg": 2236962,
+      "ink": 16777215
+     },
+     {
+      "class": "TextButton",
+      "name": "Fine",
+      "box": [300,60,120,48],
+      "text": "SECRET TEXT",
+      "bg": 2236962,
+      "ink": 16777215
+     },
+     {
+      "class": "TextLabel",
+      "name": "Hint",
+      "box": [300,130,80,20],
+      "scaled": true,
+      "lines": 9,
+      "text": "a",
+      "ink": 16777215
+     },
+     {
+      "class": "TextButton",
+      "name": "Annie12345678",
+      "box": [300,160,80,50],
+      "text": "SECRET TEXT",
+      "bg": 2236962,
+      "ink": 16777215
+     }
+    ]
+   },
+   {
+    "class": "ScreenGui",
+    "name": "Fade",
+    "order": 5,
+    "children": [
+     {
+      "class": "Frame",
+      "name": "Cover",
+      "box": [0,50,200,100],
+      "active": true
+     },
+     {
+      "class": "Frame",
+      "name": "Harmless",
+      "box": [290,50,200,100]
+     }
+    ]
+   },
+   {
+    "class": "ScreenGui",
+    "name": "TouchGui",
+    "children": [
+     {
+      "class": "Frame",
+      "name": "TouchControlFrame",
+      "box": [0,0,844,332],
+      "children": [
+       {
+        "class": "ImageButton",
+        "name": "JumpButton",
+        "box": [749,242,70,70]
+       },
+       {
+        "class": "Frame",
+        "name": "Stick",
+        "box": [0,0,844,332],
+        "active": true
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "world": [
+   {
+    "class": "Part",
+    "name": "Tower",
+    "at": [300,0,0],
+    "children": [
+     {
+      "class": "Sound",
+      "name": "Bell",
+      "reach": 80,
+      "loud": 0
+     }
+    ]
+   }
+  ],
+  "sounds": [
+   {
+    "class": "Sound",
+    "name": "Music",
+    "loud": 90,
+    "loop": true
+   }
+  ]
+ },
+ "snapshot": {
+  "blockers": [
+   [1,
+    "Fade.Cover",0,50,200,100,1]
+  ],
+  "height": 390,
+  "inset": [0,58],
+  "jump": [749,242,70,70],
+  "names": [
+   "HUD.ShopButton",
+   "HUD.Sprint",
+   "HUD.Codes",
+   "HUD.Fine",
+   "HUD.Hint",
+   "HUD.(player)"
+  ],
+  "partial": false,
+  "samples": 5,
+  "skipped": 0,
+  "soundNames": [
+   "SoundService.Music",
+   "Workspace.Tower.Bell"
+  ],
+  "sounds": [
+   [0,5,1,50,90,1,-1,-1],
+   [0,5,1,50,0,0,299,80]
+  ],
+  "topbar": [110,844,58],
+  "ui": [
+   [1,2,20,60,120,48,100,0,1,18,1591,100,16777215,2236962],
+   [1,2,700,240,120,60,100,0,1,18,1591,0,16777215,2236962],
+   [1,2,10,-50,90,44,100,0,1,18,1591,0,16777215,2236962],
+   [1,2,300,60,120,48,100,0,1,18,1591,0,16777215,2236962],
+   [0,2,300,130,80,20,100,0,1,9,0,-1,16777215,-1],
+   [1,2,300,160,80,50,100,0,1,18,1591,0,16777215,2236962]
+  ],
+  "v": 2,
+  "width": 844
+ }
+}

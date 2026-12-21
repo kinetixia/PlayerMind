@@ -18,8 +18,8 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
   if (!input.index.stats.luauFiles) gaps.push("No Luau sources analysed.");
   if (profileErrors.length) gaps.push(`${profileErrors.length} profile(s) could not be loaded.`);
   const blockers = input.findings
-    // Failed live runs are counted below. Slow frames in a passed run have no other place.
-    .filter((f) => (f.level !== "C-live" || f.rule === "live/slow-frames") && f.provenance.status !== "hypothetical" && rank.indexOf(f.severity) <= cutoff)
+    // Failed live runs are counted below. These two can also happen in a passed run.
+    .filter((f) => (f.level !== "C-live" || f.rule === "live/slow-frames" || f.rule === "live/unreachable-control") && f.provenance.status !== "hypothetical" && rank.indexOf(f.severity) <= cutoff)
     .map((f) => ({ id: f.id, title: f.title, severity: f.severity, level: f.level, source: f.provenance.sources[0], retest: f.retest }));
   const stale = new Set(input.staleRuns);
   const latest = new Map<string, ExperimentRun>();

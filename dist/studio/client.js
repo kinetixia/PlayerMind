@@ -153,11 +153,26 @@ export class StudioClient {
             this.send({ jsonrpc: "2.0", id, method, params });
         });
     }
-    /** Call one Studio tool and return its text. Images and other content are ignored. */
-    async call(name, args, opts = {}) {
+    async result(name, args, opts) {
         if (!this.tools.has(name))
             throw new StudioError(`This Studio version has no ${name} tool. Update Roblox Studio.`);
-        const r = await this.request("tools/call", { name, arguments: args }, opts.timeout ?? 30_000, opts.signal);
+        return await this.request("tools/call", { name, arguments: args }, opts.timeout ?? 30_000, opts.signal);
+    }
+    /** Call one Studio tool and return its first image, still encoded. */
+    async image(name, args, opts = {}) {
+        const r = await this.result(name, args, opts);
+        const list = Array.isArray(r?.content) ? r.content : [];
+        const found = list.find((c) => c?.type === "image" && typeof c.data === "string") ?? list.find((c) => c?.type === "resource" && typeof c.resource?.blob === "string");
+        const text = list.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join(" ");
+        if (r?.isError === true)
+            throw new StudioError(`Studio could not run ${name}. ${text.slice(0, 400)}`);
+        if (!found)
+            throw new StudioError(`Studio returned no image from ${name}.`);
+        return Buffer.from((found.data ?? found.resource.blob), "base64");
+    }
+    /** Call one Studio tool and return its text. Images and other content are ignored. */
+    async call(name, args, opts = {}) {
+        const r = await this.result(name, args, opts);
         const text = (Array.isArray(r?.content) ? r.content : []).filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join("\n");
         if (r?.isError === true)
             throw new StudioError(`Studio could not run ${name}. ${text.slice(0, 400)}`);

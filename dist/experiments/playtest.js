@@ -17,6 +17,16 @@ export async function clearPlaytest(ws, runId) {
         await fs.unlink(file).catch(() => { });
 }
 const NUMBERS = ["rate", "p50", "p95", "p99", "worst", "budget", "hitches", "overPct", "count", "seconds"];
+/** A malformed beat is dropped. The timing itself still counts. */
+export function parseBeat(value) {
+    const o = value;
+    const num = (v, max) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max;
+    if (!o || typeof o !== "object" || !num(o.periodMs, 600_000) || !num(o.extraMs, 600_000) || !num(o.beats, 10_000) || !num(o.hits, o.beats))
+        return undefined;
+    const beat = { periodMs: o.periodMs, extraMs: o.extraMs, hits: o.hits, beats: o.beats };
+    const inside = typeof o.file === "string" && o.file.length <= 400 && !/[\u0000-\u001f\\:]/.test(o.file) && !o.file.startsWith("/") && !o.file.split("/").includes("..");
+    return inside && Number.isSafeInteger(o.line) && o.line > 0 && num(o.every, 600) ? { ...beat, file: o.file, line: o.line, every: o.every } : beat;
+}
 export function parseTiming(value, runId, side) {
     const o = value;
     if (!o || typeof o !== "object" || o.v !== 1 || o.runId !== runId || o.side !== side || (side !== "client" && side !== "server"))
@@ -30,7 +40,9 @@ export function parseTiming(value, runId, side) {
         return null;
     if (!c || typeof c.device !== "string" || !/^[\w.-]{1,48}$/.test(c.device) || !Number.isInteger(c.players) || c.players < 0 || c.players > 1000)
         return null;
+    const rhythm = parseBeat(o.rhythm);
     return {
+        ...(rhythm ? { rhythm } : {}),
         side, capture: o.capture, measuredAt: new Date(o.measuredAt).toISOString(), ...(o.codeRevision ? { codeRevision: o.codeRevision } : {}),
         conditions: { device: c.device, players: c.players },
         summary: { ...Object.fromEntries(NUMBERS.map((k) => [k, s[k]])), within: s.within },

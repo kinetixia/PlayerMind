@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.16.1 i RoCore 0.6.1 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.17.0 i RoCore 0.7.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -113,6 +113,19 @@ Testuj na **nieopublikowanej kopii** gry. W trakcie testu nie ruszaj myszy ani k
 
 Przy złym wyniku skopiuj cały raport z `/playermind:play`. Są w nim akcje i powody decyzji agenta.
 
+## 8. Wzrok, słuch i rytm przycięć
+
+Uruchom test gry i wpisz `/playermind:senses look`.
+
+| Krok | Oczekiwany wynik |
+| --- | --- |
+| Zwykły ekran gry | Zrzut się udaje, a nazwy przycisków zgadzają się z grą |
+| Dodaj do ScreenGui przezroczysty `Frame` z `Active = true` na cały ekran, nad przyciskami | Przyciski są zgłoszone jako zasłonięte i podana jest nazwa tej ramki |
+| Otwórz sklep, który zakrywa HUD | Informacja o otwartym oknie, a nie błąd |
+| Symulator telefonu i przycisk w prawym dolnym rogu | Zgłoszona kolizja z przyciskiem skoku |
+| Dodaj skrypt z pętlą `task.wait(1)`, która co obrót wykonuje ciężką pracę, i wpisz `/rocore:studio measure` | Przycięcia co około 1 s i nazwa tego skryptu |
+| Dwa pomiary bez żadnej zmiany w kodzie, potem `/rocore:profile` | Zwykle informacja, że różnica mieści się w szumie |
+
 ## Co odesłać
 
 Skopiuj i uzupełnij:
@@ -126,6 +139,7 @@ System i wersja Studio:
 5. Mobile:          OK / problem:   prawdziwy telefon:
 6. Porównanie:      OK / problem:
 7. Agenci:          OK / problem:   które punkty:
+8. Zmysły i rytm:   OK / problem:   które punkty:
 Komunikaty błędów (dokładna treść):
 ```
 

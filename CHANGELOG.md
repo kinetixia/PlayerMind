@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0
+
+- Added `/playermind:senses look`. One call takes a screenshot of the running playtest, reads the interface and sound state and says what the player can't use, read or hear.
+- Find buttons that are visible but take no press: covered by an invisible frame, under the jump button or under Roblox's top bar. Each result names the object in the way and, when a script names the control, its file and line.
+- Measure text contrast in the actual pixels, find states that only colour tells apart for colour-blind players and estimate which control draws attention first.
+- Hear more in a WAV: loudness in LUFS, what a small phone speaker loses, whether music covers a cue and whether a loop clicks at its seam. A sound source too far from the listener is reported too.
+- JPEG screenshots work next to PNG.
+- During a live run, a control that can't be pressed becomes a finding, blocks the gate and comes first in Autopilot after failed runs.
+- With RoCore 0.7.0, a stutter that returns at a steady interval becomes a finding that names the loop with that wait.
+- The Client probe now returns short names of controls and sounds. Player names and long numbers are removed in Studio. Displayed text is still never read.
+- Tested on synthetic screens and sounds, a simulated Studio and the official Luau runtime, not in Roblox Studio itself.
+
 ## 0.16.1
 
 - Wait until all open Studio windows have reported before choosing one. The first answer can miss the right place.

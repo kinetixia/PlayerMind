@@ -17,8 +17,8 @@ function diagram(m: Measurement, delta?: Delta) {
   } else {
     w = m.value.width; h = m.value.height;
     if (m.kind === "client") {
-      label = "UI positions · teal targets · blue labels · amber cropped";
-      marks = m.value.boxes.map(b => rect(b, b.visible < 99 ? "#ffb563" : b.target ? "#77eed5" : "#8aaafa")).join("");
+      label = "UI positions · teal targets · blue labels · amber cropped · red can't be used";
+      marks = m.value.boxes.map(b => rect(b, m.value.findings.some(f => f.priority === 1 && f.detail.startsWith(b.label + " ")) ? "#ff6b6b" : b.visible < 99 ? "#ffb563" : b.target ? "#77eed5" : "#8aaafa")).join("");
     } else {
       const area = delta?.kind === "image" && delta.pixels.comparable && delta.pixels.bounds;
       if (area) {

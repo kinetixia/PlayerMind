@@ -198,6 +198,10 @@ export class Studio {
   async data(id: string, side: Datamodel, code: string): Promise<unknown> {
     return resultIn(await this.run(id, side, code));
   }
+  /** The game viewport as Studio encodes it, PNG or JPEG. */
+  async screenshot(id: string): Promise<Buffer> {
+    return this.client.image("screen_capture", this.args("screen_capture", id, []), { timeout: 45_000, signal: this.signal });
+  }
   private async sealed(id: string, side: Datamodel, code: string): Promise<Buffer | "cut"> {
     const text = await this.run(id, side, code);
     const data = unseal(text);

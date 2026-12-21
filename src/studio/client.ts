@@ -144,10 +144,24 @@ export class StudioClient {
     });
   }
 
+  private async result(name: string, args: Record<string, unknown>, opts: { timeout?: number; signal?: AbortSignal }) {
+    if (!this.tools.has(name)) throw new StudioError(`This Studio version has no ${name} tool. Update Roblox Studio.`);
+    return await this.request("tools/call", { name, arguments: args }, opts.timeout ?? 30_000, opts.signal) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
+  }
+  /** Call one Studio tool and return its first image, still encoded. */
+  async image(name: string, args: Record<string, unknown>, opts: { timeout?: number; signal?: AbortSignal } = {}): Promise<Buffer> {
+    const r = await this.result(name, args, opts);
+    const list = Array.isArray(r?.content) ? r.content : [];
+    const found = list.find((c) => c?.type === "image" && typeof c.data === "string") ?? list.find((c) => c?.type === "resource" && typeof c.resource?.blob === "string");
+    const text = list.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text as string).join(" ");
+    if (r?.isError === true) throw new StudioError(`Studio could not run ${name}. ${text.slice(0, 400)}`);
+    if (!found) throw new StudioError(`Studio returned no image from ${name}.`);
+    return Buffer.from((found.data ?? found.resource.blob) as string, "base64");
+  }
+
   /** Call one Studio tool and return its text. Images and other content are ignored. */
   async call(name: string, args: Record<string, unknown>, opts: { timeout?: number; signal?: AbortSignal } = {}): Promise<string> {
-    if (!this.tools.has(name)) throw new StudioError(`This Studio version has no ${name} tool. Update Roblox Studio.`);
-    const r = await this.request("tools/call", { name, arguments: args }, opts.timeout ?? 30_000, opts.signal) as { content?: unknown; isError?: unknown; structuredContent?: unknown } | null;
+    const r = await this.result(name, args, opts);
     const text = (Array.isArray(r?.content) ? r.content : []).filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text as string).join("\n");
     if (r?.isError === true) throw new StudioError(`Studio could not run ${name}. ${text.slice(0, 400)}`);
     return text || (r?.structuredContent ? JSON.stringify(r.structuredContent) : "");

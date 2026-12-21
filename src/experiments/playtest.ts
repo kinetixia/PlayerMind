@@ -23,6 +23,8 @@ export async function clearPlaytest(ws: Workspace, runId: string): Promise<void>
 }
 
 const NUMBERS = ["rate", "p50", "p95", "p99", "worst", "budget", "hitches", "overPct", "count", "seconds"] as const;
+/** Spikes that came back at a steady interval, and the loop RoCore matched to it by time. */
+export interface Beat { periodMs: number; extraMs: number; hits: number; beats: number; file?: string; line?: number; every?: number }
 export interface Timing {
   side: "client" | "server";
   capture: string;
@@ -30,6 +32,17 @@ export interface Timing {
   measuredAt: string;
   conditions: { device: string; players: number };
   summary: Record<typeof NUMBERS[number], number> & { within: boolean };
+  rhythm?: Beat;
+}
+
+/** A malformed beat is dropped. The timing itself still counts. */
+export function parseBeat(value: unknown): Beat | undefined {
+  const o = value as Record<string, unknown> | null | undefined;
+  const num = (v: unknown, max: number): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max;
+  if (!o || typeof o !== "object" || !num(o.periodMs, 600_000) || !num(o.extraMs, 600_000) || !num(o.beats, 10_000) || !num(o.hits, o.beats)) return undefined;
+  const beat: Beat = { periodMs: o.periodMs, extraMs: o.extraMs, hits: o.hits, beats: o.beats };
+  const inside = typeof o.file === "string" && o.file.length <= 400 && !/[\u0000-\u001f\\:]/.test(o.file) && !o.file.startsWith("/") && !o.file.split("/").includes("..");
+  return inside && Number.isSafeInteger(o.line) && (o.line as number) > 0 && num(o.every, 600) ? { ...beat, file: o.file as string, line: o.line as number, every: o.every } : beat;
 }
 
 export function parseTiming(value: unknown, runId: string, side: string): Timing | null {
@@ -40,7 +53,9 @@ export function parseTiming(value: unknown, runId: string, side: string): Timing
   if (o.codeRevision !== undefined && (typeof o.codeRevision !== "string" || !/^[a-f0-9]{64}$/.test(o.codeRevision))) return null;
   if (!s || typeof s.within !== "boolean" || !NUMBERS.every((k) => typeof s[k] === "number" && Number.isFinite(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 1e7)) return null;
   if (!c || typeof c.device !== "string" || !/^[\w.-]{1,48}$/.test(c.device) || !Number.isInteger(c.players) || (c.players as number) < 0 || (c.players as number) > 1000) return null;
+  const rhythm = parseBeat(o.rhythm);
   return {
+    ...(rhythm ? { rhythm } : {}),
     side, capture: o.capture, measuredAt: new Date(o.measuredAt).toISOString(), ...(o.codeRevision ? { codeRevision: o.codeRevision as string } : {}),
     conditions: { device: c.device, players: c.players as number },
     summary: { ...Object.fromEntries(NUMBERS.map((k) => [k, s[k] as number])), within: s.within } as Timing["summary"],

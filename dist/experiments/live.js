@@ -112,8 +112,8 @@ export function buildLivePlan(journey, profile, index, setup = {}) {
     const sense = (when) => push({
         intent: "Check what the player can see and hear " + when,
         capability: "game viewport capture and read-only Client Luau, independently if available",
-        suggestedTools: ["screen_capture", "playermind_senses", "execute_luau"],
-        observe: "Inspect screen for the next action and feedback. On Client run the code from playermind_senses({probe:true}), then pass its JSON as snapshot. Record viewport, UI and sound readings separately from inferences. Missing channels stay unknown.",
+        suggestedTools: ["playermind_senses", "screen_capture", "execute_luau"],
+        observe: "Call playermind_senses({look:true}). It takes the screenshot, reads the interface and sound state and names controls that can't be pressed. If it can't reach Studio, use screen_capture and run the code from playermind_senses({probe:true}) on Client, then pass its JSON as snapshot. Inspect screen for the next action and feedback. Record viewport, UI and sound readings separately from inferences. Missing channels stay unknown.",
     });
     countInventory("before the journey");
     sense("before first input");

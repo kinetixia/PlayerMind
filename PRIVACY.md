@@ -50,7 +50,7 @@ When Claude calls a PlayerMind tool, the tool's text result (summaries, `file:li
 - It lists the names and place IDs of open windows and reads the scripts in the chosen place. With several windows open it can also list scripts and checksums in the others to find the right one. Plugins, CoreGui and Studio settings are not read.
 - Script text stays in the memory of the running process. PlayerMind saves the same extracted facts as for files on disk, plus the place name, place ID and one hash of the code. It never writes the scripts to your project and doesn't cache them.
 - During a playtest it reads the number of players, screen size, input types, graphics quality, leaderstat values and Tool counts. It doesn't read player names or IDs.
-- If you also use RoCore, the two plugins exchange run IDs, device and player counts, a code hash and timing numbers through `.playermind/playtest.json` and `.rocore/playtests/`.
+- If you also use RoCore, the two plugins exchange run IDs, device and player counts, a code hash, timing numbers and the file and line of a suspected loop through `.playermind/playtest.json` and `.rocore/playtests/`.
 
 ## Live playtests
 
@@ -61,7 +61,8 @@ Gameplay agents start only after you approve a preview. They walk, press keys an
 ## Screens and sound
 
 - In a live session, Claude can use Studio MCP to request game viewport images. They can contain usernames, chat, purchase details or private content. Use a test place with synthetic accounts and no personal information. Studio images and Client tool outputs may enter the conversation independently of PlayerMind imports.
-- The PlayerMind Client probe reads local UI properties and sound playback state. It returns numeric rows, viewport size and sampling flags. It omits displayed text, names, IDs, paths and audio samples. The probe creates no listeners and records no microphone, system audio or desktop video.
+- The PlayerMind Client probe reads local UI properties and sound playback state. It returns numeric rows, colours, viewport size, sampling flags and short instance names of controls and sounds. Player names become `(player)` and long digit runs become `#` before the result leaves Studio. It omits displayed text, asset and user IDs, full paths and audio samples. The probe creates no listeners and records no microphone, system audio or desktop video.
+- `senses look` asks Studio for one game viewport image and reads it in memory. The image is not saved and enters the conversation only with `include_image: true`. A live run keeps the names of controls that can't be pressed, the object that covers them and the source line.
 - The Senses importer reads only the one or two files you name inside `.playermind/imports/`. Its default response contains measurements. The optional report contains derived diagrams and measurements. Raw capture files stay where you put them. Delete the inputs and reports separately when done.
 - With `include_image: true` (the `--image` slash command option), the MCP reply includes regenerated PNG previews for Claude. A specified region crops the preview. Metadata is removed. Visible pixels can still contain personal information or secrets. Check the image before sharing. WAV bytes never enter the response.
 

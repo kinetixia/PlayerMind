@@ -205,6 +205,10 @@ export class Studio {
     async data(id, side, code) {
         return resultIn(await this.run(id, side, code));
     }
+    /** The game viewport as Studio encodes it, PNG or JPEG. */
+    async screenshot(id) {
+        return this.client.image("screen_capture", this.args("screen_capture", id, []), { timeout: 45_000, signal: this.signal });
+    }
     async sealed(id, side, code) {
         const text = await this.run(id, side, code);
         const data = unseal(text);

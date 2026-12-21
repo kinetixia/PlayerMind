@@ -255,12 +255,26 @@ Query offsets start at zero. Limits range from 1 to 100. Follow the next offset 
 
 ## 18. Player senses
 
+### One look at the running game
+
+Start a playtest and run `/playermind:senses look`, or `playermind senses look` in a terminal. PlayerMind takes one screenshot through Studio's MCP server and reads the interface and sound state from the Client. It changes nothing and doesn't save the screenshot.
+
+| Result | How it is measured | Limits |
+|---|---|---|
+| A control takes no press | Studio is asked what lies on top at five points of each control. Roblox's top bar and the jump button count too | One moment. An open window over the HUD is reported as a window, not as an error |
+| Text is hard to read | Contrast between the letters and the pixels around them | Compressed screenshots blur thin text. On 120 rendered texts the verdict was right for 119 as PNG and 112 as JPEG |
+| Only colour tells two states apart | Colours recalculated for three types of colour blindness | Shapes, icons and text next to the colour are not recognised |
+| What draws attention first | Colour, contrast, size and position against the other controls | An estimate, not eye tracking. Movement is not included |
+| A sound can't be heard | Distance to the listener against the roll-off of the sound | Sound files are not analysed here |
+
+Use `--expect BuyButton` to ask whether that control stands out. `playermind senses hud.png --client hud.json` does the same with saved files.
+
 ### Live checks
 
-Run `/playermind:senses live` or `/playermind:experiment J-first-upgrade first-time --level C` in a test place. The Claude session needs a Studio MCP connection. PlayerMind provides a plan and a read-only Client probe. Claude uses the capabilities actually available in Studio. The plugin cannot call another MCP server by itself.
+Run `/playermind:senses live` or `/playermind:experiment J-first-upgrade first-time --level C` in a test place. The Claude session needs a Studio MCP connection. PlayerMind provides a plan, `look` and a read-only Client probe. For movement and input Claude uses the capabilities actually available in Studio.
 
 1. Capture the game viewport and decide what control the player would try. Check occlusion, focus, contrast and whether the next action is discoverable.
-2. With `playermind_senses` request `{"probe":true}`. Run the returned code only in the Client datamodel during Play. Send its exact JSON object as `snapshot` and optionally another as `after`. The CLI equivalent `playermind senses probe` prints the code for manual use. Existing inventory and leaderstat probes still run on Server.
+2. Call `playermind_senses` with `{"look":true}`. If PlayerMind can't reach Studio, request `{"probe":true}`. Run the returned code only in the Client datamodel during Play. Send its exact JSON object as `snapshot` and optionally another as `after`. The CLI equivalent `playermind senses probe` prints the code for manual use. Existing inventory and leaderstat probes still run on Server.
 3. Trigger the action through normal player input. Look for actual UI feedback, sound activity and the expected state change. Repeat on each requested device size in Studio. Record the viewport and limitations of each run. A PNG resized on disk cannot test a layout.
 4. Save brief direct observations under their actual Studio tool names. Label judgments as inferred. Stop the playtest. Make authorized changes outside the test and repeat the same action. Record missing evidence explicitly.
 
@@ -286,13 +300,16 @@ playermind senses cue.wav --json
 
 | File | What is measured | Limits |
 |---|---|---|
-| Client JSON | Version 1 object returned by the probe | 128 KB. Preserve the exact numeric arrays |
+| Client JSON | Version 1 or 2 object returned by the probe | 128 KB. Preserve the exact arrays |
 | PNG | Luma span, dark and bright shares, changed pixel count and bounds | Static non-interlaced 8-bit RGB, RGBA or grayscale with optional alpha. Up to 9 MP, 8192 per edge, 24 MB |
-| WAV | Peak, RMS, stereo balance, full-scale samples, quiet periods and first active window | Integer PCM, 8/16/24/32 bit, mono/stereo, 8–192 kHz, up to 60 s and 24 MB |
+| JPEG | Same as PNG | Baseline JPEG. Progressive files are refused. Compression adds small differences to comparisons |
+| WAV | Loudness in LUFS, phone speaker loss, peak, RMS, stereo balance, full-scale samples, quiet periods and first active window | Integer PCM, 8/16/24/32 bit, mono/stereo, 8–192 kHz, up to 60 s and 24 MB |
 
 PNG comparisons use a threshold of 16 on any RGB channel. Alpha is composited on black. Dark and bright cutoffs are 12 and 243 on an 8-bit luma scale. A `region` uses integer x,y,width,height from the top left, within both files. Bounds refer to the crop. Whole-frame comparisons skip pixel deltas for different dimensions. Keep the camera and timing fixed.
 
 WAV activity uses approximately 20 ms RMS windows at −60 dBFS. The start of the first active window estimates cue delay only if recording starts with the action and has no competing audio. Digital silence has null dBFS. Full-scale samples suggest a clipping risk. Intentional panning can explain channel differences of 12 dB or more.
+
+`playermind senses cue.wav --against music.wav --volume 0.5 --against-volume 0.3` tells whether the music covers the cue at those Roblox volumes. `--loop` compares the end of a track with its start and reports a click or a gap. Loudness follows ITU-R BS.1770 and matched ffmpeg to 0.1 LUFS on five test signals. The phone speaker is modelled as a loss of low frequencies, so listen on a real phone before changing a sound.
 
 `--report` writes local HTML diagrams under `.playermind/reports/`. Source media is excluded. In Claude Code, `/playermind:senses before.png --compare after.png --image` opts into sharing PNG previews with Claude. The MCP equivalent is `{"file":"before.png","compare":"after.png","include_image":true}`. Omit the image option for measurements alone. File imports create no live verdicts.
 

@@ -49,7 +49,10 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   security                      security report: confirmed in code / possible / reproduced live
   economy                       payback, useless upgrades, buying strategies, loops, drop odds, free-to-play
   forecast [--profile ID] [--trials N] [--seed N] [--spread PERCENT] [--set key=value]...
-  senses probe | FILE [--compare FILE] [--mode opus|sonnet] [--region x,y,w,h] [--report]   inspect client JSON, PNG or WAV
+  senses look [--studio NAME|ID] [--expect CONTROL] [--report]   see and hear the open Studio playtest
+  senses probe | FILE [--compare FILE] [--mode opus|sonnet] [--region x,y,w,h] [--report]   inspect client JSON, PNG, JPEG or WAV
+  senses IMAGE --client HUD.json [--expect CONTROL]   measure controls in the pixels
+  senses CUE.wav [--against MUSIC.wav] [--volume N] [--against-volume N] [--loop]   check a cue under music and a loop seam
   metrics FILE.csv [--compare OTHER.csv] [--report]   compare aggregates and save an offline HTML report
   map [--file F] [--remote R]   system map: remotes and what they reach, module hubs, saved data
   impact [--base REV] [--head REV|WORKTREE]   what an update changes (files, systems, findings, economy)
@@ -60,7 +63,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   status                        project, index and experiment status
   doctor                        diagnose setup
 Global: --root DIR  --json  --source folder|studio (where scripts are read from)`;
-const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published"]);
+const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published", "loop"]);
 export function parseArgs(argv) {
     const a = { _: [], flags: Object.create(null), multi: Object.create(null) };
     for (let i = 0; i < argv.length; i++) {
@@ -295,10 +298,13 @@ export async function main(argv) {
                 break;
             }
             case "senses": {
-                if (rest.length !== 1 || Object.keys(args.flags).some((k) => !["root", "json", "compare", "mode", "region", "report"].includes(k))) {
-                    throw new Error("Use senses probe or senses FILE [--compare FILE] [--mode opus|sonnet] [--region x,y,w,h] [--report].");
+                if (rest.length !== 1 || Object.keys(args.flags).some((k) => !["root", "json", "compare", "mode", "region", "report", "studio", "expect", "client", "against", "volume", "against-volume", "loop"].includes(k))) {
+                    throw new Error("Use senses look, senses probe or senses FILE. See --help.");
                 }
-                res = await opSenses(root, { ...(rest[0] === "probe" ? { probe: true } : { file: rest[0] }),
+                const volume = (key) => str(args, key) === undefined ? undefined : Number(str(args, key));
+                res = await opSenses(root, { ...(rest[0] === "probe" ? { probe: true } : rest[0] === "look" ? { look: true } : { file: rest[0] }),
+                    studio: str(args, "studio"), expect: str(args, "expect"), client: str(args, "client"), against: str(args, "against"),
+                    volume: volume("volume"), against_volume: volume("against-volume"), loop: args.flags.loop === true,
                     compare: str(args, "compare"), mode: str(args, "mode"), region: str(args, "region"), report: args.flags.report === true });
                 break;
             }

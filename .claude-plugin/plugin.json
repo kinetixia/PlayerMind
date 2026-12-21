@@ -1,7 +1,7 @@
 {
   "name": "playermind",
   "displayName": "Roblox PlayerMind",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Automatically review Roblox changes, select player journey checks, inspect UI and sound, and verify fixes with local evidence.",
   "author": {
     "name": "Kinetixia",

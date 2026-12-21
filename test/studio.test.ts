@@ -241,6 +241,26 @@ test("RoCore timing joins the same run and slow frames become a finding", async 
   await assert.rejects(fs.access(path.join(root, ".playermind/playtest.json")));
 });
 
+test("a regular spike becomes a finding that names RoCore's loop", async (t) => {
+  const { root, e } = await folder(t, "simulator");
+  const { index } = await e.analyze();
+  await open(t, [{ id: "a", name: "Sim", playing: true, scripts: await simulator() }]);
+  const file = index.files.find((f) => f.path.endsWith(".luau"))!.path;
+  const beat = { periodMs: 1020, extraMs: 45, hits: 9, beats: 10, file, line: 3, every: 1 };
+  for (const [rhythm, sources] of [[beat, 1], [{ ...beat, file: "../../outside.luau" }, 0], [{ ...beat, file: "src/gone.luau" }, 0], [{ ...beat, hits: 99 }, null], ["1 s", null]] as [unknown, number | null][]) {
+    const { run } = await e.experiment({ journeyId: "J-first-upgrade", profileId: "first-time", level: "C", fresh: true });
+    await write(root, `.rocore/playtests/${run.id}-client.json`, JSON.stringify(timing(run.id, run.environment.studio!.codeRevision!, { rhythm })));
+    assert.equal((await e.finishRun(run.id, "pass")).metrics.clientP95Ms, 41);
+    const found = (await e.frictionFindings()).findings.filter((f) => f.rule === "live/regular-spike");
+    assert.equal(found.length, sources === null ? 0 : 1);
+    if (sources === null) continue;
+    assert.equal(found[0]!.provenance.sources.length, sources);
+    assert.equal(found[0]!.severity, "medium");
+    assert.match(found[0]!.title, /stutters every 1\.02 s/);
+    assert.equal(/waits 1 s/.test(found[0]!.evidence), sources === 1);
+  }
+});
+
 test("timing from other code is only a hint and malformed timing is ignored", async (t) => {
   const { root, e } = await folder(t, "simulator");
   await e.analyze();

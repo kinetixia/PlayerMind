@@ -30,7 +30,8 @@ import type {
 import { matchFindings } from "./compare/findings.js";
 import { studioSources, studioAvailable, withStudio, choose, linkOf } from "./studio/project.js";
 import { StudioError } from "./studio/client.js";
-import { savePlaytest, clearPlaytest, readTiming, type Device } from "./experiments/playtest.js";
+import { SCREEN_PROBE, unreachableIn } from "./senses/unreachable.js";
+import { savePlaytest, clearPlaytest, readTiming, parseBeat, type Device } from "./experiments/playtest.js";
 
 type ExperimentOptions = { journeyId: string; profileId: string; level?: LevelRequest; overrides?: Overrides; allowExec?: boolean; fresh?: boolean; signal?: AbortSignal; device?: Device; players?: number };
 
@@ -592,8 +593,8 @@ export class Engine {
       const s = t.summary;
       run.observations.push({
         at: t.measuredAt, level: "C-live", source, status: sameCode ? "observed" : "inferred",
-        summary: `${t.side === "client" ? `${s.rate} FPS` : `${s.rate} Hz`}, p95 ${s.p95} ms against a ${s.budget} ms budget, ${s.hitches} hitch(es) of 50 ms or more in ${s.seconds} s on ${t.conditions.device} with ${t.conditions.players} player(s).${sameCode ? "" : " The code or device does not match this run."}`,
-        data: { capture: t.capture, ...s, ...t.conditions },
+        summary: `${t.side === "client" ? `${s.rate} FPS` : `${s.rate} Hz`}, p95 ${s.p95} ms against a ${s.budget} ms budget, ${s.hitches} hitch(es) of 50 ms or more in ${s.seconds} s on ${t.conditions.device} with ${t.conditions.players} player(s).${t.rhythm ? ` A spike of about ${t.rhythm.extraMs} ms came back every ${Number((t.rhythm.periodMs / 1000).toFixed(2))} s.` : ""}${sameCode ? "" : " The code or device does not match this run."}`,
+        data: { capture: t.capture, ...s, ...t.conditions, ...(t.rhythm ? { rhythm: t.rhythm } : {}) },
       });
       if (!sameCode) continue;
       run.metrics[`${t.side}P95Ms`] = s.p95;
@@ -728,6 +729,26 @@ export class Engine {
     for (const r of latestLive.values()) {
       for (const side of ["client", "server"] as const) {
         const budget = r.metrics[`${side}OverBudgetMs`], p95 = r.metrics[`${side}P95Ms`];
+        const data = r.observations.filter((o) => o.status === "observed" && o.source === `rocore ${side} timing`).at(-1)?.data;
+        const beat = parseBeat(data?.rhythm);
+        if (beat) {
+          const named = beat.file && index.files.some((f) => f.path === beat.file) ? beat : undefined;
+          const period = `${Number((beat.periodMs / 1000).toFixed(2))} s`;
+          out.push({
+            id: `F-${shortId("live-beat", side, r.id)}`,
+            rule: "live/regular-spike",
+            title: `The ${side === "client" ? "game" : "server"} stutters every ${period} during ${r.journeyId}${conditionsOf(r) ? ` (${conditionsOf(r)})` : ""}`,
+            category: "performance",
+            severity: Number(data?.p50) + beat.extraMs >= 50 ? "medium" : "low",
+            profiles: [r.profileId],
+            scenario: r.scenario,
+            evidence: `RoCore measured ${beat.hits} of ${beat.beats} beats, each about ${beat.extraMs} ms longer than a normal ${side === "client" ? "frame" : "step"}.${named ? ` The loop at ${named.file}:${named.line} waits ${named.every} s.` : ""}`,
+            provenance: { sources: named ? [{ file: named.file!, lineStart: named.line!, lineEnd: named.line! }] : [], method: "live-run", confidence: "medium", status: "observed", limits: "The spikes were measured. The loop is matched by its interval only, so another one with the same wait can be the cause." },
+            level: "C-live",
+            suggestedFix: named ? "Change the wait of this loop in a test copy and measure again. If the stutter follows, spread its work over several frames." : "Run /rocore:optimize for this moment and look for a timer with this interval, also in plugins and bought models.",
+            retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
+          });
+        }
         if (typeof budget !== "number" || typeof p95 !== "number") continue;
         out.push({
           id: `F-${shortId("live-timing", side, r.id)}`,
@@ -744,6 +765,23 @@ export class Engine {
           retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
         });
       }
+      // The last screen check counts. An earlier one can show a menu that was still open.
+      const screen = r.observations.filter((o) => o.status === "observed" && o.source === SCREEN_PROBE).at(-1);
+      for (const u of unreachableIn(screen?.data)) out.push({
+        id: `F-${shortId("live-control", u.name, u.code, r.id)}`,
+        rule: "live/unreachable-control",
+        title: `${u.name} can't be pressed during ${r.journeyId}${conditionsOf(r) ? ` (${conditionsOf(r)})` : ""}`,
+        category: "undiscoverable-ui",
+        severity: "high",
+        profiles: [r.profileId],
+        scenario: r.scenario,
+        evidence: u.detail,
+        provenance: { sources: u.file ? [{ file: u.file, lineStart: u.line!, lineEnd: u.line! }] : [], method: "live-run", confidence: "medium", status: "observed", limits: "Measured at one moment. The file is the first script that names the control." },
+        level: "C-live",
+        suggestedFix: u.code === "blocked" ? "Hide or move the object that covers it, set its Active to false, or raise the control's DisplayOrder or ZIndex."
+          : u.code === "topbar" ? "Keep the control out of Roblox's top bar buttons. Use GuiService.TopbarInset or the CoreUISafeInsets setting." : "Move the control away from the bottom right corner on touch devices.",
+        retest: `/playermind:experiment ${r.journeyId} ${r.profileId} --level C`,
+      });
       if (r.outcome !== "fail") continue;
       out.push({
         id: `F-${shortId("live", r.id)}`,

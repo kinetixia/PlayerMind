@@ -1,5 +1,30 @@
 # Benchmarks
 
+## 0.17.0 sight and hearing
+
+These screens and sounds are synthetic, and each contains one planted problem. We designed them ourselves, so the results show that the instruments work, not how often they are right in real games. The Client probe ran in the official Luau runtime against a simulated interface.
+
+| Planted problem, 20 screens each | 0.16.1 | 0.17.0 |
+|---|---:|---:|
+| Button under an invisible overlay | 0 | 20 |
+| Button under the jump button | 0 | 20 |
+| Button under Roblox's top bar | 0 | 20 |
+| Tiny scaled text | 0 | 20 |
+| Sound out of range | 0 | 20 |
+| States alike for colour-blind players | 0 | 20 |
+| Cropped text | 20 | 20 |
+| Clean screens with a false alarm | 0 of 20 | 0 of 20 |
+
+| Other checks | Result |
+|---|---:|
+| The one button with another colour ranked first of eight | 100% (12.5% by chance) |
+| Text contrast verdict on 120 rendered texts, PNG | 119 |
+| Text contrast verdict on 120 rendered texts, JPEG | 112, with 5 false alarms and 3 misses |
+| Loudness against ffmpeg on 5 signals | within 0.1 LUFS |
+| Cue under noise, loop seam and phone speaker verdicts | 100% |
+
+Repeat the first table with `LUAU_BIN=/path/to/luau node scripts/perception-bench.mjs /path/to/built-0.16.1`. The rendered-text and ffmpeg comparisons were one-off checks and are not in the repository.
+
 ## 0.14.0 typed callbacks and server decisions
 
 [Overview inputs](bench/tokens-0140.json) · [Paired scans](bench/speed-0140.json) · [Autopilot edits](bench/autopilot-0140.json) · [Shared Luau cases](test/luau-corpus.json)

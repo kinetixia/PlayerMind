@@ -1,5 +1,3 @@
-// Analyze integer PCM locally. Report sample measurements only. PlaybackLoudness
-// in Roblox is in engine units and must never be treated as dBFS.
 function check(ok) {
     if (!ok)
         throw new Error("Use a valid PCM WAV, mono/stereo, 8/16/24/32 bit, 8–192 kHz, up to 60 s and 24 MB.");
@@ -7,7 +5,7 @@ function check(ok) {
 function db(value) {
     return value === 0 ? null : Number((20 * Math.log10(value)).toFixed(2));
 }
-export function audio(bytes) {
+function header(bytes) {
     const key = (i) => bytes.toString("latin1", i, i + 4);
     check(bytes.length >= 44 && bytes.length <= 24_000_000 && key(0) === "RIFF" && key(8) === "WAVE" && bytes.readUInt32LE(4) === bytes.length - 8);
     let channels = 0, rate = 0, step = 0, start = 0, frames = 0, chunks = 0;
@@ -32,6 +30,22 @@ export function audio(bytes) {
         p = end === bytes.length ? end : end + size % 2;
     }
     check(start > 0);
+    return { channels, rate, step, start, frames };
+}
+/** Samples from -1 to 1, one array per channel. */
+export function samples(bytes) {
+    const { channels, rate, step, start, frames } = header(bytes);
+    const scale = 2 ** (step * 8 - 1);
+    const out = Array.from({ length: channels }, () => new Float64Array(frames));
+    for (let f = 0, pos = start; f < frames; f++)
+        for (const c of out) {
+            c[f] = (step === 1 ? bytes[pos] - 128 : bytes.readIntLE(pos, step)) / scale;
+            pos += step;
+        }
+    return { rate, channels: out };
+}
+export function audio(bytes) {
+    const { channels, rate, step, start, frames } = header(bytes);
     const scale = 2 ** (step * 8 - 1), window = Math.round(rate / 50);
     let pos = start, peak = 0, fullScale = 0, first = null;
     let quiet = 0, streak = 0, longest = 0, energy = 0, left = 0, right = 0;

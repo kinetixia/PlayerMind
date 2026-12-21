@@ -67,6 +67,12 @@ export function decide(input) {
             next: blocked ? "Restore the missing test capability before changing game logic." : "Read the recorded failure and isolate the first step that diverged.",
             verify: live ? "Repeat that exact journey and profile under the same conditions." : "Recheck the same trusted test when authorized. A Studio estimate cannot clear a test failure." };
     }
+    // What a player ran into outranks what the code suggests.
+    const stuck = input.findings.find(f => f.rule === "live/unreachable-control");
+    if (stuck)
+        return { action: "inspect", tool: "senses", target: choosePair(input, stuck.scenario, stuck.profiles), at: location(stuck),
+            reason: clean(stuck.title) + ". " + clean(stuck.evidence), next: clean(stuck.suggestedFix),
+            verify: "Look at the same screen again in Studio and press the control as a player would." };
     const staticIssues = input.findings.filter(f => f.level === "A-static" && f.provenance.status !== "hypothetical");
     const blocker = staticIssues.find(f => f.severity === "critical" || f.severity === "high");
     if (blocker)

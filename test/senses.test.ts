@@ -87,7 +87,7 @@ test("live plan requests both channels and only uses Client code from an explici
   assert.ok(checks.every(x => x.suggestedTools.includes("screen_capture") && x.observe.includes("Client") && !x.probe));
   assert.equal((await call(e, { probe: true })).content[0]!.text, CLIENT_PROBE);
   assert.match(CLIENT_PROBE, /LocalPlayer/);
-  assert.doesNotMatch(CLIENT_PROBE, /UserId|\.Name\b|SoundId|:Destroy|:Connect|:Play\(|:Stop\(|GetDescendants|:Set/);
+  assert.doesNotMatch(CLIENT_PROBE, /UserId|SoundId|:Destroy|:Connect|:Play\(|:Stop\(|GetDescendants|:Set/);
 });
 
 test("local imports cannot mark a Studio run passed or label inferred-only memory as observed", async t => {

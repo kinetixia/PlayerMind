@@ -112,6 +112,7 @@ const tools = (w) => [
   { name: "list_roblox_studios", inputSchema: { type: "object", properties: {} } },
   { name: "get_studio_state", inputSchema: { type: "object", properties: { studio_id: id }, required: ["studio_id"] } },
   { name: "execute_luau", inputSchema: { type: "object", properties: { ...(w.old ? {} : { studio_id: id }), code: { type: "string" }, datamodel_type: { type: "string", enum: ["Edit", "Client", "Server"] } }, required: ["code", "datamodel_type"] } },
+  ...(w.shot === undefined ? [] : [{ name: "screen_capture", inputSchema: { type: "object", properties: { studio_id: id, camera_position: { type: "string" } }, required: ["studio_id"] } }]),
 ];
 function call(name, a) {
   const w = world();
@@ -126,6 +127,8 @@ function call(name, a) {
   if (!studio) throw new Error("Unknown studio_id");
   if (name === "get_studio_state" && w.text) return `Current Studio Mode: ${studio.playing ? "Play" : "Edit"}`;
   if (name === "get_studio_state") return JSON.stringify({ play_state: studio.playing ? "Playing" : "Stopped", available_datamodels: studio.playing ? ["Edit", "Client", "Server"] : ["Edit"] });
+  // "shot" is the path of an image file, or null for a reply without an image.
+  if (name === "screen_capture") return w.shot ? { type: "image", mimeType: w.shot.endsWith("png") ? "image/png" : "image/jpeg", data: readFileSync(w.shot).toString("base64") } : "no viewport";
   if (name !== "execute_luau") throw new Error("Unknown tool");
   const side = a.datamodel_type;
   if (side !== "Edit" && !studio.playing) throw new Error(`${side} datamodel is not available`);
@@ -145,6 +148,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (m.method === "initialize") return send({ result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } } });
   if (m.method === "tools/list") return send({ result: { tools: tools(world()) } });
   if (m.method !== "tools/call") return send({ error: { code: -32601, message: "no" } });
-  try { send({ result: { content: [{ type: "text", text: call(m.params.name, m.params.arguments) }] } }); }
+  try {
+    const r = call(m.params.name, m.params.arguments);
+    send({ result: { content: [typeof r === "string" ? { type: "text", text: r } : r] } });
+  }
   catch (e) { send({ result: { isError: true, content: [{ type: "text", text: e.message }] } }); }
 }).on("close", () => process.exit(0));
