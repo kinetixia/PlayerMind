@@ -22,6 +22,9 @@ Potrzebujesz **Node.js 20 lub nowszego** i **Claude Code**. Otwórz w nim folder
 
 ```text
 /plugin marketplace add kinetixia/PlayerMind
+```
+
+```text
 /plugin install playermind@playermind
 ```
 
@@ -33,12 +36,12 @@ Jeśli wtyczka się nie uruchamia, wpisz `/playermind:start doctor`.
 
 ## Co dostajesz
 
-To jeden problem z prawdziwego raportu. Powstał na [małej grze testowej z celowo zostawionymi błędami](../test/fixtures/broken/src/server/Main.server.luau#L23): gra sprzedaje produkt za Robuxy, ale nigdzie go nie wydaje.
+PlayerMind znalazł to w małej grze testowej, czytając sam kod.
 
 <p>
 <picture>
-  <source media="(max-width: 600px)" srcset="images/finding-phone.webp">
-  <img src="images/finding.webp" width="100%" alt="Problem z raportu: produkty są sprzedawane, ale nigdy nie są wydawane, plik Main.server.luau, linia 23. Niżej poprawka, sposób ponownego sprawdzenia i ograniczenia reguły">
+  <source media="(max-width: 600px)" srcset="images/finding-pl-phone.svg">
+  <img src="images/finding-pl.svg" width="100%" alt="Gracz może zapłacić i nic nie dostać, Main.server.luau, linia 23. Problem: gra sprzedaje produkt, ale nigdzie go nie wydaje. Kto: kolekcjonerzy i gracze nastawieni na postęp, w sklepie. Poprawka: wydaj przedmiot na serwerze i zapisz przed potwierdzeniem. Test: kup go w Studio, zakupy testowe są darmowe">
 </picture>
 </p>
 
@@ -46,7 +49,7 @@ To jeden problem z prawdziwego raportu. Powstał na [małej grze testowej z celo
 
 **Czy nowy gracz zdąży kupić pierwsze ulepszenie w dwie minuty?**
 
-W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym portfelem i dostaje jedną monetę za kliknięcie. [Pierwsze ulepszenie](../test/fixtures/simulator/src/shared/Config.luau#L10) kosztuje 50 monet. Inną cenę sprawdzisz bez zmiany plików gry. Wystarczy zapytać Claude.
+W przykładowej grze gracz zaczyna z pustym portfelem i dostaje jedną monetę za kliknięcie. Pierwsze ulepszenie, Double Click, kosztuje 50 monet. Inną cenę sprawdzisz bez zmiany plików gry. Wystarczy zapytać Claude.
 
 > A gdyby Double Click kosztował 30 monet? Porównaj czas do pierwszego zakupu.
 
@@ -70,21 +73,19 @@ W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym
 
 ## Działa samo
 
-Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep". Po edycji PlayerMind sprawdzi kod, włączy grę, zrobi zrzuty jako gracz casual i obejrzy poprawkę.
+Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep”. Po edycji PlayerMind sprawdzi kod, włączy grę, zrobi zrzuty jako gracz casual i obejrzy poprawkę.
 
 ## Polecenia
 
 Przydają się tylko wtedy, gdy chcesz mieć pewność.
 
-| Co chcesz sprawdzić? | Polecenie |
-| --- | --- |
-| Jakie są trzy największe problemy? | `/playermind:start` |
-| Czy poprawka działa? Czy mogę wydać? | `/playermind:verify` |
-| Które ceny nie pasują? | `/playermind:economy` |
-| Czy klient może oszukiwać? | `/playermind:security` |
-| Czy nowy gracz przejdzie samouczek? | `/playermind:experiment` |
-| Czy agent przejdzie to w Studio? | `/playermind:play` |
-| Czy przycisk dobrze widać i słychać? | `/playermind:senses` |
+- `/playermind:start` pokazuje trzy największe problemy.
+- `/playermind:verify` sprawdza, czy poprawka działa i czy możesz wydać grę.
+- `/playermind:economy` znajduje ceny, które nie pasują.
+- `/playermind:security` sprawdza, czy klient może oszukiwać.
+- `/playermind:experiment` sprawdza, czy nowy gracz przejdzie samouczek.
+- `/playermind:play` wpuszcza do gry w Studio agenta, który gra sam.
+- `/playermind:senses` sprawdza, czy przycisk dobrze widać i słychać.
 
 Po poleceniu możesz dopisać temat, na przykład `/playermind:start studio`, `/playermind:start doctor` albo `/playermind:verify gate`.
 
@@ -104,14 +105,16 @@ Możesz też opisać cel własnymi słowami.
 
 ## Razem z RoCore
 
-<p><img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty z literami PM na żółtą z literami RO, gdzie jeden słupek klatki jest dużo wyższy od reszty"></p>
+<p><a href="https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md"><img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty z literami PM na żółtą z literami RO, gdzie jeden słupek klatki jest dużo wyższy od reszty"></a></p>
 
-Gdy masz obie wtyczki, w czasie testu na żywo [RoCore](https://github.com/kinetixia/RoCore) mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Każda wtyczka działa też osobno.
+Gdy masz obie wtyczki, w czasie testu na żywo RoCore mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Każda wtyczka działa też osobno.
 
-Połączenie ze Studio zostało sprawdzone na symulacji. [Scenariusze testów w Studio](STUDIO-TESTS-PL.md) prowadzą krok po kroku przez test solo, multiplayer i mobile.
+Połączenie ze Studio było na razie sprawdzane tylko na symulacji.
+
+**[Otwórz RoCore](https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md)** · [Scenariusze testów w Studio](STUDIO-TESTS-PL.md)
 
 ## Dalej
 
-[Instalacja i aktualizacje](../INSTALLATION.md) · [Wszystkie polecenia](../USAGE.md) · [Wyniki pomiarów](../BENCHMARKS.md) — dokumentacja angielska.
+[Instalacja i aktualizacje](../INSTALLATION.md) · [Wszystkie polecenia](../USAGE.md) · [Wyniki pomiarów](../BENCHMARKS.md)
 
-Jeśli gracz dociera do sklepu, ale gra zacina się przy jego otwieraniu, sprawdź też [RoCore po polsku](https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md).
+Te trzy strony są po angielsku.
