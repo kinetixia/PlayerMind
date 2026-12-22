@@ -79,14 +79,16 @@ Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „po
 
 Przydają się tylko wtedy, gdy chcesz mieć pewność.
 
-- `/playermind:start` pokazuje trzy największe problemy.
-- `/playermind:verify` sprawdza, czy poprawka działa i czy możesz wydać grę.
-- `/playermind:economy` znajduje ceny, które nie pasują.
-- `/playermind:security` sprawdza, czy klient może oszukiwać.
-- `/playermind:experiment` sprawdza, czy nowy gracz przejdzie samouczek.
-- `/playermind:play rehearse` uruchamia kod bez Studio i pokazuje, co się psuje.
-- `/playermind:play` wpuszcza do gry w Studio agenta, który gra sam.
-- `/playermind:senses` sprawdza, czy przycisk dobrze widać i słychać.
+| Polecenie | Po co |
+| --- | --- |
+| `/playermind:start` | Główne problemy |
+| `/playermind:verify` | Czy poprawka działa |
+| `/playermind:economy` | Źle dobrane ceny |
+| `/playermind:security` | Czy da się oszukać |
+| `/playermind:experiment` | Czy nowy gracz da radę |
+| `/playermind:play rehearse` | Co się psuje, bez Studio |
+| `/playermind:play` | Agent gra w Studio |
+| `/playermind:senses` | Czy widać i słychać |
 
 Po poleceniu możesz dopisać temat, na przykład `/playermind:start studio`, `/playermind:start doctor` albo `/playermind:verify gate`.
 
@@ -107,7 +109,14 @@ Możesz też opisać cel własnymi słowami.
 
 ## Razem z RoCore
 
-<p><a href="https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md"><img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty z literami PM na żółtą z literami RO, gdzie jeden słupek klatki jest dużo wyższy od reszty"></a></p>
+<p>
+<a href="https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="images/together-still.webp">
+  <img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty PlayerMind, przeskakuje na żółtą płytę RoCore i staje przy słupkach klatek, z których jeden jest dużo wyższy">
+</picture>
+</a>
+</p>
 
 Gdy masz obie wtyczki, w czasie testu na żywo RoCore mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Bez Studio obie korzystają z jednego symulowanego przebiegu po każdej edycji: PlayerMind mówi, co się zepsuło, a RoCore, co zaczęło bardziej obciążać grę. Każda wtyczka działa też osobno.
 
