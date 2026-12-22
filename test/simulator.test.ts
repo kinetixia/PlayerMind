@@ -11,7 +11,7 @@ import { judge, type Problem } from "../src/sim/judge.js";
 import { looseWorld, readWorld } from "../src/sim/place.js";
 import { runWorld, type Raw } from "../src/sim/run.js";
 import { readXml } from "../src/sim/xml.js";
-import { FIXTURES, REPO, fixture, write } from "./helpers.js";
+import { REPO, write } from "./helpers.js";
 
 const server = (text: string, name = "Main") => looseWorld([{ path: "ServerScriptService." + name, side: "server", text }]);
 const said = (raw: Raw) => raw.errors.map((e) => e.message).join("\n");
@@ -107,30 +107,6 @@ test("secrets in messages never reach the report", async () => {
 test("trouble next to something that isn't in the project is never called certain", async () => {
   const world = server("local map = workspace:WaitForChild('Map')\nlocal d = map.Door\nd.Lock.Value += nil\nlocal x = nil\nx.y = 1");
   for (const p of judge(await runWorld(world), world)) assert.notEqual(p.certainty, "sure", p.title);
-});
-
-test("a well-made game gets no complaint at all", async () => {
-  const root = path.join(FIXTURES, "arcade"), world = await readWorld(root), raw = await runWorld(world);
-  assert.deepEqual(judge(raw, world).map((p) => p.title), []);
-  assert.ok(raw.actions.length > 10);
-});
-
-interface Planted { name: string; kind: Problem["kind"]; edits: [string, string, string][] }
-test("planted mistakes show up with the right kind", { concurrency: 4 }, async (t) => {
-  const { bugs } = JSON.parse(await fs.readFile(path.join(REPO, "bench", "planted-bugs.json"), "utf8")) as { bugs: Planted[] };
-  assert.equal(bugs.length, 25);
-  // One of each kind here. scripts/planted-bugs.mjs plays all of them.
-  const chosen = bugs.filter((b, i) => bugs.findIndex((x) => x.kind === b.kind) === i);
-  await Promise.all(chosen.map((b) => t.test(b.name, async () => {
-      const root = await fixture("arcade");
-      for (const [file, from, to] of b.edits) {
-        const p = path.join(root, file), text = await fs.readFile(p, "utf8");
-        assert.ok(text.includes(from), "The planted bug fits the game");
-        await fs.writeFile(p, text.replace(from, () => to));
-      }
-      const world = await readWorld(root);
-      assert.ok(judge(await runWorld(world), world).some((p) => p.kind === b.kind));
-  })));
 });
 
 /** A save system with a session lock. TRIES decides whether loading still succeeds once the data stores work again. */
@@ -348,9 +324,10 @@ local function thing(name, x)
 	local click = Instance.new("ClickDetector") click.Parent = part
 	return click.MouseClick, part
 end
-local function save(player) pcall(store.SetAsync, store, player.UserId, { Coins = player.leaderstats.Coins.Value }) end
+local function save(player) if bags[player] then pcall(store.SetAsync, store, player.UserId, { Coins = player.leaderstats.Coins.Value }) end end
 game.Players.PlayerAdded:Connect(function(player)
-	local _, saved = pcall(store.GetAsync, store, player.UserId)
+	local ok, saved = pcall(store.GetAsync, store, player.UserId)
+	if not ok then player:Kick("Please join again") return end
 	local f = Instance.new("Folder") f.Name = "leaderstats"
 	local c = Instance.new("IntValue") c.Name = "Coins" c.Value = saved and saved.Coins or 0 c.Parent = f
 	f.Parent = player
@@ -358,6 +335,47 @@ game.Players.PlayerAdded:Connect(function(player)
 end)
 `;
 const only = async (kind: string, text: string) => (await played([{ path: "ServerScriptService.Main", side: "server", text: FIELD + text }])).filter((p) => p.kind === kind);
+
+test("every kind of mistake is told apart from the same code done right", { concurrency: 4 }, async (t) => {
+  const leave = "\ngame.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil last[player] = nil end)";
+  const remote = 'local remote = Instance.new("RemoteEvent") remote.Name = "Buy" remote.Parent = game.ReplicatedStorage\n';
+  const ask = 'local ask = Instance.new("RemoteFunction") ask.Name = "Ask" ask.Parent = game.ReplicatedStorage\n';
+  const receipt = (check: string, answer: string) => `
+local shop, done = game:GetService("MarketplaceService"), {}
+thing("Gems", 0):Connect(function(player) shop:PromptProductPurchase(player, 123) end)
+shop.ProcessReceipt = function(receipt)
+	local player = game.Players:GetPlayerByUserId(receipt.PlayerId)
+	if not player or not bags[player] then return Enum.ProductPurchaseDecision.NotProcessedYet end
+	if ${check} then player.leaderstats.Coins.Value += 500 end
+	done[receipt.PurchaseId] = true
+	${answer}
+end`;
+  const granted = "return Enum.ProductPurchaseDecision.PurchaseGranted";
+  const pads = (body: string) => `thing("Pad", 0):Connect(function(player) ${body} end)`;
+  const life = (body: string) => `game.Players.PlayerAdded:Connect(function(player) player.CharacterAdded:Connect(function(character) ${body} end) end)`;
+  const pay = (check: string) => remote + `remote.OnServerEvent:Connect(function(player) if ${check} then last[player] = os.time() player.leaderstats.Coins.Value += 5 end end)`;
+  const cases: [Problem["kind"], string, string, string, string?][] = [
+    ["error", "a property with a typo", pads("player.Character.Humanoid.WalkSpeeed = 24"), pads("player.Character.Humanoid.WalkSpeed = 24")],
+    ["error", "a method that doesn't exist", pads("player.leaderstats.Coins:SetValue(1)"), pads("player.leaderstats.Coins.Value = 1")],
+    ["error", "sums with nothing", pads("local bonus = player:GetAttribute('Bonus') bags[player] += bonus"), pads("local bonus = player:GetAttribute('Bonus') or 1 bags[player] += bonus")],
+    ["error", "an enum with a typo", "print(Enum.KeyCode.LeftShit)", "print(Enum.KeyCode.LeftShift)"],
+    ["error", "LocalPlayer on the server", "print(game.Players.LocalPlayer.Name)", "print(#game.Players:GetPlayers())"],
+    ["syntax", "a script that can't start", "local most = = 12", "local most = 12"],
+    ["no-handler", "a question nobody answers", ask, ask + "ask.OnServerInvoke = function() return 1 end", 'print(game.ReplicatedStorage:WaitForChild("Ask"):InvokeServer())'],
+    ["store-error", "loading without pcall", 'game.Players.PlayerAdded:Connect(function(player) print(store:GetAsync("x" .. player.UserId)) end)', 'game.Players.PlayerAdded:Connect(function(player) print(pcall(store.GetAsync, store, "x" .. player.UserId)) end)'],
+    ["spam", "a reward for every message", pay("bags[player]"), pay("bags[player] and os.time() - (last[player] or 0) >= 86400"), BUTTONS],
+    ["receipt-twice", "one receipt pays twice", receipt("true", granted), receipt("not done[receipt.PurchaseId]", granted)],
+    ["receipt-refused", "a purchase that is never confirmed", receipt("not done[receipt.PurchaseId]", ""), receipt("not done[receipt.PurchaseId]", granted)],
+    ["leak", "one more connection per life", life("workspace.ChildAdded:Connect(function() local _ = character.Name end)"), life("local c = workspace.ChildAdded:Connect(function() local _ = character.Name end) character.Destroying:Once(function() c:Disconnect() end)")],
+    ["leak", "a loop that outlives the character", life("while true do task.wait(1) end"), life("while character.Parent do task.wait(1) end")],
+  ];
+  await Promise.all(cases.map(([kind, name, bad, good, ui]) => t.test(name, async () => {
+    const run = (text: string) => played([{ path: "ServerScriptService.Main", side: "server" as const, text: FIELD + "local last = {}\n" + text + leave }, ...(ui ? [{ path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client" as const, text: ui }] : [])]);
+    const [wrong, right] = await Promise.all([run(bad), run(good)]);
+    assert.ok(wrong.some((p) => p.kind === kind), `not found, only: ${wrong.map((p) => p.kind)}`);
+    assert.deepEqual(right.map((p) => p.title), []);
+  })));
+});
 
 test("loot that is paid for and stays in the bag is found, honest pay is not", { concurrency: 4 }, async (t) => {
   const trade = (pick: string, sell: string) => `

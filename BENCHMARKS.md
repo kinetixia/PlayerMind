@@ -2,9 +2,9 @@
 
 ## 0.20.0 rehearsal without Studio
 
-Measured on 22 December 2026, Node 22, 4 cores. Repeat the first table with `npm run build && node scripts/planted-bugs.mjs`.
+Measured on 22 December 2026, Node 22, 4 cores. The game behind the first table was removed after 0.23.0, because the simulator had been improved on it for too long. The next measurement needs a new game with new mistakes.
 
-| In a well-made game of 10 scripts (`test/fixtures/arcade`) | |
+| In a well-made game of 10 scripts | |
 |---|---:|
 | Problems reported in the untouched game | 0 |
 | Typical mistakes planted one at a time and found | 25 of 25 |

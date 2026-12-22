@@ -11,7 +11,7 @@ import { allowPlaytest, playtestAllowed, revokePlaytest, trustFilePath } from ".
 import { writeJsonAtomic } from "../src/util/fsSafe.js";
 import { LockError, withLock } from "../src/util/lock.js";
 import { Workspace } from "../src/workspace.js";
-import { fixture, write } from "./helpers.js";
+import { write } from "./helpers.js";
 
 async function folder(t: TestContext) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-lock-"));
@@ -96,8 +96,10 @@ test("a file that is briefly held by another program is still replaced", async (
 
 const FILE = "src/server/Extra.server.luau", BAD = 'error("broken by this edit")\n';
 async function game(t: TestContext) {
-  const root = await fixture("arcade");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "pm-sessions-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await write(root, "default.project.json", JSON.stringify({ name: "g", tree: { $className: "DataModel", ServerScriptService: { Server: { $path: "src/server" } } } }, null, 1));
+  await write(root, "src/server/Main.server.luau", 'game.Players.PlayerAdded:Connect(function(player) print(player.Name) end)\n');
   const ws = new Workspace(root);
   await ws.init();
   return { root, ws, watches: async () => (await fs.readdir(ws.p())).filter((n) => n.startsWith("watch")).sort() };
