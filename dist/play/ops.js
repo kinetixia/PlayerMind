@@ -38,7 +38,7 @@ export async function opPlay(root, o = {}) {
 }
 async function project(e) {
     const { index, analysis } = await e.current();
-    const handled = [...new Set(analysis.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.map((h) => h.remote)))];
+    const handled = [...new Set(analysis.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.filter((h) => !h.via).map((h) => h.remote)))];
     return { index, handled, scenarios: scenariosFor(index, handled), code: sha256(stableStringify(e.validityAll(index).files)) };
 }
 async function scenarios(e) {

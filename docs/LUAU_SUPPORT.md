@@ -30,6 +30,21 @@ The server analysis supports initialized typed locals with qualified types, nest
 
 The constant reader understands: table constructors (array, `key =` and `[key] =` entries), numbers, strings, booleans, `nil`, unary minus, `+ - * / // % ^`, parentheses, references to earlier module-level constants (`local BASE = 10; Price = BASE * 3`), and later field assignments (`Config.Shop.Price = 50`). Anything else becomes an opaque expression and is never guessed.
 
+## Shared request handlers
+
+Since 0.21.0 the security audit follows client requests through a function or table that many of them share:
+
+| Shape | Followed |
+|---|---|
+| `listen("Buy", function(player, id) ... end)`, where `listen` connects the function, also through `pcall` or `task.spawn` | yes, in the same file or a required module |
+| `Net.on("Buy", handler)` that stores the handler in a table, and one remote that looks it up | yes |
+| `Actions[action](player, ...)` with the actions in a table, here or in a required module | yes |
+| `for name, fn in Handlers do Remotes[name].OnServerEvent:Connect(fn) end` | yes |
+| `Connect(guarded(function(player, id) ... end))` | the handler is read, but nothing is claimed about unchecked values, because `guarded` may check them |
+| Handlers loaded by name at run time, or a shared function behind another shared function | no, listed as not followed |
+
+The handler has to get the player first. A check of the values inside the shared function counts for all requests, but how good it is isn't judged.
+
 ## Not supported, and what happens
 
 | Case | Effect |
@@ -42,7 +57,7 @@ The constant reader understands: table constructors (array, `key =` and `[key] =
 | Explicit reward multiplier updates | Recognises forms such as `clickMultiplier *= item.Multiplier`, `clickMultiplier = clickMultiplier * item.Multiplier` and `coinMultiplier = math.max(coinMultiplier, item.Multiplier)`. Client and library code are excluded from this decision. Unclear or conflicting evidence falls back to the highest multiplier |
 | XML exports | With `readXml` enabled, selected saved instances inform the index. Script bodies in exports remain opaque |
 | Scripts that exist only in Studio | read from the open place with `/playermind:start studio` |
-| Binary files (`.rbxl`, `.rbxm`) | not read; listed as excluded |
+| Binary files (`.rbxl`, `.rbxm`) | read by the rehearsal, not by the code checks, which list them as excluded |
 
 ## When it can't read something
 

@@ -5,6 +5,7 @@ import { classifyCosts, type Review } from "../economy/costs.js";
 import { analyzeLuauFile, FileAnalysis, EconomyCandidate } from "./fileAnalysis.js";
 import { parseRojoProject, instancePathFor, allInstancePathsFor, scriptTypeOf, isRojoDataFile, DEFAULT_TEMPLATE_MAPPINGS, RojoMapping } from "../scan/rojo.js";
 import { readInstances, type XmlSummary } from "../scan/xml.js";
+import { joinShared } from "./shared.js";
 import { sha256 } from "../util/hash.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { readFileSync } from "node:fs";
@@ -36,7 +37,7 @@ let analyzerFingerprint: string | null = null;
 function analyzerVersion(): string {
   if (analyzerFingerprint) return analyzerFingerprint;
   try {
-    const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "./slips.js", "../luau/ast.js", "../luau/classes.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
+    const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "./shared.js", "./slips.js", "../luau/ast.js", "../luau/classes.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
     analyzerFingerprint = sha256(Buffer.concat(parts)).slice(0, 16);
   } catch {
     analyzerFingerprint = ENGINE_VERSION;
@@ -231,6 +232,7 @@ export async function analyzeProject(
       requires.push(edge);
     }
   }
+  joinShared(analyses, requires);
   const external = requires.filter((r) => r.status === "external");
   if (external.length) {
     const roots = [...new Set(external.map((r) => (r.resolvedTo ?? "").split(".").slice(0, 2).join(".")))].slice(0, 5);

@@ -28,8 +28,10 @@ export async function runWorld(world, o = {}) {
         for (const k of lists)
             if (!Array.isArray(raw[k]))
                 raw[k] = [];
-        if (raw.outage && !Array.isArray(raw.outage.writes))
-            raw.outage.writes = [];
+        if (raw.outage)
+            for (const k of ["writes", "kept"])
+                if (!Array.isArray(raw.outage[k]))
+                    raw.outage[k] = [];
         return raw;
     }
     finally {

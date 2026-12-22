@@ -29,7 +29,11 @@ export interface Raw {
   /** callbacks and loops that came round a few times while the player waited 100 seconds */
   slow?: Record<string, Cost>;
   back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; ever: number; stores: boolean };
-  outage?: { writes: { store: string; key: string; at: string; old?: unknown; value?: unknown; hard?: boolean }[]; kicked?: string };
+  outage?: { writes: { store: string; key: string; at: string; old?: unknown; value?: unknown; hard?: boolean }[];
+    /** the player's saved data after a normal visit and after the same visit with failing data stores */
+    kept: { store: string; key: string; at?: string; old?: unknown; value?: unknown }[];
+    /** the player's numbers soon after joining, before and after the failure */
+    had: Record<string, number>; has: Record<string, number>; kicked?: string };
   noReceipt?: string;
   remotes?: number;
   moreToTry?: boolean;
@@ -80,7 +84,7 @@ export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
     if (!answer.report) throw new Error(answer.error ?? "The simulator returned nothing.");
     const raw = JSON.parse(answer.report, revive) as Raw;
     for (const k of lists) if (!Array.isArray(raw[k])) (raw as unknown as Record<string, unknown>)[k] = [];
-    if (raw.outage && !Array.isArray(raw.outage.writes)) raw.outage.writes = [];
+    if (raw.outage) for (const k of ["writes", "kept"] as const) if (!Array.isArray(raw.outage[k])) raw.outage[k] = [];
     return raw;
   } finally {
     clearTimeout(timer);

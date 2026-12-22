@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.21.0
+
+Fixes from building a real game with both plugins. Update RoCore to 0.10.0 at the same time.
+
+- **A save lock that is given back no longer counts as lost progress.** The simulated data store failure called any shrinking number or removed field in the saved data a wiped save, "critical, certain". Now the same visit is played once with working data stores first, and only what the failure itself cost is compared.
+- "Certain" needs proof the player would see: less money, a lower level or fewer points at the next visit. When the saved data shrank but nothing visible did, it is called likely and says so.
+- The failure now lasts 30 seconds instead of 12, so games that try again for a while are tested too. A save that is deleted instead of overwritten is found as well.
+- **The security audit follows requests through one shared function.** `Net.on("Buy", function(player, id) ... end)`, a table of actions behind one remote, a loop that connects a table of handlers and handlers in other modules all lead to the code that does the work, with its file and line. Checks and time limits in the shared function count for every request behind it. What can't be followed is still listed.
+- A value inside a message, such as `give(player, message.amount)`, is followed into the function that gets it.
+- A handler no longer seems to run into the next function when it contains `if a then b else c` as a value.
+- **The Autopilot skill starts in hosted Claude Code sessions.** They refuse a skill that brings hooks of its own. The hooks are in `hooks/hooks.json` only, as before. A copy that is loaded from the folder `updates path` prints has no edit hooks any more, see INSTALLATION.md.
+- A damaged or hostile place file can no longer describe an endless tree.
+- Tested without Roblox Studio.
+
 ## 0.20.1
 
 Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.

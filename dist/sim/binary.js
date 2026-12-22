@@ -183,7 +183,8 @@ export function attributes(b) {
 }
 export const tagList = (b) => b.toString("utf8").split("\0").filter(Boolean).slice(0, 200);
 export const isBinary = (b) => b.subarray(0, 14).equals(MAGIC.subarray(0, 14));
-export function readBinary(file) {
+/** `only` names the properties to keep. Skipping the rest makes a large map much quicker to read. */
+export function readBinary(file, only) {
     if (!isBinary(file))
         bad();
     const head = new Reader(file);
@@ -194,7 +195,7 @@ export function readBinary(file) {
         throw new Error(`More than ${MAX_INSTANCES} instances.`);
     head.at += 8;
     const nodes = new Map(), classes = new Map();
-    const roots = [];
+    const roots = [], placed = new Set();
     let total = 0;
     while (head.at < file.length) {
         const name = head.bytes(4).toString("latin1"), packed = head.u32(), size = head.u32();
@@ -231,7 +232,7 @@ export function readBinary(file) {
         }
         else if (name === "PROP") {
             const refs = classes.get(r.u32()), prop = r.string().toString("utf8");
-            if (!refs || r.at >= data.length)
+            if (!refs || r.at >= data.length || only && !only.has(prop))
                 continue;
             const list = values(r, r.u8(), refs.length);
             if (list)
@@ -245,8 +246,10 @@ export function readBinary(file) {
             const kids = r.refs(n), parents = r.refs(n);
             kids.forEach((k, i) => {
                 const node = nodes.get(k), parent = nodes.get(parents[i]);
-                if (!node || node === parent)
+                // One parent each. Otherwise a small file could describe an endless tree.
+                if (!node || node === parent || placed.has(k))
                     return;
+                placed.add(k);
                 if (parent)
                     (parent.k ??= []).push(node);
                 else

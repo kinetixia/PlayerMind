@@ -356,6 +356,8 @@ test("the packaged hooks start the built script for edits and at the end of a tu
   for (const [entry] of Object.values(hooks)) assert.equal(entry!.hooks[0]!.command, 'node "${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js"');
   const matcher = new RegExp(`^(?:${hooks.PostToolUse![0]!.matcher})$`);
   for (const [name, hit] of [["Edit", true], ["mcp__Roblox_Studio__multi_edit", true], ["Read", false], ["mcp__plugin_playermind_playermind__playermind_autopilot", false]] as const) assert.equal(matcher.test(name), hit, name);
+  // A hosted session refuses to start a skill that brings hooks of its own.
+  for (const name of await fs.readdir(path.join(REPO, "skills"))) assert.doesNotMatch((await fs.readFile(path.join(REPO, "skills", name, "SKILL.md"), "utf8")).split("\n---")[0]!, /^hooks:/m, name);
   const s = await setup(t);
   await s.auto({ look: "never" });
   // The folder has no Hud, so a rehearsal would rightly complain first.

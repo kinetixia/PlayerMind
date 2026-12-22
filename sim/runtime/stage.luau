@@ -806,34 +806,58 @@ doing("return", function()
 	advance(8, 1 / 20)
 	report.back = { had = had, has = numbersOf(first.player), before = before, saved = #R.saves - saves, ever = #R.saves, stores = next(R.stores) ~= nil }
 end)
+-- One visit of the first player, with or without working data stores. Returns the player's numbers
+-- soon after joining and whether the game kicked the player.
+local function visit(down)
+	R.outage = down
+	first = R.join("Player1", 1001)
+	advance(6, 1 / 10)
+	local seen = numbersOf(first.player)
+	advance(24, 1 / 10)
+	local kicked = first.left
+	R.outage = false
+	if not kicked then
+		advance(1, 1 / 20)
+		R.leave(first)
+	end
+	advance(4, 1 / 20)
+	return seen, kicked
+end
+local function mine(key)
+	return string.find(key, "1001") or string.find(key, "Player1")
+end
 doing("outage", function()
 	if first.left or not next(R.stores) then
 		return
 	end
 	R.leave(first)
 	advance(4, 1 / 20)
+	-- The same visit with working stores comes first. What a normal visit changes, such as a save
+	-- lock that is taken and given back, is then the same before and after the failure.
+	local had = visit(false)
 	local before = lastSaved()
 	local count = #R.saves
-	R.outage = true
-	first = R.join("Player1", 1001)
-	advance(12, 1 / 20)
-	local during = first.left and "kicked" or nil
-	R.outage = false
-	if not first.left then
-		advance(1, 1 / 20)
-		R.leave(first)
-	end
-	advance(4, 1 / 20)
-	local lost = {}
+	local _, kicked = visit(true)
+	local after = lastSaved()
+	local writes = {}
 	for i = count + 1, #R.saves do
 		local s = R.saves[i]
-		if string.find(s.key, "1001") or string.find(s.key, "Player1") then
-			table.insert(lost, { store = s.store, key = s.key, at = s.place, old = s.old, value = s.value, hard = s.hard })
+		if mine(s.key) then
+			table.insert(writes, { store = s.store, key = s.key, at = s.place, old = s.old, value = s.value, hard = s.hard })
 		end
 	end
-	report.outage = { writes = lost, kicked = during, had = before }
+	local kept = {}
+	for id, data in before do
+		for key, old in data do
+			if mine(key) then
+				local name = R.stores[id].__p.Name
+				table.insert(kept, { store = name, key = key, old = old, value = after[id][key], at = R.removed[name .. "/" .. key] })
+			end
+		end
+	end
 	first = R.join("Player1", 1001)
-	advance(6, 1 / 20)
+	advance(6, 1 / 10)
+	report.outage = { writes = writes, kept = kept, kicked = kicked and "kicked" or nil, had = had, has = numbersOf(first.player) }
 end)
 doing("cycles", function()
 	snapshot("quiet visits")

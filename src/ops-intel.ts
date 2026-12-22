@@ -110,6 +110,7 @@ function remoteMap(pa: ProjectAnalysis): { name: string; firedFrom: string[]; ha
     for (const f of a.facts.remotesFiredFromClient) if (f.named !== false) get(f.name).firedFrom.push(`${a.path}:${f.line}`);
     if (a.scriptType === "client") continue;
     for (const h of a.facts.remoteHandlers) {
+      if (h.shared) continue;
       const r = get(h.remote);
       r.handledAt.push(`${a.path}:${h.line}`);
       const ok = h.followed !== false ? !!h.allChecked : null;

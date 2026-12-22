@@ -1170,7 +1170,7 @@ function tl.Deactivate(s)
 end
 
 ---------------------------------------------------------------- storage
-R.stores, R.saves, R.outage = {}, {}, false
+R.stores, R.saves, R.removed, R.outage = {}, {}, {}, false
 local function storable(v, seen)
 	local k = type(v)
 	if k == "table" and not kind(v) then
@@ -1282,6 +1282,7 @@ for _, name in { "GlobalDataStore", "DataStore", "OrderedDataStore" } do
 		key = store(s, key)
 		local old = s.__data[key]
 		s.__data[key] = nil
+		R.removed[s.__p.Name .. "/" .. key] = where()
 		return old
 	end
 	function d.ListKeysAsync(s)

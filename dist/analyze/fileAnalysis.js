@@ -2,6 +2,7 @@
 // file text + its instance path, so results can be cached by content hash.
 // Nothing here executes project code.
 import { writeGuards } from "./guards.js";
+import { callArgs, readShared } from "./shared.js";
 import { callbackFacts } from "./callbacks.js";
 import { tokenize, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten } from "../luau/table.js";
@@ -75,19 +76,30 @@ function isName(t, v) {
     return !!t && t.type === "name" && (v === undefined || t.value === v);
 }
 /** Find index of the token that closes the block opened at `start` (a `function` keyword). */
-function blockEnd(toks, start) {
-    let depth = 0;
+export function blockEnd(toks, start) {
+    // An if after one of these is a value: local x = if a then b else c. It has no end of its own.
+    const before = (t) => !!t && (t.type === "op" ? !["...", ")", "]", "}", ";"].includes(t.value) : t.type === "keyword" && ["return", "and", "or", "not"].includes(t.value));
+    const open = [];
+    let elseOfValue = false;
     for (let i = start; i < toks.length; i++) {
         const t = toks[i];
         if (t.type !== "keyword")
             continue;
-        if (t.value === "function" || t.value === "do" || t.value === "then" || t.value === "repeat")
-            depth++;
-        else if (t.value === "elseif")
-            depth--;
+        if (t.value === "function" || t.value === "do" || t.value === "repeat")
+            open.push("block");
+        else if (t.value === "if") {
+            const prev = toks[i - 1];
+            const value = before(prev) || (prev?.type === "keyword" && (prev.value === "then" ? open.at(-1) === "value" : prev.value === "else" && elseOfValue));
+            open.push(value ? "value" : "block");
+        }
+        else if (t.value === "else") {
+            elseOfValue = open.at(-1) === "value";
+            if (elseOfValue)
+                open.pop();
+        }
         else if (t.value === "end" || t.value === "until") {
-            depth--;
-            if (depth === 0)
+            open.pop();
+            if (open.length === 0)
                 return i;
         }
     }
@@ -766,7 +778,7 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
                 facts.remotesHandledOnServer.push(remote);
                 const h = analyzeHandler(toks, i, remote, statVars, callbacks);
                 if (h)
-                    facts.remoteHandlers.push(h);
+                    facts.remoteHandlers.push({ ...h, event: t.line });
                 add(mech("remote", remote, file, instancePath, t.line, h?.endLine ?? t.line, `luau:${ev}`, "high", "confirmed", "server handler"));
             }
             else if (isName(toks[i - 1], "Client") && isOp(toks[i + 2], ":") && isName(toks[i + 3], "Connect") && scriptType !== "client") {
@@ -881,6 +893,9 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
         }
         if (sinks.length)
             facts.functionSinks = sinks;
+        const shared = readShared(toks, (at, name) => analyzeFunction(toks, at, name, statVars));
+        if (shared)
+            facts.shared = shared;
         if (defined.size)
             facts.definedFns = [...defined];
     }
@@ -1124,6 +1139,8 @@ function analyzeHandler(toks, evIdx, remote, statVars, callbacks) {
         j += 1; // OnServerInvoke = function
     else
         return null;
+    if (toks[j]?.type === "keyword" && toks[j].value === "nil")
+        return null; // OnServerInvoke = nil takes the handler away
     let fnIdx = j;
     if (isName(toks[fnIdx]) && (isOp(toks[fnIdx + 1], ")") || toks[fnIdx + 1]?.type === "eof" || isOp(toks[fnIdx + 1], ";") || (!isOp(toks[fnIdx + 1], ".") && toks[fnIdx + 1]?.line !== toks[fnIdx].line))) {
         // handler passed by name: follow it when it's a function defined in this file
@@ -1152,6 +1169,17 @@ function analyzeHandler(toks, evIdx, remote, statVars, callbacks) {
         const target = forwardedTarget(toks, fnIdx);
         if (target !== null)
             fnIdx = target;
+    }
+    // Connect(limited(function(player, id) ... end)): the wrapper is not read, so it gets the benefit of the doubt
+    let call = fnIdx;
+    while (isName(toks[call]) && isOp(toks[call + 1], "."))
+        call += 2;
+    if (isName(toks[call]) && isOp(toks[call + 1], "(")) {
+        const inner = callArgs(toks, call + 1).find(([a]) => toks[a].type === "keyword" && toks[a].value === "function");
+        if (inner) {
+            const { forwards: _, ...h } = analyzeFunction(toks, inner[0], remote, statVars);
+            return { ...h, unvalidatedWrites: [], hasCooldown: true, allChecked: false };
+        }
     }
     if (!(toks[fnIdx]?.type === "keyword" && toks[fnIdx].value === "function")) {
         // handler defined elsewhere: can't follow without a call graph
@@ -1368,7 +1396,13 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                 }
                 else if (depth === 1 && isOp(x, ","))
                     arg++;
-                else if (depth === 1 && isName(x) && clientParams.has(x.value) && !validated.has(x.value) && (isOp(body[c + 1], ",") || isOp(body[c + 1], ")")) && (isOp(body[c - 1], ",") || isOp(body[c - 1], "("))) {
+                else if (depth === 1 && isName(x) && clientParams.has(x.value) && !validated.has(x.value) && (isOp(body[c - 1], ",") || isOp(body[c - 1], "("))) {
+                    // give(player, amount), or a field of a message: give(player, message.amount)
+                    let last = c;
+                    while (isOp(body[last + 1], ".") && isName(body[last + 2]))
+                        last += 2;
+                    if (!isOp(body[last + 1], ",") && !isOp(body[last + 1], ")"))
+                        continue;
                     forwards.push({ fn: t.value, ...(qual ? { qual } : {}), arg, param: x.value, line: x.line });
                 }
             }

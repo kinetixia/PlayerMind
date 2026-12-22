@@ -1,6 +1,6 @@
 // Scoped PostToolUse hook. No shell dispatch, updater, capture access or trust
 // changes. An edit event is a hint to rescan, never a source of executable data.
-import { existsSync, promises as fs, realpathSync } from "node:fs";
+import { promises as fs, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInside, readTextInside } from "../util/fsSafe.js";
@@ -127,13 +127,9 @@ export async function main() {
         process.stdout.write(JSON.stringify(result) + "\n");
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    // The skill declares the same hook for copies that came without hooks/hooks.json. Never run both.
-    const packaged = existsSync(fileURLToPath(new URL("../../hooks/hooks.json", import.meta.url)));
-    if (!(process.argv.includes("--skill") && packaged)) {
-        const run = (await newest(process.env.CLAUDE_PROJECT_DIR ?? "", "autopilot/hook").catch(() => null))?.main ?? main;
-        run().catch(() => {
-            const additionalContext = "PlayerMind could not verify the edit. Run autopilot again before drawing conclusions.";
-            process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
-        });
-    }
+    const run = (await newest(process.env.CLAUDE_PROJECT_DIR ?? "", "autopilot/hook").catch(() => null))?.main ?? main;
+    run().catch(() => {
+        const additionalContext = "PlayerMind could not verify the edit. Run autopilot again before drawing conclusions.";
+        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
+    });
 }

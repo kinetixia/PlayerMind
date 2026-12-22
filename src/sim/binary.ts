@@ -141,7 +141,8 @@ export function attributes(b: Buffer): Record<string, unknown> {
 export const tagList = (b: Buffer) => b.toString("utf8").split("\0").filter(Boolean).slice(0, 200);
 
 export const isBinary = (b: Buffer) => b.subarray(0, 14).equals(MAGIC.subarray(0, 14));
-export function readBinary(file: Buffer): Place {
+/** `only` names the properties to keep. Skipping the rest makes a large map much quicker to read. */
+export function readBinary(file: Buffer, only?: Set<string>): Place {
   if (!isBinary(file)) bad();
   const head = new Reader(file);
   head.at = 16;
@@ -149,7 +150,7 @@ export function readBinary(file: Buffer): Place {
   if (head.u32() > MAX_INSTANCES) throw new Error(`More than ${MAX_INSTANCES} instances.`);
   head.at += 8;
   const nodes = new Map<number, Node>(), classes = new Map<number, number[]>();
-  const roots: Node[] = [];
+  const roots: Node[] = [], placed = new Set<number>();
   let total = 0;
   while (head.at < file.length) {
     const name = head.bytes(4).toString("latin1"), packed = head.u32(), size = head.u32();
@@ -177,7 +178,7 @@ export function readBinary(file: Buffer): Place {
       for (const ref of refs) nodes.set(ref, { c: className, n: className, i: ref + 1 });
     } else if (name === "PROP") {
       const refs = classes.get(r.u32()), prop = r.string().toString("utf8");
-      if (!refs || r.at >= data.length) continue;
+      if (!refs || r.at >= data.length || only && !only.has(prop)) continue;
       const list = values(r, r.u8(), refs.length);
       if (list) refs.forEach((ref, i) => assign(nodes.get(ref)!, prop, list[i]));
     } else {
@@ -187,7 +188,9 @@ export function readBinary(file: Buffer): Place {
       const kids = r.refs(n), parents = r.refs(n);
       kids.forEach((k, i) => {
         const node = nodes.get(k), parent = nodes.get(parents[i]!);
-        if (!node || node === parent) return;
+        // One parent each. Otherwise a small file could describe an endless tree.
+        if (!node || node === parent || placed.has(k)) return;
+        placed.add(k);
         if (parent) (parent.k ??= []).push(node);
         else roots.push(node);
       });

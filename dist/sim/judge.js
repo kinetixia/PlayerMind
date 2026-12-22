@@ -150,12 +150,19 @@ export function judge(raw, world) {
         }
     if (raw.noReceipt)
         add({ kind: "no-receipt", id: "", side: "server", at: place(raw.noReceipt), title: "Players can pay for a product and get nothing", detail: "The game offers a developer product, but no script set MarketplaceService.ProcessReceipt during the run.", fix: "Set ProcessReceipt in one server script and give the item there.", severity: "high", certainty: Object.keys(raw.missing).length || world.partial ? "possible" : "likely" });
-    for (const w of raw.outage?.writes ?? []) {
-        const d = drop(w.old, w.value);
-        if (!d)
-            continue;
-        add({ kind: "data-loss", id: w.store, side: "server", at: place(w.at), title: "A data store failure wipes the player's progress", detail: `The player joined while loading failed and left again. The game then saved ${d} over the good data in ${w.store}.`, fix: "Mark a player as loaded only after loading worked, and don't save for anyone else.", severity: "critical", certainty: w.hard ? "likely" : "sure" });
-    }
+    if (raw.outage)
+        for (const l of wiped(raw.outage)) {
+            const p = l.proof;
+            add({
+                kind: "data-loss", id: l.store, side: "server", at: place(l.at),
+                title: p ? "A data store failure wipes the player's progress" : "A data store failure loses part of the saved data",
+                detail: `The player joined while loading failed and left again. After that ${l.store} held ${l.what}. `
+                    + (p ? `At the next visit the player had ${quote(p.has)} ${label(p.stat)} instead of ${quote(p.had)}.`
+                        : l.shown ? `At the next visit ${label(l.shown)} was still there, so check whether this part matters.` : "The game shows the player no number to compare, so check whether this part matters."),
+                fix: "Mark a player as loaded only after loading worked, and don't save for anyone else.",
+                severity: p || !l.shown ? "critical" : "high", certainty: p && !l.hard ? "sure" : "likely",
+            });
+        }
     const b = raw.back;
     if (b?.stores && !b.saved) {
         const gone = Object.keys(b.had).filter((k) => k.startsWith("leaderstats.") && b.had[k] - (b.has[k] ?? 0) >= 4000);
@@ -214,20 +221,49 @@ export function sources(world) {
     }
     return map;
 }
-/** Describe what a save threw away, or nothing when it kept everything. */
-function drop(old, value, depth = 0) {
-    if (typeof old === "number" && typeof value === "number")
-        return old > 0 && value < old / 2 ? `${quote(value)} instead of ${quote(old)}` : undefined;
-    if (!old || typeof old !== "object" || depth > 3)
-        return undefined;
-    if (value === undefined || value === null)
-        return "nothing";
-    if (typeof value !== "object")
-        return undefined;
-    for (const [k, v] of Object.entries(old)) {
-        const d = drop(v, value[k], depth + 1);
-        if (d)
-            return Array.isArray(old) ? d : `${k} ${d}`;
+/** Every part of the saved data that is gone or fell below half. */
+function losses(old, value, path = []) {
+    const name = path.length ? path.join(".") + " " : "";
+    if (typeof old === "number") {
+        const to = typeof value === "number" ? value : value === undefined || value === null ? 0 : undefined;
+        return to !== undefined && old > 0 && to < old / 2 ? [{ path, from: old, to, what: `${name}${quote(to)} instead of ${quote(old)}` }] : [];
     }
-    return undefined;
+    if (!old || typeof old !== "object" || path.length > 4 || !Object.keys(old).length)
+        return [];
+    const empty = value === undefined || value === null || typeof value === "object" && !Object.keys(value).length;
+    if (!empty && typeof value !== "object")
+        return [];
+    const inside = Object.entries(old).flatMap(([k, v]) => losses(v, value?.[k], Array.isArray(old) ? path : [...path, k]));
+    return empty ? [{ path, what: name ? `${name}empty` : "nothing for this player" }, ...inside] : inside;
+}
+/**
+ * Saved data that a data store failure cost the player. A save changes more than progress: it gives
+ * back a lock or marks the player as offline. So a loss counts only when the same visit without the
+ * failure keeps the data, and it is proven only when the player has less at the next visit.
+ */
+function wiped(o) {
+    const stats = Object.keys(o.had).filter((k) => o.had[k] > 0 && o.has[k] !== undefined);
+    const fell = (k) => o.has[k] < o.had[k] / 2;
+    const shown = stats.find((k) => !fell(k));
+    return o.kept.flatMap((x) => {
+        const writes = o.writes.filter((w) => w.store === x.store && w.key === x.key).reverse();
+        const rows = losses(x.old, x.value).map((l) => {
+            const leaf = l.path.at(-1)?.toLowerCase();
+            // The number a player sees and the saved one share a name, or a value too large for chance.
+            const same = stats.filter((k) => leaf && k.split(/[.@]/).at(-1).toLowerCase() === leaf
+                || l.from !== undefined && (!leaf || l.from >= 100) && Math.abs(l.from - o.had[k]) <= l.from * 0.1);
+            return { ...l, same, stat: same.find(fell) };
+        });
+        const proven = rows.find((l) => l.stat), whole = rows[0]?.from === undefined && !rows[0]?.path.length;
+        // When every number inside is still there for the player, the game has another copy of it.
+        const open = rows.filter((l) => l.from !== undefined ? !l.same.length : !rows.some((r) => r.from !== undefined && r.path.length > l.path.length && l.path.every((p, i) => p === r.path[i])));
+        const l = proven ?? open[0];
+        if (!l)
+            return [];
+        const at = writes.find((w) => losses(w.old, w.value).some((r) => r.path.join(".") === l.path.join(".")))?.at ?? x.at ?? writes[0]?.at;
+        if (!at)
+            return [];
+        return [{ store: x.store, at, what: whole ? rows[0].what : l.what, shown, hard: writes.some((w) => w.hard),
+                proof: proven && { stat: proven.stat, had: o.had[proven.stat], has: o.has[proven.stat] } }];
+    });
 }

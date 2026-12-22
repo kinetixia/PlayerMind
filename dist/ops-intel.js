@@ -120,6 +120,8 @@ function remoteMap(pa) {
         if (a.scriptType === "client")
             continue;
         for (const h of a.facts.remoteHandlers) {
+            if (h.shared)
+                continue;
             const r = get(h.remote);
             r.handledAt.push(`${a.path}:${h.line}`);
             const ok = h.followed !== false ? !!h.allChecked : null;

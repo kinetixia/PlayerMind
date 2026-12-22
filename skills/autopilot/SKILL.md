@@ -2,18 +2,6 @@
 name: autopilot
 description: Use proactively before implementing, fixing or reviewing Roblox Luau or Rojo changes and after edits. Select relevant PlayerMind checks, verify authorized fixes and report remaining risks. Also for Roblox requests in Polish such as dodaj sklep, popraw zapis, sprawdź grę.
 argument-hint: "[auto|shop|economy|ui|audio|saves|inventory|multiplayer|gameplay|remotes|live|all]"
-hooks:
-  PostToolUse:
-    - matcher: "Edit|Write|MultiEdit|mcp__.*__multi_edit"
-      hooks:
-        - type: command
-          command: 'node "${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js" --skill'
-          timeout: 45
-  Stop:
-    - hooks:
-        - type: command
-          command: 'node "${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js" --skill'
-          timeout: 15
 ---
 
 # PlayerMind Autopilot

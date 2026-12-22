@@ -60,7 +60,7 @@ Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and 
 
 Set `PLAYERMIND_TOOLS=auto` on the MCP server to start with `init`, `status` and `autopilot`. After each Autopilot review the server adds or removes tools and emits `notifications/tools/list_changed` when the set changes. This requires a client that refreshes its tool list. Use `focus: "live"` before Studio and `focus: "all"` to expose all tools. For clients without list refresh, keep the default full catalog. Check selection and the edit hook work independently of catalog mode. Core and Studio catalogs omit the Autopilot tool.
 
-Update the plugin with `/plugin` to get the hooks in `hooks/hooks.json`. They check edits and remind Claude to look at a changed interface. The managed runtime updater doesn't deliver that file, and the skill then only checks edits while it is active. On a standalone managed upgrade, check which plugin directory Claude loads with `node dist/cli.js updates path`. Restart Claude Code with the updated plugin directory for new skills. The hooks need Node on PATH and Claude's project and plugin root variables. Set `PLAYERMIND_AUTOPILOT=off` to disable all hooks. Explicit reviews remain available.
+Update the plugin with `/plugin` to get the hooks in `hooks/hooks.json`. They check edits and remind Claude to look at a changed interface. The managed runtime updater doesn't deliver that file, so load the original plugin folder with `--plugin-dir` to keep them. They run the newest verified version from there. Skills carry no hooks of their own, because hosted Claude Code sessions refuse to start a skill that does. On a standalone managed upgrade, check which plugin directory Claude loads with `node dist/cli.js updates path`. Restart Claude Code with the updated plugin directory for new skills. The hooks need Node on PATH and Claude's project and plugin root variables. Set `PLAYERMIND_AUTOPILOT=off` to disable all hooks. Explicit reviews remain available.
 
 ## Automatic updates
 
@@ -98,6 +98,8 @@ Keep the original CLI or server as your launcher. The 0.8.0 CLI parses switches 
 ```sh
 claude --plugin-dir "$(node "$PLUGIN/dist/cli.js" updates path)"
 ```
+
+A folder loaded this way has the newest skills but no edit hooks. With the original folder it is the other way round.
 
 In PowerShell use `claude --plugin-dir (node "$PLUGIN/dist/cli.js" updates path)`. If you use a fixed `--plugin-dir` instead, that folder still supplies the skill text. The standalone engine can update independently. Use `/playermind:start updates` to see which version is running.
 

@@ -133,6 +133,89 @@ test("planted mistakes show up with the right kind", { concurrency: 4 }, async (
   })));
 });
 
+/** A save system with a session lock. TRIES decides whether loading still succeeds once the data stores work again. */
+const saves = (o: { tries?: number; lock?: string; release?: string; guard?: boolean; shown?: boolean; bad?: string }) => `
+local DSS = game:GetService("DataStoreService")
+local store, locks = DSS:GetDataStore("PlayerData"), DSS:GetDataStore("SessionLocks")
+local data, loaded, since = {}, {}, {}
+local function try(f)
+	for i = 1, ${o.tries ?? 20} do
+		local ok, result = pcall(f)
+		if ok then return true, result end
+		task.wait(2)
+	end
+	return false
+end
+game.Players.PlayerAdded:Connect(function(p)
+	local key = "Player_" .. p.UserId
+	since[p] = os.time()
+	local ok, record = try(function()
+		return store:UpdateAsync(key, function(old)
+			old = old or { Data = { Cash = 0, Upgrades = { Speed = 0 } } }
+			${o.lock ?? ""}
+			return old
+		end)
+	end)
+	local d = ok and record.Data or { Cash = 0, Upgrades = { Speed = 0 } }
+	data[p], loaded[p] = d, ok
+	${o.shown === false ? "" : `local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local cash = Instance.new("IntValue", stats)
+	cash.Name, cash.Value = "Cash", d.Cash
+	cash.Changed:Connect(function(v) d.Cash = v end)
+	stats.Parent = p`}
+	while p.Parent do task.wait(1) ${o.shown === false ? "d.Cash += 5" : "cash.Value += 5"} if d.Cash > 50 then d.Upgrades.Speed = 3 end end
+end)
+game.Players.PlayerRemoving:Connect(function(p)
+	local d = data[p]
+	if not d ${o.guard === false ? "" : "or not loaded[p]"} then ${o.bad ?? ""} return end
+	try(function()
+		store:UpdateAsync("Player_" .. p.UserId, function(old)
+			old = old or {}
+			old.Data = d
+			${o.release ?? ""}
+			return old
+		end)
+	end)
+end)`;
+const lost = async (text: string) => { const world = server(text); return judge(await runWorld(world), world).filter((p) => p.kind === "data-loss"); };
+
+test("giving a save lock back after a data store failure is not a wiped save", { concurrency: 4 }, async (t) => {
+  const lock = 'old.Lock = { Job = "a", Time = os.time() }';
+  const cases = {
+    "lock in the record": { lock, release: "old.Lock = nil" },
+    "lock set to zero": { lock: "old.Lock = os.time()", release: "old.Lock = 0" },
+    "lock in a store of its own": { lock: 'task.spawn(function() locks:SetAsync(key, os.time()) end)', release: 'task.spawn(function() locks:SetAsync("Player_" .. p.UserId, 0) end)' },
+    "lock key removed": { lock: 'task.spawn(function() locks:SetAsync(key, os.time()) end)', release: 'task.spawn(function() locks:RemoveAsync("Player_" .. p.UserId) end)' },
+    "marked as online": { lock: "old.Online = 1", release: "old.Online = 0" },
+    "length of the visit": { release: "old.Seconds = os.time() - since[p]" },
+    "gives up loading": { tries: 3, lock, release: "old.Lock = nil" },
+  };
+  await Promise.all(Object.entries(cases).map(([name, o]) => t.test(name, async () => assert.deepEqual(await lost(saves(o)), []))));
+});
+
+test("a save that is really wiped is still certain, and one nobody can see is not", { concurrency: 4 }, async (t) => {
+  const lock = { lock: "old.Lock = os.time()", release: "old.Lock = nil" };
+  await Promise.all([
+    t.test("saved over", async () => {
+      const [p] = await lost(saves({ ...lock, tries: 3, guard: false }));
+      assert.deepEqual([p!.severity, p!.certainty], ["critical", "sure"]);
+      assert.match(p!.detail, /PlayerData held Data\.Cash [\d,]+ instead of [\d,]+\. At the next visit the player had [\d,]+ Cash instead of [\d,]+\./);
+      assert.doesNotMatch(p!.detail, /Lock/);
+    }),
+    t.test("removed", async () => {
+      const [p] = await lost(saves({ ...lock, tries: 3, bad: 'try(function() store:RemoveAsync("Player_" .. p.UserId) end)' }));
+      assert.deepEqual([p!.severity, p!.certainty], ["critical", "sure"]);
+      assert.match(p!.detail, /held nothing for this player/);
+    }),
+    t.test("not shown to the player", async () => {
+      const [p] = await lost(saves({ ...lock, tries: 3, guard: false, shown: false }));
+      assert.equal(p!.certainty, "likely");
+      assert.match(p!.detail, /check whether this part matters/);
+    }),
+  ]);
+});
+
 test("one run serves both plugins, and a planted result file is not believed", async () => {
   const root = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "pm-share-"));
   await write(root, "default.project.json", JSON.stringify({ name: "g", tree: { $className: "DataModel", ServerScriptService: { $path: "src" } } }));
@@ -157,5 +240,5 @@ test("the packed simulator is the one in sim/, and RoCore carries the same", asy
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
   // Change it together with test/rehearse.test.mjs in RoCore.
-  assert.equal(h.digest("hex").slice(0, 16), "03affe5dc87a2d77");
+  assert.equal(h.digest("hex").slice(0, 16), "3354f8588c788b5f");
 });

@@ -726,7 +726,7 @@ function persistencePaths(analyses) {
  * player saw, and runs that use them say so.
  */
 export function codeContracts(pa) {
-    const handlers = pa.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.map((h) => ({ ...h, path: a.path })));
+    const handlers = pa.analyses.filter((a) => a.scriptType !== "client").flatMap((a) => a.facts.remoteHandlers.filter((h) => !h.shared).map((h) => ({ ...h, path: a.path })));
     const followed = handlers.filter((h) => h.followed !== false);
     const checked = followed.filter((h) => h.allChecked);
     const writes = handlers.flatMap(h => (h.writeEvidence ?? []).map(w => ({ ...w, file: h.path, remote: h.remote })));
