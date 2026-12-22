@@ -38,6 +38,7 @@ Since 0.21.0 the security audit follows client requests through a function or ta
 |---|---|
 | `listen("Buy", function(player, id) ... end)`, where `listen` connects the function, also through `pcall` or `task.spawn` | yes, in the same file or a required module |
 | `Net.on("Buy", handler)` that stores the handler in a table, and one remote that looks it up | yes |
+| `local h = if Handlers[name] then Handlers[name] else nil`, and an entry that keeps its function in a field, such as `h.run(player, ...)` | yes, since 0.22.0 |
 | `Actions[action](player, ...)` with the actions in a table, here or in a required module | yes |
 | `for name, fn in Handlers do Remotes[name].OnServerEvent:Connect(fn) end` | yes |
 | `Connect(guarded(function(player, id) ... end))` | the handler is read, but nothing is claimed about unchecked values, because `guarded` may check them |

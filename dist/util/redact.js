@@ -38,6 +38,7 @@ export const ALWAYS_SKIP_DIRS = new Set([
     ".vscode",
     ".idea",
 ]);
+const BLOB = /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])/g;
 const SECRET_VALUE_PATTERNS = [
     /_\|WARNING:-DO-NOT-SHARE-THIS[^\s"']*/g, // .ROBLOSECURITY cookie
     /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b/g,
@@ -45,15 +46,22 @@ const SECRET_VALUE_PATTERNS = [
     /\bAKIA[0-9A-Z]{16}\b/g,
     // long base64 blobs (Open Cloud keys look like this). The lookbehind makes
     // each run start once, so matching stays linear on hostile input.
-    /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/=])/g,
+    BLOB,
     /(?<=(?:api[_-]?key|token|secret|password|webhook)\s*[=:]\s*["'])[^"']{6,}(?=["'])/gi,
     /https:\/\/(?:discord(?:app)?\.com)\/api\/webhooks\/[^\s"']+/g,
 ];
+/**
+ * src/server/Services/Robbery/Handlers is a path, not a key. Only plain words count: letters,
+ * no digits, and few capitals. A random key of 40 characters has capitals all over.
+ */
+function isPath(s) {
+    return s.includes("/") && /^[A-Za-z/]+$/.test(s) && s.replace(/\//g, "").length >= 3.5 * (s.match(/[A-Z]/g) ?? []).length && s.split("/").every((p) => p.length <= 40);
+}
 /** Replace anything that looks like a credential before it leaves the engine. */
 export function redact(text) {
     let out = text;
     for (const re of SECRET_VALUE_PATTERNS)
-        out = out.replace(re, "[REDACTED]");
+        out = out.replace(re, (hit) => re === BLOB && isPath(hit) ? hit : "[REDACTED]");
     return out;
 }
 export function isSensitiveField(key) {
@@ -80,10 +88,10 @@ export function redactDeep(value, depth = 0) {
 }
 export function looksSecretBearing(text) {
     return SECRET_VALUE_PATTERNS.some((re) => {
-        re.lastIndex = 0;
-        const hit = re.test(text);
-        re.lastIndex = 0;
-        return hit;
+        for (const hit of text.matchAll(re))
+            if (re !== BLOB || !isPath(hit[0]))
+                return true;
+        return false;
     });
 }
 /**

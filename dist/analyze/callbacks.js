@@ -1,3 +1,4 @@
+import { beforeValue } from "../luau/lexer.js";
 import { declarations } from "./declarations.js";
 const assign = new Set(["=", "+=", "-=", "*=", "/=", "^=", "//=", "..=", "%="]);
 const connections = new Set(["Connect", "ConnectParallel", "Once"]);
@@ -85,7 +86,7 @@ export function callbackFacts(input, property) {
             }
             scopes.push([]);
         }
-        else if (v === "if" && ["=", "return", "(", ",", "{", "and", "or"].includes(prev))
+        else if (v === "if" && beforeValue.has(prev))
             expressions++;
         else if (expressions && v === "else")
             expressions--;

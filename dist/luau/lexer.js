@@ -225,3 +225,5 @@ function readQuoted(src, start, quote, nesting = 0) {
     }
     return { value, end: Math.min(n, j + 1), newlines };
 }
+/** What stands before an `if` that is a value: `x = if a then b else c`. It has no `end` of its own. */
+export const beforeValue = new Set(["=", "return", "(", ",", "{", "[", "and", "or", "not", "in", "+", "-", "*", "/", "//", "%", "^", "..", "==", "~=", "<", ">", "<=", ">=", "+=", "-=", "*=", "/=", "//=", "%=", "^=", "..=", "#"]);

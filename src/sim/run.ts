@@ -15,7 +15,7 @@ export interface Raw {
   errors: { message: string; frames: Frame[]; side: "client" | "server"; phase: string; action?: string; at: number; count: number; order: number; script?: string; from?: string; hard?: boolean; soft?: boolean; far?: boolean; syntax?: boolean }[];
   warnings: { message: string; place?: string; count: number; side: string; phase: string }[];
   stuck: { path: string; name: string; place: string; side: string; class?: string; phase: string; script?: string; invoke?: boolean; noHandler?: boolean; hard?: boolean }[];
-  actions: { kind: string; name: string; at: string; changed?: Record<string, [number, number]>; again?: Record<string, [number, number]>; answer?: string }[];
+  actions: { kind: string; name: string; at: string; changed?: Record<string, [number, number]>; /** used once more in a later round */ round?: boolean; again?: Record<string, [number, number]>; answer?: string }[];
   exploits: { remote: string; at: string; change: string; stat?: string; from?: number; to?: number | string; usual?: number; real: boolean; other?: Record<string, [number, number]> }[];
   spam: { remote: string; at: string; stat: string; one: number; thirty: number }[];
   snapshots: { name: string; connections: Record<string, number>; waiting: Record<string, number>; instances: Record<string, number>; memory: number; at: number }[];
@@ -28,13 +28,26 @@ export interface Raw {
   };
   /** callbacks and loops that came round a few times while the player waited 100 seconds */
   slow?: Record<string, Cost>;
-  back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; ever: number; stores: boolean };
+  /** numbers of a new player, as long after joining as in back.has */
+  fresh?: Record<string, number>;
+  back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; /** saves before the player was back */ leaving?: number; ever: number; stores: boolean };
   outage?: { writes: { store: string; key: string; at: string; old?: unknown; value?: unknown; hard?: boolean }[];
     /** the player's saved data after a normal visit and after the same visit with failing data stores */
     kept: { store: string; key: string; at?: string; old?: unknown; value?: unknown }[];
     /** the player's numbers soon after joining, before and after the failure */
     had: Record<string, number>; has: Record<string, number>; kicked?: string };
   noReceipt?: string;
+  /** a value that no data store takes, although the game tried to save it */
+  unsavable?: { store: string; at: string; why: string };
+  /** saves in 100 seconds with one player who stands still, by place */
+  writes?: Record<string, number>;
+  /** a purchase that came before the player's data was answered as granted, but gave nothing */
+  early?: { name: string; at: string };
+  /** where a player who came back was kicked although the data stores worked */
+  locked?: string;
+  /** controls that never got onto the screen */
+  missed: string[];
+  tags?: { asked: Record<string, string>; present: string[] };
   remotes?: number;
   moreToTry?: boolean;
   /** "wrong name|class" → the closest name that exists */
@@ -46,7 +59,7 @@ export interface Raw {
   never: string[];
   time: number; wall: number; prints: number;
 }
-export type Phase = "play" | "measure" | "wait" | "second" | "respawn" | "return" | "outage" | "attack" | "cycles" | "close";
+export type Phase = "play" | "measure" | "wait" | "again" | "early" | "second" | "respawn" | "return" | "outage" | "attack" | "cycles" | "close";
 export interface RunOptions {
   phases?: Phase[];
   /** real seconds the whole run may take */
@@ -60,9 +73,9 @@ export interface RunOptions {
 }
 
 /** An empty Luau table can arrive as a list. */
-const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "changed", "again", "other"];
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other"];
 const revive = (key: string, v: unknown) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
-const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never"] as const;
+const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed"] as const;
 
 export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
   const { signal, ...options } = o;

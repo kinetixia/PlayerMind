@@ -262,12 +262,13 @@ test("removing and restoring a save handler surfaces a finding and targets a ses
   await opAutopilot(root);
   await write(root, rel, original.replace(/Players\.PlayerRemoving:Connect\(function[\s\S]*?\nend\)\n/, ""));
   const bad = await opAutopilot(root);
-  assert.equal(bad.data.introduced, 1);
+  // The handler also emptied the table of players.
+  assert.equal(bad.data.introduced, 2);
   assert.match(bad.text, /No save when a player leaves/);
   assert.match(bad.text, /experiment J-session-flow/);
   await write(root, rel, original);
   const repaired = await opAutopilot(root);
-  assert.equal(repaired.data.absent, 1);
+  assert.equal(repaired.data.absent, 2);
   assert.doesNotMatch(repaired.text, /No save when a player leaves|\bPASS\b/);
   assert.match(repaired.text, /Confirm fixes separately/);
 });

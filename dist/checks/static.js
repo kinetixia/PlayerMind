@@ -1,7 +1,8 @@
 // Static (level A) rules. Each rule states exactly what it saw and how sure
 // it is. Rules about player experience are hypotheses by construction.
 import { shortId } from "../util/hash.js";
-import { SLIP_LIMITS, slipText } from "./slips.js";
+import { joinHalves } from "../analyze/halves.js";
+import { SLIP_LIMITS, missingText, slipText } from "./slips.js";
 import { buildFlow, MAX_HOPS } from "../analyze/flow.js";
 /** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
 const RULE_LIMITS = {
@@ -167,7 +168,7 @@ export function runStaticChecks(pa, opts = {}) {
                     severity: "medium",
                     profiles: ["adversarial"],
                     scenario: "adversarial",
-                    evidence: `In the ${h.remote} handler, ${r.target}.Value is checked on line ${r.checkLine}, the handler yields at ${r.yieldCall}() on line ${r.yieldLine}, and ${r.target} is spent on line ${r.writeLine}. If the client fires ${h.remote} twice quickly, both calls can pass the check before either one spends, so the player gets two purchases for one check and the balance can go negative.`,
+                    evidence: `In the ${h.remote} handler, ${r.target} is checked on line ${r.checkLine}, the handler yields at ${r.yieldCall}() on line ${r.yieldLine}, and ${r.target} is spent on line ${r.writeLine}. If the client fires ${h.remote} twice quickly, both calls can pass the check before either one spends, so the player gets two purchases for one check and the balance can go negative.`,
                     sources: [ref(path, r.checkLine, r.writeLine)],
                     confidence: "medium",
                     status: "inferred",
@@ -696,8 +697,14 @@ export function runStaticChecks(pa, opts = {}) {
         for (const slip of f.slips ?? []) {
             const { also, ...t } = slipText(slip);
             out.push(finding({ ...t, profiles: ["first-time", "casual"], scenario: "session-flow", sources: [ref(path, slip.line), ...(also ? [ref(path, also)] : [])],
-                confidence: ["unknown-class", "stale-character", "layout-order-ignored"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
+                confidence: ["unknown-class", "stale-character", "layout-order-ignored", "loaded-not-saved", "window-too-big", "player-table"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
         }
+    for (const m of joinHalves(facts.map(({ path, f }) => ({ path, halves: f.halves, strings: f.strings })))) {
+        const { also, ...t } = missingText(m);
+        const client = facts.find((x) => x.path === m.file)?.scriptType === "client";
+        out.push(finding({ ...t, severity: client && t.severity === "high" ? "medium" : t.severity, profiles: ["optimizer", "casual"], scenario: "session-flow", sources: [ref(m.file, m.line), ...(also ? [ref(also.file, also.line)] : [])],
+            confidence: m.kind === "refusal" ? "high" : "medium", status: "inferred", retest: "Run /playermind:verify. The rule clears when the missing half exists." }));
+    }
     // A search that stopped at a limit says nothing about safety: say where, so "no finding" isn't read as "checked".
     const cut = flow.incomplete();
     if (cut.length) {

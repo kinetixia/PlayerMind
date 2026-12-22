@@ -3,7 +3,7 @@
 import { visit, type Expr, type Script, type Variable } from "../luau/ast.js";
 import { CLASSES } from "../luau/classes.js";
 
-export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character";
+export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name";
 export interface Slip { kind: SlipKind; name: string; line: number; /** the line this one conflicts with */ other?: number; hint?: string }
 
 const BUILTIN = new Set(`_G _VERSION assert buffer bit32 collectgarbage coroutine debug error gcinfo getfenv getmetatable ipairs loadstring math newproxy next os pairs pcall
@@ -51,21 +51,103 @@ function plain(e: Expr): string | null {
 const bare = (e: Expr): Expr => e.k === "group" ? bare(e.of) : e;
 const root = (e: Expr): Expr => e.k === "index" ? root(e.of) : e.k === "call" ? root(e.of) : e.k === "group" ? root(e.of) : e.k === "two" && e.op === "or" ? root(e.a) : e;
 
-export function findSlips(s: Script, o: { client: boolean; persistent: boolean; test: boolean }): Slip[] {
+const STORE_CALL = /^(?:Get|Set|Update|Increment|Remove)Async$/, STORE_WRITE = /^(?:SetAsync|UpdateAsync)$/;
+/** A field that is read from the save and isn't in the only table that is written back. */
+function loadedNotSaved(s: Script): Slip | undefined {
+  const reads = (e: Expr | undefined): boolean => {
+    const x = e && bare(e);
+    if (x?.k !== "call") return false;
+    if (x.method) return x.method === "GetAsync";
+    if (x.of.k !== "name" || !/^x?pcall$/.test(x.of.name)) return false;
+    const f = x.args[0] && bare(x.args[0]);
+    if (f?.k === "index") return f.key === "GetAsync";
+    return f?.k === "fn" && f.fn.body.some((b) => b.k === "return" && reads(b.values[0]));
+  };
+  const saved = new Set<Variable>(), tables: Extract<Expr, { k: "table" }>[] = [], loads = new Map<string, number>(), quiet = new Set<Expr>();
+  const old = new Set<string>();
+  let stores = 0, unclear = false;
+  const table = (e: Expr | undefined) => {
+    const x = e && bare(e), t = x?.k === "name" && x.ref?.init ? bare(x.ref.init) : x;
+    if (t?.k === "table" && t.items.length && t.items.every((i) => i.key)) tables.push(t); else unclear = true;
+    if (x?.k === "name" && x.ref) { if (x.ref.writes.length) unclear = true; written.add(x.ref); }
+  };
+  const written = new Set<Variable>();
+  const result = (to: (Variable | null | undefined)[], values: Expr[]) => {
+    if (values.length !== 1 || !reads(values[0])) return;
+    const x = bare(values[0]!), v = to[x.k === "call" && x.method ? 0 : 1];
+    if (v) saved.add(v);
+  };
+  visit(s.body, {
+    stat(x) {
+      if (x.k === "local") result(x.vars, x.values);
+      if (x.k === "assign") result(x.to.map((t) => t.k === "name" ? t.ref : null), x.values);
+    },
+    expr(e) {
+      const direct = e.k === "call" && e.method ? e.method : undefined;
+      if (e.k === "call" && direct && STORE_WRITE.test(direct)) { stores++; if (direct === "SetAsync") table(e.args[1]); else unclear = true; }
+      if (e.k === "index" && e.key === "UpdateAsync") unclear = true;
+      if (e.k === "call" && !e.method && e.args[0]?.k === "index" && e.args[0].key === "SetAsync") { stores++; table(e.args[3]); }
+    },
+  });
+  if (unclear || stores !== 1 || tables.length !== 1 || !saved.size) return undefined;
+  visit(s.body, {
+    // `saved = saved or {}` and `if saved then` keep it in sight. Handing it on doesn't.
+    stat(x) {
+      if (x.k === "assign") x.to.forEach((t, i) => {
+        const v = x.values[i] && bare(x.values[i]!);
+        if (t.k === "index" && t.of.k === "name" && t.of.ref && written.has(t.of.ref)) unclear = true;
+        if (t.k === "name" && v?.k === "two" && v.op === "or" && bare(v.a).k === "name" && (bare(v.a) as { ref?: unknown }).ref === t.ref) quiet.add(bare(v.a));
+        quiet.add(t);
+      });
+      if (x.k === "if") for (const p of x.parts) if (p.test) for (const y of [bare(p.test)]) { quiet.add(y); if (y.k === "one") quiet.add(bare(y.a)); }
+    },
+    expr(e) {
+      if (e.k === "two" && e.op === "and") quiet.add(bare(e.a));
+      // saved.Coins or saved.Money: the second one is an old name
+      if (e.k === "two" && e.op === "or") for (const x of [bare(e.b)]) if (x.k === "index" && x.key && bare(e.a).k !== "value") old.add(x.key);
+      if (e.k === "index") {
+        const of = bare(e.of);
+        if (of.k === "name" && of.ref && saved.has(of.ref) && e.key) { quiet.add(of); if (!loads.has(e.key)) loads.set(e.key, e.line); }
+      }
+      if (e.k === "name" && e.ref && saved.has(e.ref) && !quiet.has(e)) unclear = true;
+    },
+  });
+  for (const k of old) loads.delete(k);
+  const kept = new Set(tables[0]!.items.map((i) => i.key));
+  const missing = [...loads].find(([k]) => !kept.has(k));
+  // One shared name at least: otherwise it's another table.
+  return !unclear && missing && [...loads.keys()].some((k) => kept.has(k)) ? { kind: "loaded-not-saved", name: missing[0], line: missing[1], other: tables[0]!.line } : undefined;
+}
+
+export function findSlips(s: Script, o: { client: boolean; server: boolean; persistent: boolean; test: boolean }): Slip[] {
   const out: Slip[] = [];
   const functions = new Set<string>();
+  const windows: { x: number; y: number; line: number }[] = [];
+  let fitted = false;
   let calls = 0, order: number | undefined, layout: number | undefined, sorted = false;
   const local = new Map<string, Variable[]>();
   for (const v of s.variables) local.set(v.name, [...local.get(v.name) ?? [], v]);
   const add = (slip: Slip) => { if (!out.some((x) => x.kind === slip.kind && x.name === slip.name)) out.push(slip); };
 
+  const size = (e: Expr | undefined) => {
+    const x = e && bare(e);
+    if (x?.k !== "call" || x.method || x.of.k !== "index" || x.of.of.k !== "name" || x.of.of.name !== "UDim2") return;
+    const n = x.args.map((a) => { const v = bare(a); return v.k === "value" ? Number(v.value) : NaN; });
+    if (x.of.key === "fromOffset" && n.length === 2) windows.push({ x: n[0]!, y: n[1]!, line: x.line });
+    if (x.of.key === "new" && n.length === 4 && n[0] === 0 && n[2] === 0) windows.push({ x: n[1]!, y: n[3]!, line: x.line });
+  };
+
   visit(s.body, {
     stat(x) {
       if (x.k === "function" && x.name.k === "name") functions.add(x.name.name);
+      if (x.k === "assign") x.to.forEach((e, i) => { if (e.k === "index" && e.key === "Size") size(x.values[i]); });
       if (x.k === "assign") for (const e of x.to) if (e.k === "index") { if (e.key === "LayoutOrder") order ??= e.line; if (e.key === "SortOrder") sorted = true; }
     },
     expr(e) {
       if (e.k === "name" && (e.name === "getfenv" || e.name === "setfenv" || e.name === "loadstring")) calls++;
+      if (e.k === "text" && /^(?:UIScale|UISizeConstraint|UIAspectRatioConstraint|BillboardGui|SurfaceGui)$/.test(e.value)) fitted = true;
+      if (e.k === "index" && /^(?:ViewportSize|AbsoluteSize|TouchEnabled)$/.test(e.key ?? "")) fitted = true;
+      if (e.k === "table") for (const i of e.items) if (i.key === "Size") size(i.value);
       if (e.k === "table") for (const i of e.items) { if (i.key === "LayoutOrder") order ??= i.value.line; if (i.key === "SortOrder") sorted = true; }
       if (e.k === "call" && (!e.method || e.method === "Create")) for (const a of e.args) if (a.k === "text" && /^UI(?:List|Grid)Layout$/.test(a.value)) layout ??= a.line;
       if (e.k === "two" && e.op === "or") {
@@ -89,6 +171,14 @@ export function findSlips(s: Script, o: { client: boolean; persistent: boolean; 
           if (text && seen.has(text)) add({ kind: "same-check-twice", name: text.slice(0, 80), line: p.line });
           if (text) seen.add(text);
         }
+      }
+      if (e.k === "call") {
+        // store:SetAsync(player.Name, data), pcall(store.SetAsync, store, player.Name, data)
+        const f = e.args[0] && bare(e.args[0]), plainCall = !!e.method && STORE_CALL.test(e.method);
+        const key = plainCall ? e.args[0] : !e.method && f?.k === "index" && STORE_CALL.test(f.key ?? "") ? e.args[2] : undefined;
+        const parts = (x: Expr): Expr[] => { const y = bare(x); return y.k === "two" && y.op === ".." ? [...parts(y.a), ...parts(y.b)] : [y]; };
+        const all = key ? parts(key) : [], isPlayer = (x: Expr) => { const y = bare(x); return y.k === "name" && /^(?:player|plr)$/i.test(y.name); };
+        if (all.some((x) => x.k === "index" && (x.key === "Name" || x.key === "DisplayName") && isPlayer(x.of)) && !all.some((x) => x.k === "index" && x.key === "UserId")) add({ kind: "save-key-name", name: e.method ?? (f as { key?: string }).key!, line: e.line });
       }
       if (e.k === "call" && e.args[0]?.k === "text" && !e.args[0].mixed) {
         const cls = e.args[0].value, make = e.of.k === "index" && e.of.key === "new" && e.of.of.k === "name" && e.of.of.name === "Instance" && !e.of.of.ref;
@@ -126,6 +216,39 @@ export function findSlips(s: Script, o: { client: boolean; persistent: boolean; 
       const hint = later || CLASSES.has(name) || name.length < 6 || unknown !== 1 ? undefined : meant(name, local.keys());
       if (later || hint) add({ kind: "undefined-name", name, line: first.line, ...(later ? { other: later.line } : { hint: hint! }) });
     }
+  }
+
+  // The smallest common phones show about 667 x 375 points in landscape. A window with a fixed
+  // size beyond a large phone (932 x 430) is cut off on all of them.
+  if (o.client && !fitted) for (const w of windows) if ((w.x > 932 && w.y > 200) || (w.y > 430 && w.x > 200)) { add({ kind: "window-too-big", name: `${w.x} x ${w.y}`, line: w.line }); break; }
+
+  if (o.server) {
+    const lost = loadedNotSaved(s);
+    if (lost) add(lost);
+    const isPlayer = (e: Expr | undefined) => { const x = e && bare(e); return x?.k === "name" && /^(?:player|plr)$/i.test(x.name); };
+    const always = (v: Expr): boolean => ["value", "table", "text", "call", "two"].includes(v.k) || (v.k === "name" && !!v.ref?.init && !v.ref.writes.length && bare(v.ref.init).k === "table");
+    const cleared = new Set<Variable>(), filled = new Map<Variable, number>(), direct = new Set<Expr>();
+    visit(s.body, {
+      stat(x) {
+        if (x.k === "loop") for (const e of x.test) direct.add(bare(e));
+        if (x.k !== "assign") return;
+        x.to.forEach((to, i) => {
+          const t = bare(to), of = t.k === "index" && t.by ? bare(t.of) : undefined;
+          if (t.k !== "index" || of?.k !== "name" || !of.ref || of.ref.fn !== 0 || of.ref.writes.length || !of.ref.init || bare(of.ref.init).k !== "table") return;
+          const v = x.values[i] && bare(x.values[i]!);
+          if (!v || (v.k === "value" && v.value === "nil") || !always(v)) cleared.add(of.ref);
+          else if (isPlayer(t.by)) { if (!filled.has(of.ref)) filled.set(of.ref, t.line); }
+        });
+      },
+      expr(e) {
+        if (e.k === "index") direct.add(bare(e.of));
+        if (e.k === "one" && e.op === "#") direct.add(bare(e.a));
+        if (e.k === "call" && !e.method && e.of.k === "name" && !e.of.ref && ["pairs", "ipairs", "next"].includes(e.of.name) && e.args[0]) direct.add(bare(e.args[0]));
+        // table.clear(t), setmetatable(t) or a cleaner elsewhere
+        if (e.k === "name" && e.ref && !direct.has(e)) cleared.add(e.ref);
+      },
+    });
+    for (const [v, line] of filled) if (!cleared.has(v)) add({ kind: "player-table", name: v.name, line });
   }
 
   if (o.client && o.persistent) {

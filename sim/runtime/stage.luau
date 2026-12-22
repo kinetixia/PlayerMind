@@ -268,6 +268,70 @@ local function keysInCode()
 	end
 	return keyCache
 end
+-- Every control on the player's screen that does something, also hidden ones.
+local function controls(side)
+	local out = {}
+	R.side = side
+	for _, x in R.descendants(find(side.player, "PlayerGui", SERVER), side) do
+		if x.__n.isa.GuiObject then
+			local from = listens(x, pressed, side)
+			local isText = x.__n.name == "TextBox"
+			if from and (x.__n.isa.GuiButton or x.Active) then
+				table.insert(out, { x = x, from = from, shown = shownOnScreen(x, side) })
+			end
+			local f = isText and listens(x, { "FocusLost" }, side)
+			if f then
+				table.insert(out, { x = x, from = f, shown = shownOnScreen(x, side) })
+			end
+		end
+	end
+	R.side = SERVER
+	return out
+end
+local function untried(side)
+	local out = {}
+	for _, c in controls(side) do
+		if not c.shown and not used[R.nameOf(c.x, SERVER) .. "|" .. c.from] and (usedAt[c.from] or 0) < 4 then
+			table.insert(out, c)
+		end
+	end
+	return out
+end
+-- Press a button and remember it when it brings something new onto the screen. A window that was
+-- closed again before all of it was tried can then be opened a second time.
+local function pressAndLook(x, side)
+	local before = {}
+	for _, c in controls(side) do
+		before[c.x] = c.shown
+	end
+	press(x, side)
+	advance(0.4, 1 / 30)
+	side.openers = side.openers or {}
+	if not table.find(side.openers, x) then
+		for _, c in controls(side) do
+			if c.shown and not before[c.x] then
+				table.insert(side.openers, x)
+				break
+			end
+		end
+	end
+end
+-- Open closed windows until `done` says that it was the right one.
+local function reopen(side, done)
+	for _, x in table.clone(side.openers or {}) do
+		R.side = side
+		local ok = not x.__d and shownOnScreen(x, side)
+		R.side = SERVER
+		if ok then
+			press(x, side)
+			advance(0.4, 1 / 30)
+			if done() then
+				return true
+			end
+		end
+	end
+	return false
+end
 -- The next thing worth trying, or nil when everything reachable was tried.
 local function nextAction(side)
 	local p = side.player
@@ -283,15 +347,15 @@ local function nextAction(side)
 				local ok = shownOnScreen(x, side)
 				R.side = SERVER
 				if ok and fresh(x, from, 4) then
-					return { kind = "button", name = R.nameOf(x, SERVER), at = from, run = function()
-						press(x, side)
+					return { kind = "button", name = R.nameOf(x, SERVER), at = from, x = x, run = function()
+						pressAndLook(x, side)
 					end }
 				end
 			end
 			if x.__n.name == "TextBox" then
 				local f = listens(x, { "FocusLost" }, side)
 				if f and fresh(x, f, 2) then
-					return { kind = "text", name = R.nameOf(x, SERVER), at = f, run = function()
+					return { kind = "text", name = R.nameOf(x, SERVER), at = f, x = x, run = function()
 						R.side = side
 						x.Text = "test"
 						R.side = SERVER
@@ -307,7 +371,7 @@ local function nextAction(side)
 		if n.name == "ProximityPrompt" then
 			local from = listens(x, { "Triggered", "TriggerEnded", "PromptButtonHoldBegan" }) or listens(prompts, { "PromptTriggered" })
 			if from and x.Enabled and fresh(x, from, 3) then
-				return { kind = "prompt", name = R.nameOf(x, SERVER), at = from, run = function()
+				return { kind = "prompt", name = R.nameOf(x, SERVER), at = from, x = x, run = function()
 					local at = R.parentOf(x, SERVER)
 					if at and at.__n.isa.PVInstance then
 						goTo(side, R.pivot(at).Position)
@@ -323,7 +387,7 @@ local function nextAction(side)
 		elseif n.name == "ClickDetector" then
 			local from = listens(x, { "MouseClick" })
 			if from and fresh(x, from, 3) then
-				return { kind = "click", name = R.nameOf(x, SERVER), at = from, run = function()
+				return { kind = "click", name = R.nameOf(x, SERVER), at = from, x = x, run = function()
 					R.emit(x, "MouseHoverEnter", nil, p)
 					R.emit(x, "MouseClick", nil, p)
 				end }
@@ -339,7 +403,7 @@ local function nextAction(side)
 	for _, t in touched do
 		if fresh(t[1], t[2], 3) then
 			local x = t[1]
-			return { kind = "touch", name = R.nameOf(x, SERVER), at = t[2], run = function()
+			return { kind = "touch", name = R.nameOf(x, SERVER), at = t[2], x = x, run = function()
 				local root, c = rootOf(side)
 				if root then
 					goTo(side, R.cf(x).Position)
@@ -426,6 +490,21 @@ local function nextAction(side)
 			R.emit(p, "Chatted", nil, "hello", nil)
 		end }
 	end
+	-- Products the game grants without offering them in this run, for example from a website or a hidden menu.
+	local grant = R.open("MarketplaceService").__b
+	grant = grant and grant.ProcessReceipt
+	if grant and not used.products then
+		used.products = true
+		local own = R.scriptAt[string.match(grant.ctx.from or "", "^(.*):%d+$") or ""]
+		local n = 0
+		for id in string.gmatch(if own then own.__src.text else "", "%f[%w_](%d%d%d%d%d%d+)%f[^%w_]") do
+			id = tonumber(id)
+			if n < 2 and not R.products[id] then
+				n += 1
+				R.products[id] = grant.ctx.from
+			end
+		end
+	end
 	for id, at in R.products do
 		if not used["product" .. id] then
 			used["product" .. id] = true
@@ -464,6 +543,13 @@ local function play(side, most)
 			return
 		end
 		local a = nextAction(side)
+		if not a and #untried(side) > 0 then
+			local hidden = #untried(side)
+			reopen(side, function()
+				return #untried(side) < hidden
+			end)
+			a = nextAction(side)
+		end
 		if not a then
 			return
 		end
@@ -473,6 +559,10 @@ local function play(side, most)
 		a.run()
 		advance(0.5, 1 / 30)
 		table.insert(report.actions, { kind = a.kind, name = a.name, at = a.at, changed = difference(before, numbersOf(side.player)) })
+		if a.x then
+			side.again = side.again or {}
+			table.insert(side.again, a)
+		end
 		-- A player who died needs a moment to come back.
 		local c = side.player.__p.Character
 		local h = c and not c.__d and find(c, "Humanoid", SERVER)
@@ -481,6 +571,112 @@ local function play(side, most)
 		end
 	end
 	report.moreToTry = true
+end
+local function linesRun()
+	local n = 0
+	for _, list in R.chunks do
+		for _, f in list do
+			for _, times in host.coverage(f) do
+				if times > 0 then
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+-- Everything once isn't playing yet: whoever sells before finding something to sell never earns, and
+-- without money no shop sells anything. So the same things are used again, round after round.
+-- Every other round goes backwards, so that whatever has to happen first does. Of buttons made by one
+-- line, such as "choose this seed", two rounds use the same one: who tries them all ends with the last.
+local function round(side)
+	side.back = not side.back
+	side.rounds = (side.rounds or 0) + 1
+	local groups, list = {}, {}
+	for _, a in side.again or {} do
+		if a.kind == "button" then
+			groups[a.at] = groups[a.at] or {}
+			table.insert(groups[a.at], a)
+		end
+	end
+	side.widest = 1
+	for _, g in groups do
+		side.widest = math.max(side.widest, #g)
+	end
+	for _, a in side.again or {} do
+		local g = a.kind == "button" and groups[a.at]
+		if not g or g[(side.rounds - 1) // 2 % #g + 1] == a then
+			table.insert(list, a)
+		end
+	end
+	for i = 1, #list do
+		local a = list[if side.back then #list + 1 - i else i]
+		if side.left then
+			return
+		end
+		local x = a.x
+		if x.__d then
+			continue
+		end
+		R.action = `{a.kind} {a.name}`
+		if a.kind == "button" or a.kind == "text" then
+			local function shown()
+				R.side = side
+				local ok = shownOnScreen(x, side)
+				R.side = SERVER
+				return ok
+			end
+			if not shown() and not reopen(side, shown) then
+				continue
+			end
+		elseif a.kind == "prompt" and not x.Enabled then
+			continue
+		end
+		local before = numbersOf(side.player)
+		a.run()
+		advance(0.3, 1 / 20)
+		local change = difference(before, numbersOf(side.player))
+		if change and #report.actions < 200 then
+			table.insert(report.actions, { kind = a.kind, name = a.name, at = a.at, changed = change, round = true })
+		end
+		local c = side.player.__p.Character
+		local h = c and not c.__d and find(c, "Humanoid", SERVER)
+		if not h or h.__dead then
+			advance(R.service("Players").RespawnTime + 0.5, 1 / 10)
+		end
+	end
+	R.action = nil
+end
+local function rise(before, after)
+	for k, v in after do
+		if v > (before[k] or 0) then
+			return true
+		end
+	end
+	return false
+end
+local function keepPlaying(side, most, pause)
+	local lines, still, quiet = linesRun(), 0, nil
+	for i = 1, most do
+		if side.left or #(side.again or {}) == 0 then
+			return
+		end
+		local before = numbersOf(side.player)
+		round(side)
+		play(side, 6)
+		advance(pause, 1 / 10)
+		snapshot("round " .. i)
+		local now = linesRun()
+		if now == lines and not rise(before, numbersOf(side.player)) then
+			still += 1
+		else
+			still = 0
+		end
+		lines = now
+		if still >= 2 * math.min(side.widest, 3) then
+			return
+		end
+	end
 end
 
 ---------------------------------------------------------------- cheating
@@ -534,6 +730,14 @@ local function variants(args)
 			return c[i]
 		end, 0)
 	end
+	-- Text that isn't text. The name of the request itself comes first and is checked by itself.
+	for i = args.n, math.max(1, args.n - 2), -1 do
+		if type(args[i]) == "string" then
+			add(`argument {i} = a table`, function(c)
+				c[i] = {}
+			end)
+		end
+	end
 	return out
 end
 -- The first purchase can close the door for the second. So a newcomer sends the changed
@@ -571,9 +775,26 @@ local function newcomer(x, args, name, place, send, old)
 	end
 	R.leave(guest)
 end
+-- Requests that have a name in the code: on("Buy", 1, function ...), Actions.Buy = ..., ["Buy"] = function
+local function requestNames()
+	local out = {}
+	for path, x in R.scriptAt do
+		local n = 0
+		for line in string.gmatch(x.__src.text .. "\n", "(.-)\n") do
+			n += 1
+			local name = string.match(line, "[%w_][%.:]?[%w_]*%(%s*[\"']([%a_][%w_]*)[\"']%s*,.*function%s*%(") or string.match(line, "^%s*[%w_%.:]+%(%s*[\"']([%a_][%w_]*)[\"']%s*,[^\"'%(]*[%a_][%w_%.]*%s*%)%s*;?%s*$")
+				or string.match(line, "^%s*%[[\"']([%a_][%w_]*)[\"']%]%s*=%s*function") or string.match(line, "^%s*([%a_][%w_]*)%s*=%s*function%s*%(") or string.match(line, "^%s*function%s+[%a_][%w_]*[%.:]([%a_][%w_]*)%s*%(%s*[pP]l")
+			if name and not out[name] and R.ran[path] then
+				out[name] = `{path}:{n}`
+			end
+		end
+	end
+	return out
+end
 local function attack(side, other)
 	local p = side.player
 	local newcomers = 0
+	local named = requestNames()
 	local remotes = {}
 	for _, x in R.descendants(R.game, SERVER) do
 		local n = x.__n
@@ -595,7 +816,8 @@ local function attack(side, other)
 				R.fire(R.sig(x, "OnServerEvent"), SERVER, p, unpack(a, 1, a.n))
 			end
 		end
-		advance(0.4, 1 / 20)
+		-- Longer than the usual pause a server asks for between two requests.
+		advance(1.1, 1 / 10)
 	end
 	local function restore(who, to)
 		R.side = SERVER
@@ -626,14 +848,39 @@ local function attack(side, other)
 		if not real then
 			seen = { { n = 0 }, { n = 1, 1 }, { n = 1, "test" }, { n = 2, "test", 1 } }
 		end
-		local place = if x.__n.name == "RemoteFunction" then x.__b.OnServerInvoke.ctx.from else listens(x, { "OnServerEvent" }, SERVER)
-		local name = R.nameOf(x, SERVER)
-		R.action = "message to " .. name
+		local handler = if x.__n.name == "RemoteFunction" then x.__b.OnServerInvoke.ctx.from else listens(x, { "OnServerEvent" }, SERVER)
+		local remote = R.nameOf(x, SERVER)
+		local place, name = handler, remote
+		R.action = "message to " .. remote
+		-- A remote that carries many requests: the names in the code are the ones the game sends.
+		local known, carries = {}, false
+		for _, a in seen do
+			if real and type(a[1]) == "string" and named[a[1]] then
+				known[a[1]], carries = true, true
+			end
+		end
+		if carries then
+			-- One message of every request before the second of any.
+			local first, rest, met = {}, {}, {}
+			for _, a in seen do
+				table.insert(if met[a[1]] then rest else first, a)
+				met[a[1]] = true
+			end
+			seen = first
+			for _, a in rest do
+				table.insert(seen, a)
+			end
+		end
 		local told = {}
-		for s = 1, math.min(#seen, 4) do
+		for s = 1, math.min(#seen, if carries then 12 else 4) do
+			if carries then
+				told = {}
+				local at = named[seen[s][1]]
+				place, name = at or handler, if at then `{remote}("{seen[s][1]}")` else remote
+			end
 			local before = numbersOf(p)
 			-- What passes by itself in the same time is not the message's doing.
-			advance(0.4, 1 / 20)
+			advance(1.1, 1 / 10)
 			local idle = difference(before, numbersOf(p)) or {}
 			before = numbersOf(p)
 			send(x, seen[s])
@@ -682,11 +929,47 @@ local function attack(side, other)
 				restore(p, before)
 			end
 		end
-		if real and not next(told) and newcomers < 12 then
-			for s = 1, math.min(#seen, 2) do
-				if #variants(seen[s]) > 0 then
+		if real and (carries or not next(told)) and newcomers < 12 then
+			for s = 1, math.min(#seen, if carries then 6 else 2) do
+				local at = carries and named[seen[s][1]]
+				local id = if at then `{remote}("{seen[s][1]}")` else remote
+				local done = false
+				for _, e in report.exploits do
+					done = done or e.remote == id
+				end
+				if not done and #variants(seen[s]) > 0 then
 					newcomers += 1
-					newcomer(x, seen[s], name, place, send, p)
+					newcomer(x, seen[s], id, at or handler, send, p)
+				end
+			end
+		end
+		-- Requests the server answers although the game never sent them in this run.
+		if carries then
+			local tries = 0
+			for asked, at in named do
+				if known[asked] or tries >= 12 or at == handler then
+					continue
+				end
+				tries += 1
+				local guesses = { { n = 2, asked, 1e9 }, { n = 2, asked, -1e9 }, { n = 3, asked, "test", 1e9 } }
+				if other and not other.left then
+					table.insert(guesses, { n = 3, asked, other.player, -1e9 })
+					table.insert(guesses, { n = 3, asked, other.player, 1e9 })
+				end
+				for _, args in guesses do
+					local before = numbersOf(p)
+					send(x, args)
+					local hit
+					for stat, d in difference(before, numbersOf(p)) or {} do
+						if d[2] - d[1] > 1e6 then
+							hit = true
+							table.insert(report.exploits, { remote = `{remote}("{asked}")`, at = at, change = `the number {string.format("%g", args[args.n])}`, stat = stat, from = d[1], to = d[2], usual = 0, real = false })
+							break
+						end
+					end
+					if hit then
+						break
+					end
 				end
 			end
 		end
@@ -695,7 +978,7 @@ end
 
 ---------------------------------------------------------------- the rehearsal
 local wants = {}
-for _, n in options.phases or { "play", "measure", "wait", "second", "respawn", "return", "outage", "attack", "cycles", "close" } do
+for _, n in options.phases or { "play", "measure", "wait", "again", "second", "respawn", "return", "outage", "early", "attack", "cycles", "close" } do
 	wants[n] = true
 end
 local function doing(name, f, share)
@@ -717,6 +1000,8 @@ end)
 phase("join", function()
 	first = R.join("Player1", 1001)
 	advance(6)
+	-- What a new player starts with. Seeing it again after coming back says nothing about the save.
+	report.fresh = numbersOf(first.player)
 end)
 doing("play", function()
 	play(first, options.actions or 60)
@@ -738,8 +1023,16 @@ end)
 doing("wait", function()
 	-- Loops that come round every few seconds don't show in a short measurement.
 	R.cost, R.measuring = {}, "slow"
+	local from = #R.saves
 	advance(100, 1 / 10)
 	R.measuring = false
+	-- Saves of one player who only stands there.
+	local writes = {}
+	for i = from + 1, #R.saves do
+		local at = R.saves[i].place
+		writes[at] = (writes[at] or 0) + 1
+	end
+	report.writes = writes
 	local slow = {}
 	for key, c in R.cost do
 		if c.runs > 1 and c.runs <= 100 and c.most >= 1000 then
@@ -749,6 +1042,9 @@ doing("wait", function()
 	report.slow = slow
 	play(first, 12)
 end)
+doing("again", function()
+	keepPlaying(first, 12, 12)
+end, 0.15)
 doing("second", function()
 	second = R.join("Player2", 1002)
 	advance(4, 1 / 30)
@@ -788,8 +1084,23 @@ doing("return", function()
 	if first.left then
 		return
 	end
-	-- Give the player something to lose, then leave and come back.
-	local before = numbersOf(first.player)
+	-- Give the player something to lose, then leave and come back. Something just earned is best,
+	-- because a save that runs every minute didn't see it yet.
+	local function earn()
+		for _ = 1, 4 do
+			local start, saves = numbersOf(first.player), #R.saves
+			round(first)
+			if first.left or #(first.again or {}) == 0 or rise(start, numbersOf(first.player)) and #R.saves == saves then
+				return
+			end
+			advance(8, 1 / 10)
+		end
+	end
+	earn()
+	if first.left then
+		return
+	end
+	local before, count = numbersOf(first.player), #R.saves
 	R.side = SERVER
 	local stats = find(first.player, "leaderstats", SERVER)
 	for _, c in if stats then kids(stats, SERVER) else {} do
@@ -799,12 +1110,24 @@ doing("return", function()
 	end
 	advance(1, 1 / 20)
 	local had = numbersOf(first.player)
+	if #R.saves > count then
+		-- The save of the minute came right now and would hide a missing one.
+		earn()
+		if first.left then
+			return
+		end
+		before = numbersOf(first.player)
+		had = before
+	end
 	local saves = #R.saves
 	R.leave(first)
 	advance(4, 1 / 20)
+	local leaving = #R.saves - saves
 	first = R.join("Player1", 1001)
-	advance(8, 1 / 20)
-	report.back = { had = had, has = numbersOf(first.player), before = before, saved = #R.saves - saves, ever = #R.saves, stores = next(R.stores) ~= nil }
+	advance(6, 1 / 20)
+	local has = numbersOf(first.player)
+	advance(2, 1 / 20)
+	report.back = { had = had, has = has, before = before, saved = #R.saves - saves, leaving = leaving, ever = #R.saves, stores = next(R.stores) ~= nil }
 end)
 -- One visit of the first player, with or without working data stores. Returns the player's numbers
 -- soon after joining and whether the game kicked the player.
@@ -813,7 +1136,7 @@ local function visit(down)
 	first = R.join("Player1", 1001)
 	advance(6, 1 / 10)
 	local seen = numbersOf(first.player)
-	advance(24, 1 / 10)
+	advance(44, 1 / 10)
 	local kicked = first.left
 	R.outage = false
 	if not kicked then
@@ -834,7 +1157,15 @@ doing("outage", function()
 	advance(4, 1 / 20)
 	-- The same visit with working stores comes first. What a normal visit changes, such as a save
 	-- lock that is taken and given back, is then the same before and after the failure.
-	local had = visit(false)
+	local had, locked = visit(false)
+	if locked then
+		-- Nothing failed, the player only left and came back. What follows would blame the outage for it.
+		local by = R.kicked and R.kicked[#R.kicked]
+		report.locked = by and by.place or "?"
+		first = R.join("Player1", 1001)
+		advance(6, 1 / 10)
+		return
+	end
 	local before = lastSaved()
 	local count = #R.saves
 	local _, kicked = visit(true)
@@ -871,6 +1202,39 @@ doing("cycles", function()
 		snapshot("visit " .. i)
 	end
 end)
+-- A purchase can arrive before the player's data is there. Then the server has to ask for it again.
+doing("early", function()
+	local mp = R.open("MarketplaceService")
+	local cb = mp.__b and mp.__b.ProcessReceipt
+	local paid
+	for _, a in report.actions do
+		if a.kind == "receipt" and a.changed then
+			paid = a
+		end
+	end
+	if not cb or not paid then
+		return
+	end
+	local function newcomerWith(userId, buys)
+		local guest = R.join("Buyer" .. userId, userId)
+		local answer
+		if buys then
+			R.start(function()
+				answer = cb.fn({ PlayerId = userId, PlaceIdWherePurchased = 1818, PurchaseId = "early-" .. userId, ProductId = tonumber(paid.name), CurrencySpent = 100, CurrencyType = R.G.Enum.CurrencyType.Robux })
+			end, cb.ctx)
+		end
+		advance(10, 1 / 20)
+		local out = numbersOf(guest.player)
+		R.leave(guest)
+		advance(4, 1 / 20)
+		return out, answer
+	end
+	local without = newcomerWith(3001, false)
+	local with, answer = newcomerWith(3002, true)
+	if answer ~= nil and string.find(tostring(answer), "PurchaseGranted") and not difference(without, with) then
+		report.early = { name = paid.name, at = cb.ctx.from }
+	end
+end)
 doing("attack", function()
 	R.attacking = true
 	attack(first, second)
@@ -900,6 +1264,24 @@ report.stuck = {}
 for _, s in R.stuck do
 	if not s.over then
 		table.insert(report.stuck, s)
+	end
+end
+-- What was never used says more about the run than a percentage.
+if first and not first.left then
+	local names = {}
+	for _, c in controls(first) do
+		local name = R.nameOf(c.x, SERVER)
+		if not used[name .. "|" .. c.from] and (usedAt[c.from] or 0) == 0 and not names[name] then
+			names[name] = true
+			table.insert(report.missed, name)
+		end
+	end
+end
+report.unsavable = R.unsavable
+report.tags = { asked = R.askedTags, present = {} }
+for tag, list in R.tags do
+	if #list > 0 then
+		table.insert(report.tags.present, tag)
 	end
 end
 report.hints = {}

@@ -278,7 +278,13 @@ export async function readWorld(root: string, choice?: string): Promise<World> {
   if (choice) {
     const abs = path.resolve(base, choice);
     if (!isInside(base, abs)) throw new PlaceError("Choose a file inside the project.");
-    if (/\.project\.json$/i.test(choice)) project = b.rel(abs);
+    if (/\.project\.json$/i.test(choice)) {
+      project = b.rel(abs);
+      // The saved map lies next to the project it belongs to.
+      const beside = (await fs.readdir(path.dirname(abs)).catch(() => [] as string[])).filter((n) => /\.rbxlx?$/i.test(n) && !/autosave/i.test(n));
+      if (beside.length === 1) place = b.rel(path.join(path.dirname(abs), beside[0]!));
+      else if (beside.length > 1) b.note(`Several place files next to ${project}, so none was read.`);
+    }
     else if (/\.rbxlx?$/i.test(choice)) { place = b.rel(abs); project = undefined; }
     else throw new PlaceError("Choose a .project.json, .rbxl or .rbxlx file.");
   } else {

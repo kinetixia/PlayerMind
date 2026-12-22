@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.22.0
+
+Fixes from two sample games with mistakes put in on purpose. Update RoCore to 0.11.0 at the same time.
+
+- **The simulated player really plays.** Before, everything was used once, so whoever sold before finding something to sell never earned and never bought. Now the same things are used in up to 12 rounds, every other one backwards, closed windows are opened again, and of several choices each one is kept for a while. Simulator reports that were missing because of this now appear.
+- New reports from a run: a save that always fails because a value can't be stored, progress earned since the last save that is lost on leaving, a player who is kicked when coming back, a purchase that arrives while the player loads and is never given, a balance that falls below zero, a tag that nothing has, and a name that is one letter off from what the project holds.
+- Requests behind one shared remote are attacked one by one, also those no button sends.
+- **New rules when reading code:** a limit that is checked and never set, a payment whose refusal nobody reads, a field that is loaded and not saved, a save under the player's name instead of the UserId, a table of players that is never emptied, and a window with a fixed size larger than a phone. Check, wait, spend is found on every field, not only on `.Value`.
+- **Fewer false alarms:** waiting for `leaderstats` while loading fails, `type(id) == "string" and Items[id]` as a check, a reward that is paid for, `task.spawn(pcall, ...)`, and `math.round` or rounded corners read as a round-based game.
+- The audit follows `local h = if ... then handlers[name] else nil` and handlers in a field of an entry.
+- A long file path is no longer hidden as if it were a key. Keys and passwords still are.
+- A saved map next to a project one folder down is read with it.
+- Measured on mistakes chosen before each first run: 13 of 23 in the second game, then 8 of 14 new ones. What was missed and could be read safely was added afterwards. Rewards that can be collected again, crops picked too early and other rules of a game that only its author knows are still not found.
+- Tested without Roblox Studio.
+
 ## 0.21.0
 
 Fixes from building a real game with both plugins. Update RoCore to 0.10.0 at the same time.

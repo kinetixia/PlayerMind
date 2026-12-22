@@ -1,4 +1,4 @@
-import type { Token } from "../luau/lexer.js";
+import { beforeValue, type Token } from "../luau/lexer.js";
 
 import { declarations } from "./declarations.js";
 
@@ -78,7 +78,7 @@ export function callbackFacts(input: Token[], property: RegExp) {
         }
       }
       scopes.push([]);
-    } else if (v === "if" && ["=", "return", "(", ",", "{", "and", "or"].includes(prev)) expressions++;
+    } else if (v === "if" && beforeValue.has(prev)) expressions++;
     else if (expressions && v === "else") expressions--;
     else if (v === "do" || v === "repeat" || (v === "then" && !expressions)) scopes.push([]);
     else if (v === "end" || v === "until" || ((v === "else" || v === "elseif") && !expressions)) {

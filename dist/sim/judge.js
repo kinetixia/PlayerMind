@@ -4,8 +4,8 @@
 import { createHash } from "node:crypto";
 const WHEN = {
     start: "when the server starts", join: "when a player joins", play: "while a player tries the game", measure: "while a player stands still",
-    wait: "after two minutes in the game", second: "with a second player in the server", respawn: "after the player dies", return: "when the player leaves and comes back",
-    outage: "while Roblox's data stores are down", cycles: "when players join and leave", attack: "when a remote message arrives", close: "when the server shuts down",
+    wait: "after two minutes in the game", again: "while a player keeps playing", second: "with a second player in the server", respawn: "after the player dies", return: "when the player leaves and comes back",
+    outage: "while Roblox's data stores are down", cycles: "when players join and leave", early: "when a purchase arrives while the player is loading", attack: "when a remote message arrives", close: "when the server shuts down",
 };
 const names = { button: "pressing", text: "typing in", prompt: "using", click: "clicking", touch: "touching", tool: "using", action: "using the action", key: "pressing", chat: "saying", purchase: "buying product", receipt: "buying product" };
 const short = (s) => s.replace(/^Players\.[^.]+\.(PlayerGui|Backpack|Character)\./, "");
@@ -17,6 +17,33 @@ function action(a) {
 }
 const at = (place) => { const m = /^(.*):(\d+)$/.exec(place ?? ""); return m ? [m[1], Number(m[2])] : [place ?? "?", 1]; };
 const quote = (n) => typeof n === "number" ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(n);
+function childrenOf(world, full) {
+    let list = world.tree;
+    for (const n of full.split(".")) {
+        const next = list.find((x) => x.n === n);
+        if (!next)
+            return [];
+        list = next.k ?? [];
+    }
+    return list.map((x) => x.n);
+}
+/** One letter too many, too few, wrong or swapped. Names that differ in a number are different things. */
+function closest(name, all) {
+    if (name.length < 4 || all.includes(name))
+        return undefined;
+    const one = (a, b) => {
+        if (a.toLowerCase() === b.toLowerCase())
+            return true;
+        if (a.replace(/\d+/g, "") === b.replace(/\d+/g, ""))
+            return false;
+        let i = 0;
+        while (i < a.length && a[i] === b[i])
+            i++;
+        const x = a.slice(i), y = b.slice(i);
+        return x.slice(1) === y || x === y.slice(1) || x.slice(1) === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+    };
+    return all.find((x) => x.length >= 4 && one(name, x));
+}
 export function placeOf(world, script, line, label) {
     return { file: world.files.get(script) ?? script, line: Math.max(1, line), script, ...(label ? { label } : {}) };
 }
@@ -119,7 +146,8 @@ export function judge(raw, world) {
             continue;
         }
         // A script waiting on a character that is gone waits for nothing the game still needs.
-        if (["respawn", "attack", "close"].includes(s.phase))
+        // While loading fails or takes long, waiting is right: the game may be about to try again or to kick.
+        if (["respawn", "attack", "close", "outage", "early"].includes(s.phase))
             continue;
         add({ kind: "stuck", id: s.name, side: side(s.side), at: place(s.place), title: `Waits forever for ${s.name}`, detail: `${where} never gets a child called ${s.name}. Nothing after this line runs.`, fix: `Check the name and the place. If ${s.name} is optional, give WaitForChild a time limit and handle nil.`, severity: "high", certainty: s.hard ? "possible" : world.partial ? "likely" : "sure" });
     }
@@ -140,6 +168,18 @@ export function judge(raw, world) {
     }
     for (const x of raw.spam)
         add({ kind: "spam", id: `${x.remote} ${x.stat}`, side: "server", at: place(x.at), title: `${short(x.remote)} pays for every message, however fast they come`, detail: `One message gave ${quote(x.one)} ${label(x.stat)}. Thirty at once gave ${quote(x.thirty)}.`, fix: "Remember when each player was last paid with os.clock() and ignore messages that come too soon.", severity: "medium", certainty: "sure" });
+    // Something the project doesn't have can still be in the place. A neighbour with almost the same name makes that unlikely.
+    for (const [full, where] of Object.entries(raw.missing)) {
+        const cut = full.lastIndexOf("."), name = full.slice(cut + 1), twin = cut > 0 ? closest(name, childrenOf(world, full.slice(0, cut))) : undefined;
+        if (twin)
+            add({ kind: "misspelled", id: full, side: /^Starter|^ReplicatedFirst/.test(where) ? "client" : "server", at: place(where), title: `${full.slice(0, cut)} has no ${name}, but it has ${twin}`, detail: `The script asks for ${name}. The project only holds ${twin} there. If ${name} doesn't exist in the place either, the script stops at this line.`, fix: `Write ${twin}, if that is what was meant.`, severity: "medium", certainty: "likely" });
+    }
+    // The player only did what the game offers, so a balance below zero means that nobody asked for the money.
+    for (const a of raw.actions)
+        if (a.kind !== "receipt")
+            for (const [stat, [from, to]] of Object.entries(a.changed ?? {}))
+                if (from >= 0 && to < 0 && stat.startsWith("leaderstats.") && !out.some((p) => p.kind === "below-zero"))
+                    add({ kind: "below-zero", id: stat, side: "server", at: place(a.at), title: `${label(stat)} falls below zero, so the player gets something without paying`, detail: `The player had ${quote(from)} ${label(stat)}, used ${short(a.name)}, and had ${quote(to)} afterwards. Nothing was cheated.`, fix: "On the server, compare the balance with the price first and stop when it isn't enough.", severity: "high", certainty: "likely" });
     for (const a of raw.actions)
         if (a.kind === "receipt") {
             const granted = /PurchaseGranted/.test(a.answer ?? "");
@@ -150,6 +190,22 @@ export function judge(raw, world) {
         }
     if (raw.noReceipt)
         add({ kind: "no-receipt", id: "", side: "server", at: place(raw.noReceipt), title: "Players can pay for a product and get nothing", detail: "The game offers a developer product, but no script set MarketplaceService.ProcessReceipt during the run.", fix: "Set ProcessReceipt in one server script and give the item there.", severity: "high", certainty: Object.keys(raw.missing).length || world.partial ? "possible" : "likely" });
+    if (raw.unsavable) {
+        const what = /Cannot store (.+?) in data store/.exec(raw.unsavable.why)?.[1] ?? "a value";
+        add({ kind: "unsavable", id: what, side: "server", at: place(raw.unsavable.at), title: `This save fails every time: ${what} can't be stored`, detail: `The game tried to save a table that holds ${what === "Dictionary" ? "a table with keys that are neither text nor numbers" : what}. ${raw.unsavable.store} refuses the whole save, so the player's progress is lost.`, fix: "Save only numbers, texts, true or false and plain tables of them. Keep players, parts, positions and other objects in a table of their own.", severity: "critical", certainty: "sure" });
+    }
+    if (raw.early)
+        add({ kind: "receipt-lost", id: raw.early.name, side: "server", at: place(raw.early.at), title: `Product ${raw.early.name} can be paid for and never given`, detail: "The purchase arrived right after the player joined, before their data was loaded. ProcessReceipt answered PurchaseGranted, but the player got nothing, and Roblox doesn't ask again.", fix: "Return Enum.ProductPurchaseDecision.NotProcessedYet while the player or their data isn't there. Roblox then repeats the purchase at the next visit.", severity: "high", certainty: "sure" });
+    if (raw.locked)
+        add({ kind: "locked-out", id: "", side: "server", at: raw.locked === "?" ? undefined : place(raw.locked), title: "A player who leaves and comes back is kicked", detail: "The data stores worked the whole time. The player left, joined again a few seconds later and was kicked.", fix: "If the save has a lock, give it back in the last save when the player leaves, and clear it completely.", severity: "high", certainty: Object.keys(raw.missing).length ? "likely" : "sure" });
+    if (raw.tags && !world.partial)
+        for (const [tag, where] of Object.entries(raw.tags.asked)) {
+            if (raw.tags.present.includes(tag))
+                continue;
+            const near = raw.tags.present.find((t) => !(t in raw.tags.asked) && close(t, tag));
+            if (near)
+                add({ kind: "unknown-tag", id: tag, side: "server", at: place(where), title: `Nothing in the game has the tag ${tag}`, detail: `The place has objects tagged ${near}, and no script asks for that tag. Everything this code does for tagged objects never happens.`, fix: `Did you mean ${near}?`, severity: "high", certainty: "likely" });
+        }
     if (raw.outage)
         for (const l of wiped(raw.outage)) {
             const p = l.proof;
@@ -164,11 +220,26 @@ export function judge(raw, world) {
             });
         }
     const b = raw.back;
-    if (b?.stores && !b.saved) {
-        const gone = Object.keys(b.had).filter((k) => k.startsWith("leaderstats.") && b.had[k] - (b.has[k] ?? 0) >= 4000);
-        const changedByPlay = raw.actions.some((a) => a.changed && gone.some((k) => a.changed[k]));
-        if (gone.length)
-            add({ kind: "not-saved", id: "", side: "server", title: `${gone.map(label).join(" and ")} ${gone.length > 1 ? "are" : "is"} lost when a player leaves`, detail: `The player left with ${quote(b.had[gone[0]])} ${label(gone[0])} and came back with ${quote(b.has[gone[0]] ?? 0)}. The game opened a data store, but nothing was saved when the player left.`, fix: "Save in Players.PlayerRemoving and in game:BindToClose.", severity: "critical", certainty: b.ever === 0 && changedByPlay && !Object.keys(raw.missing).length ? "sure" : "possible" });
+    if (b?.stores) {
+        const late = !(b.leaving ?? b.saved), fix = "Save in Players.PlayerRemoving and in game:BindToClose.", missing = Object.keys(raw.missing).length;
+        // What the player really earned counts more than what the simulator put there. An older amount that
+        // comes back is proof. A number that starts at zero again can also belong to one round only.
+        const fell = Object.keys(b.before).filter((k) => k.startsWith("leaderstats.") && b.has[k] !== undefined && b.before[k] > b.has[k]);
+        const saved = (k) => b.has[k] > 0 && b.has[k] !== raw.fresh?.[k];
+        const older = fell.find(saved), k = older ?? (late && !b.saved ? fell[0] : undefined);
+        // Money that was spent since the last save comes back too: the amount is an old one, only higher.
+        const stale = late && !k ? Object.keys(b.before).find((x) => x.startsWith("leaderstats.") && b.has[x] !== b.before[x] && saved(x) && b.had[x] - b.has[x] >= 4000) : undefined;
+        if (k)
+            add({ kind: "not-saved", id: "", side: "server", title: `${label(k)} earned since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[k])} ${label(k)} and came back with ${quote(b.has[k])}. ${late ? "Nothing was saved when the player left." : "The save at leaving didn't hold the newest amount."}`, fix, severity: "critical", certainty: missing ? "possible" : older ? "sure" : "likely" });
+        else if (stale)
+            add({ kind: "not-saved", id: "", side: "server", title: `What happened to ${label(stale)} since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[stale])} ${label(stale)} and came back with ${quote(b.has[stale])}, an amount from an earlier save. Nothing was saved when the player left.`, fix, severity: "critical", certainty: missing ? "possible" : "likely" });
+        // A save of the minute that comes later belongs to somebody else: this player is gone.
+        else if (late) {
+            const gone = Object.keys(b.had).filter((k) => k.startsWith("leaderstats.") && b.had[k] - (b.has[k] ?? 0) >= 4000);
+            const changedByPlay = raw.actions.some((a) => a.changed && gone.some((k) => a.changed[k]));
+            if (gone.length)
+                add({ kind: "not-saved", id: "", side: "server", title: `${gone.map(label).join(" and ")} ${gone.length > 1 ? "are" : "is"} lost when a player leaves`, detail: `The player left with ${quote(b.had[gone[0]])} ${label(gone[0])} and came back with ${quote(b.has[gone[0]] ?? 0)}. The game opened a data store, but nothing was saved when the player left.`, fix, severity: "critical", certainty: b.ever === 0 && changedByPlay && !missing ? "sure" : "possible" });
+        }
     }
     for (const [set, word, per] of [["respawn", "respawn", "each time a player dies"], ["visit", "visit", "for every player who came and left"]]) {
         const s = raw.snapshots.filter((x) => x.name.startsWith(set + " ") || x.name === `quiet ${word}s` || x.name === `before ${word}s`);
@@ -191,6 +262,22 @@ export function judge(raw, world) {
             }
         }
     }
+    // What stays after every single round of playing. A game may build on purpose, so this is never certain.
+    // Something with a pause of its own happens in every second or third round only.
+    const rounds = raw.snapshots.filter((x) => x.name.startsWith("round "));
+    if (rounds.length >= 5)
+        for (const what of ["connections", "waiting", "instances"])
+            for (const key of Object.keys(rounds.at(-1)[what])) {
+                const n = rounds.map((x) => x[what][key] ?? 0), steps = n.slice(1).map((v, i) => v - n[i]);
+                const grew = steps.filter((d) => d > 0).length, more = Math.round((n.at(-1) - n[0]) / grew * 10) / 10;
+                if (grew < 3 || steps.some((d) => d < 0) || steps.slice(-3).every((d) => !d) || more < (what === "instances" ? 5 : 1))
+                    continue;
+                const noun = { connections: "event connections", waiting: "running loops or waiting threads", instances: "instances" }[what], bar = key.indexOf("|"), spot = place(key.slice(bar + 1));
+                if (out.some((p) => p.kind === "leak" && p.at?.file === spot.file && p.at.line === spot.line))
+                    continue;
+                add({ kind: "leak", id: what + " round", side: side(key.slice(0, bar)), at: spot, title: `${more} more ${noun} stay behind each time the player does the same things again`, detail: `${n.join(", ")} after ${n.length} rounds of playing. ${key.startsWith("client") ? "The player's game" : "The server"} gets slower the longer it runs.`,
+                    fix: what === "instances" ? "Destroy what is no longer needed, for example with Debris:AddItem, or use the old ones again. If the game builds these on purpose, set a limit." : what === "waiting" ? "Let the loop end when its job is done." : "Disconnect the connection when its job is done, or connect once outside this function.", severity: more >= 20 || what !== "instances" ? "medium" : "low", certainty: "likely" });
+            }
     // When a server script fell over at the start, everything that waits for it is a result, not a cause.
     if (out.some((p) => p.side === "server" && p.certainty === "sure" && (p.kind === "syntax" || p.kind === "error" && early.has(p.key))))
         for (const p of out)
@@ -201,6 +288,15 @@ export function judge(raw, world) {
             }
     const rank = { critical: 0, high: 1, medium: 2, low: 3 }, trust = { sure: 0, likely: 1, possible: 2 };
     return out.sort((x, y) => trust[x.certainty] - trust[y.certainty] || rank[x.severity] - rank[y.severity] || x.key.localeCompare(y.key));
+}
+/** At most two letters apart, and not a short word. */
+function close(a, b) {
+    if (Math.abs(a.length - b.length) > 2 || Math.min(a.length, b.length) < 4 || a.length > 60 || b.length > 60)
+        return false;
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++)
+        row = row.reduce((r, _, j) => [...r, j ? Math.min(r[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1].toLowerCase() === b[j - 1].toLowerCase() ? 0 : 1)) : i], []);
+    return row.at(-1) <= 2;
 }
 const side = (s) => s === "client" ? "client" : "server";
 const label = (stat) => stat.replace(/^leaderstats\./, "").replace(/^@/, "the attribute ");

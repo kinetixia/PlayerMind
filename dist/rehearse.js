@@ -2,7 +2,7 @@
 // reading the code showed. It needs no Studio and starts by itself wherever findings are used.
 import { Engine, EngineError } from "./engine.js";
 import { SIMULATED } from "./report/verdict.js";
-import { coverage, limits, rehearse, story } from "./sim/index.js";
+import { coverage, limits, rehearse, story, tried } from "./sim/index.js";
 import { looseWorld, PlaceError } from "./sim/place.js";
 import { session } from "./studio/project.js";
 import { shortId } from "./util/hash.js";
@@ -13,20 +13,26 @@ const KINDS = {
     "no-handler": { rule: "run/never-answered", category: "dead-end", scenario: "session-flow", profiles: ["first-time", "casual"], twins: ["reference/remote-never-handled"] },
     "store-error": { rule: "run/data-store-error", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/unprotected-datastore-call"] },
     "data-loss": { rule: "run/data-wiped", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: [] },
-    "not-saved": { rule: "run/progress-not-saved", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/no-save-on-leave", "data/loaded-never-saved"] },
+    misspelled: { rule: "run/name-not-found", category: "broken-reference", scenario: "session-flow", profiles: ["first-time", "casual"], twins: ["reference/remote-never-handled"] },
+    "below-zero": { rule: "run/balance-below-zero", category: "integrity", scenario: "session-flow", profiles: ["optimizer", "casual"], twins: ["logic/refusal-ignored"] },
+    "not-saved": { rule: "run/progress-not-saved", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/no-save-on-leave", "data/loaded-never-saved", "data/loaded-not-saved"] },
     exploit: { rule: "run/exploit", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: ["integrity/client-decides-trusted-value", "integrity/client-number-out-of-range", "integrity/unvalidated-remote-write", "integrity/nan-passes-guard"] },
     "other-player": { rule: "run/changes-other-player", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: ["integrity/client-chosen-target"] },
     spam: { rule: "run/paid-per-message", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: ["integrity/reward-remote-no-cooldown"] },
     "receipt-twice": { rule: "run/purchase-paid-twice", category: "integrity", scenario: "session-flow", profiles: ["collector"], twins: [] },
     "receipt-refused": { rule: "run/purchase-repeats", category: "integrity", scenario: "session-flow", profiles: ["collector"], twins: [] },
     "no-receipt": { rule: "run/purchase-without-item", category: "broken-mechanic", scenario: "shop", profiles: ["collector"], twins: ["monetization/product-without-receipt"] },
+    unsavable: { rule: "run/save-refused", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: [] },
+    "receipt-lost": { rule: "run/purchase-lost", category: "integrity", scenario: "session-flow", profiles: ["collector"], twins: [] },
+    "locked-out": { rule: "run/locked-out", category: "dead-end", scenario: "session-flow", profiles: ["progression", "casual"], twins: [] },
+    "unknown-tag": { rule: "run/unknown-tag", category: "broken-reference", scenario: "session-flow", profiles: ["first-time", "casual"], twins: [] },
     "bad-input": { rule: "run/breaks-on-bad-input", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: [] },
     leak: { rule: "run/leak", category: "performance", scenario: "session-flow", profiles: ["social", "casual"], twins: [] },
 };
 export const LABELS = {
     syntax: "script that doesn't compile", error: "script error", stuck: "endless wait", "no-handler": "unanswered call", "store-error": "unprotected data store call",
     "data-loss": "wiped save", "not-saved": "lost progress", exploit: "working exploit", "other-player": "change to another player", spam: "unlimited reward",
-    "receipt-twice": "purchase paid twice", "receipt-refused": "repeating purchase", "no-receipt": "purchase without item", "bad-input": "crash on bad input", leak: "leak",
+    "receipt-twice": "purchase paid twice", "receipt-refused": "repeating purchase", "no-receipt": "purchase without item", unsavable: "save that always fails", "receipt-lost": "purchase that gets lost", "locked-out": "locked-out player", "unknown-tag": "tag that nothing has", misspelled: "misspelled name", "below-zero": "purchase without money", "bad-input": "crash on bad input", leak: "leak",
 };
 const LIMITS = "The game's own code ran in PlayerMind's simulated Roblox, not in Studio. Physics, animation and rendering are only roughly there.";
 const RETEST = "/playermind:play rehearse";
@@ -121,6 +127,6 @@ export async function opRehearse(root, o = {}) {
             ...(c.dark.length ? [`Never ran: ${c.dark.slice(0, 8).join(", ")}${c.dark.length > 8 ? ` and ${c.dark.length - 8} more` : ""}.`] : []),
             "", "## Limits", LIMITS, ...limits(raw, world),
         ].join("\n"),
-        data: { problems: show, hidden, coverage: c, seconds: raw.wall / 1000, minutes: raw.time / 60, actions: raw.actions.length, phases: raw.phases, reused: r.reused, gone: gone.length, from: world.from, limits: limits(raw, world) },
+        data: { problems: show, hidden, coverage: c, seconds: raw.wall / 1000, minutes: raw.time / 60, actions: tried(raw), phases: raw.phases, reused: r.reused, gone: gone.length, from: world.from, limits: limits(raw, world) },
     };
 }

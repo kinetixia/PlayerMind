@@ -240,5 +240,97 @@ test("the packed simulator is the one in sim/, and RoCore carries the same", asy
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
   // Change it together with test/rehearse.test.mjs in RoCore.
-  assert.equal(h.digest("hex").slice(0, 16), "3354f8588c788b5f");
+  assert.equal(h.digest("hex").slice(0, 16), "9256c1f40cdd5167");
+});
+
+/** What a run of these scripts reports. */
+async function played(scripts: { path: string; side: "client" | "server" | "module"; text: string }[]): Promise<Problem[]> {
+  const world = looseWorld(scripts);
+  return judge(await runWorld(world), world);
+}
+const STATS = `
+local store = game:GetService("DataStoreService"):GetDataStore("A")
+game.Players.PlayerAdded:Connect(function(player)
+	local f = Instance.new("Folder") f.Name = "leaderstats"
+	local c = Instance.new("IntValue") c.Name = "Coins" c.Value = 50 c.Parent = f
+	f.Parent = player
+end)
+local remote = Instance.new("RemoteEvent") remote.Name = "Buy" remote.Parent = game.ReplicatedStorage
+`;
+const BUTTONS = `
+local gui = Instance.new("ScreenGui") gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+for i, id in { "A", "B", "C" } do
+	local b = Instance.new("TextButton") b.Name = id b.Size = UDim2.fromOffset(80, 40) b.Position = UDim2.fromOffset(100 * i, 100) b.Parent = gui
+	b.Activated:Connect(function() game.ReplicatedStorage:WaitForChild("Buy"):FireServer(id) end)
+end`;
+const client = { path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client" as const, text: BUTTONS };
+
+test("a purchase that nobody has to pay for shows as a balance below zero", async () => {
+  const shop = (check: string) => [{ path: "ServerScriptService.Main", side: "server" as const, text: STATS + `remote.OnServerEvent:Connect(function(player)
+	local coins = player.leaderstats.Coins
+	${check}
+	coins.Value -= 40
+end)` }, client];
+  assert.ok((await played(shop(""))).some((p) => p.kind === "below-zero"));
+  assert.ok(!(await played(shop("if coins.Value < 40 then return end"))).some((p) => p.kind === "below-zero"));
+});
+
+test("of several choices each one is used for a while, so the last doesn't hide the others", async () => {
+  const raw = await runWorld(looseWorld([{ path: "ServerScriptService.Main", side: "server", text: STATS + `
+local chosen = {}
+remote.OnServerEvent:Connect(function(player, id) chosen[player] = id end)
+local pad = Instance.new("Part") pad.Name = "Pad" pad.Anchored = true pad.Size = Vector3.new(8, 1, 8) pad.Position = Vector3.new(20, 1, 0) pad.Parent = workspace
+local click = Instance.new("ClickDetector") click.Parent = pad
+click.MouseClick:Connect(function(player)
+	if chosen[player] == "A" then error("reached with A") end
+end)` }, client]));
+  assert.match(said(raw), /reached with A/);
+});
+
+test("waiting while a load fails is not a dead end", async () => {
+  const text = `
+local store = game:GetService("DataStoreService"):GetDataStore("A")
+game.Players.PlayerAdded:Connect(function(player)
+	local ok
+	for i = 1, 3 do ok = pcall(store.GetAsync, store, player.UserId) if ok then break end task.wait(i) end
+	if not ok then player:Kick("later") return end
+	local f = Instance.new("Folder") f.Name = "leaderstats" f.Parent = player
+end)`;
+  const ui = (name: string) => ({ path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client" as const, text: `game.Players.LocalPlayer:WaitForChild("${name}")` });
+  assert.ok(!(await played([{ path: "ServerScriptService.Main", side: "server", text }, ui("leaderstats")])).some((p) => p.kind === "stuck"));
+  assert.ok((await played([{ path: "ServerScriptService.Main", side: "server", text }, ui("leaderstat")])).some((p) => p.kind === "stuck"));
+});
+
+test("numbers that start over at every visit are not a lost save, an old amount is", async () => {
+  const game = (keep: string, leave: string) => [{ path: "ServerScriptService.Main", side: "server" as const, text: `
+local store = game:GetService("DataStoreService"):GetDataStore("A")
+local remote = Instance.new("RemoteEvent") remote.Name = "Buy" remote.Parent = game.ReplicatedStorage
+local function save(player) pcall(store.SetAsync, store, player.UserId, { Coins = player.leaderstats.Coins.Value, Joined = 1 }) end
+game.Players.PlayerAdded:Connect(function(player)
+	local _, saved = pcall(store.GetAsync, store, player.UserId)
+	local f = Instance.new("Folder") f.Name = "leaderstats"
+	local c = Instance.new("IntValue") c.Name = "Coins" c.Value = ${keep} c.Parent = f
+	f.Parent = player
+	while player.Parent do task.wait(50) save(player) end
+end)
+${leave}
+remote.OnServerEvent:Connect(function(player) player.leaderstats.Coins.Value += 10 end)` }, client];
+  const lost = async (keep: string, leave: string) => (await played(game(keep, leave))).filter((p) => p.kind === "not-saved" && p.certainty !== "possible");
+  const leave = "game.Players.PlayerRemoving:Connect(save)";
+  assert.deepEqual(await lost("50", leave), [], "coins of one round");
+  assert.deepEqual(await lost("saved and saved.Coins or 50", leave), []);
+  assert.equal((await lost("saved and saved.Coins or 50", "")).length, 1);
+});
+
+test("a map beside a project one folder down belongs to it", async () => {
+  const root = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "pm-beside-"));
+  await write(root, "game/default.project.json", JSON.stringify({ name: "g", tree: { $className: "DataModel", ReplicatedStorage: { Remotes: { $className: "Folder", Gift: { $className: "RemoteEvent" } } }, ServerScriptService: { $path: "src" } } }));
+  await write(root, "game/src/Main.server.luau", "game.ReplicatedStorage.Remotes.Gifts:FireAllClients()");
+  await fs.writeFile(path.join(root, "game/Map.rbxl"), rbxl("print(1)"));
+  const world = await readWorld(root);
+  assert.ok(world.from.includes("game/Map.rbxl"));
+  await fs.rm(path.join(root, "game/Map.rbxl"));
+  const alone = await readWorld(root), p = judge(await runWorld(alone), alone).find((x) => x.kind === "misspelled");
+  assert.match(p!.title, /has no Gifts, but it has Gift/);
+  assert.equal(p!.certainty, "likely");
 });

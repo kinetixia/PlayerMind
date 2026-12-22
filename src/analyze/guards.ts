@@ -69,7 +69,9 @@ export function writeGuards(body: Token[], player: string | undefined) {
       // A type may stand between the name and its value.
       let q=i+1;
       if (v(q)===":") while (q<body.length && body[q]!.line===body[i]!.line && v(q)!=="=") q++;
-      if (v(q)==="=" && body[q+1]?.type==="name") {
+      // local seed = type(id) == "string" and Seeds[id]
+      if (v(q)==="=" && ["type","typeof"].includes(v(q+1)) && v(q+2)==="(" && v(q+4)===")" && v(q+5)==="==" && body[q+6]?.type==="string" && v(q+7)==="and") q+=7;
+      if ((v(q)==="=" || v(q)==="and") && body[q+1]?.type==="name") {
         const p=access(q+1), next=body[p.end];
         // Anything that goes on, such as "or Default", makes it another value.
         const ends=!next || next.type==="name" || next.type==="keyword" && !["and","or"].includes(next.value) || [";","::"].includes(v(p.end));

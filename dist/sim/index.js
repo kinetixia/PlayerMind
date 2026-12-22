@@ -113,10 +113,11 @@ export function coverage(raw) {
     }
     return { percent: total ? Math.round(hit / total * 100) : 0, hit, total, dark: [...new Set([...dark, ...raw.never])] };
 }
-const said = { join: "joined", play: "tried everything in reach", wait: "waited", second: "met a second player", respawn: "died and came back", return: "left and returned", outage: "lived through a data store failure", attack: "sent changed remote messages", close: "saw the server close" };
+const said = { join: "joined", play: "tried everything in reach", wait: "waited", again: "kept playing", second: "met a second player", respawn: "died and came back", return: "left and returned", outage: "lived through a data store failure", early: "bought something while still loading", attack: "sent changed remote messages", close: "saw the server close" };
+export const tried = (raw) => raw.actions.filter((a) => !a.round).length;
 /** What the simulated player did, in one sentence. */
 export function story(raw) {
-    const did = raw.phases.filter((p) => !p.stopped && said[p.name]).map((p) => p.name === "play" ? raw.actions.length ? `tried ${raw.actions.length} thing${raw.actions.length === 1 ? "" : "s"}` : "found nothing to press or touch" : said[p.name]);
+    const did = raw.phases.filter((p) => !p.stopped && said[p.name]).map((p) => p.name === "play" ? tried(raw) ? `tried ${tried(raw)} thing${tried(raw) === 1 ? "" : "s"}` : "found nothing to press or touch" : said[p.name]);
     const minutes = Math.round(raw.time / 60 * 10) / 10;
     return `A simulated player ${did.length > 1 ? did.slice(0, -1).join(", ") + " and " + did.at(-1) : did[0] ?? "never got into the game"}. ${minutes} minutes of play in ${(raw.wall / 1000).toFixed(1)} s.${raw.timeout ? ` Stopped during "${raw.timeout}", because the time was up.` : ""}`;
 }
@@ -134,6 +135,8 @@ export function limits(raw, world) {
     const own = raw.errors.filter((e) => !e.frames.length && !e.from).length;
     if (own)
         out.push(`The simulator had ${own} error${own === 1 ? "" : "s"} of its own.`);
+    if (raw.missed.length)
+        out.push(`Never pressed, because it never got onto the screen: ${raw.missed.slice(0, 6).map((n) => n.replace(/^Players\.[^.]+\.PlayerGui\./, "")).join(", ")}${raw.missed.length > 6 ? ` and ${raw.missed.length - 6} more` : ""}.`);
     if (raw.moreToTry)
         out.push("There was more to try than one run allows.");
     return [...out, ...world.notes.slice(0, 5)];

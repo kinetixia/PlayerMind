@@ -122,7 +122,14 @@ local function traffic(self, way, args, times)
 			s = {}
 			R.seenArgs[self] = s
 		end
-		if #s < 6 then
+		-- One remote can carry many requests, each with its name first. Every name gets a place.
+		local name, same = if type(args[1]) == "string" then args[1] else "", 0
+		for _, a in s do
+			if (if type(a[1]) == "string" then a[1] else "") == name then
+				same += 1
+			end
+		end
+		if #s < (if name == "" then 6 else 24) and same < 6 then
 			table.insert(s, args)
 		end
 	end
@@ -1237,7 +1244,15 @@ local function store(s, key)
 end
 local function saved(s, key, v)
 	local old = s.__data[key]
-	s.__data[key] = storable(v, {})
+	local ok, clean = pcall(storable, v, {})
+	if not ok then
+		-- Games wrap saving in pcall, so nobody would hear that this can never be saved.
+		if not R.attacking and not R.unsavable and R.metUnknown() ~= "hard" then
+			R.unsavable = { store = s.__p.Name, at = where(), why = tostring(clean) }
+		end
+		error(clean, 0)
+	end
+	s.__data[key] = clean
 	table.insert(R.saves, { store = s.__p.Name, key = key, phase = R.phase, place = where(), at = R.time, old = old, value = s.__data[key], hard = R.metUnknown() == "hard" or nil })
 end
 local keyInfo = R.record("DataStoreKeyInfo", { "Version", "CreatedTime", "UpdatedTime" }, { GetUserIds = function()
@@ -1634,7 +1649,15 @@ local function tagged(x, tag, added)
 	end
 end
 R.tagged = tagged
+-- Which tags the game looks for, and where.
+R.askedTags = {}
+local function asked(tag)
+	if type(tag) == "string" and not R.askedTags[tag] then
+		R.askedTags[tag] = where()
+	end
+end
 function cs.GetTagged(s, tag)
+	asked(tag)
 	local out = {}
 	for _, x in tags[text(tag, 1, "GetTagged") or "?"] or {} do
 		if not x.__d and (not x.__o or x.__o == R.side) and R.inside(x, R.game, R.side) then
@@ -1648,6 +1671,7 @@ function cs.GetTagged(s, tag)
 	return out
 end
 function cs.GetInstanceAddedSignal(s, tag)
+	asked(tag)
 	return sig(s, "+" .. tostring(tag))
 end
 function cs.GetInstanceRemovedSignal(s, tag)

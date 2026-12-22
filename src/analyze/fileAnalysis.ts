@@ -9,6 +9,7 @@ import { callbackFacts } from "./callbacks.js";
 import { tokenize, Token, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten, LuauValue } from "../luau/table.js";
 import { parseLuau } from "../luau/ast.js";
+import { readHalves, type Halves } from "./halves.js";
 import { findSlips, type Slip } from "./slips.js";
 import { readLifecycle, type LifecycleFacts } from "./lifecycle.js";
 import type { ReceiptEvidence, Mechanic, MechanicKind, Confidence, EpistemicStatus, SourceRef } from "../types.js";
@@ -162,6 +163,7 @@ export interface FileFacts extends LifecycleFacts {
   strings: string[];
   /** code that can't do what it says, found with resolved scopes */
   slips?: Slip[];
+  halves?: Halves;
 }
 
 export interface FileAnalysis {
@@ -183,7 +185,7 @@ const PROGRESS_STAT = /^(stage|level|lvl|wins?|kills?|rebirths?|xp|exp|eggs? ?ha
 const KEYWORD_KINDS: { re: RegExp; kind: MechanicKind; label: string }[] = [
   { re: /checkpoint|respawnlocation|spawnlocation/i, kind: "checkpoint", label: "checkpoints" },
   { re: /\b(kill ?brick|lava|killpart|deadly)\b|killbrick|killpart/i, kind: "hazard", label: "hazards" },
-  { re: /intermission|round(s|state|status|time|length)?\b|^round/i, kind: "round", label: "round loop" },
+  { re: /intermission|round(s|state|status|time|length)?\b|^round(?!ed|ing|corner|to|up|down|num|decimal)/i, kind: "round", label: "round loop" },
   { re: /\bteams?\b|^teams$/i, kind: "team", label: "teams" },
   { re: /^(buy|purchase)|shop|merchant|storefront|^vendor/i, kind: "shop", label: "shop" },
   { re: /upgrade|rebirth|multiplier/i, kind: "upgrade", label: "upgrades" },
@@ -191,7 +193,7 @@ const KEYWORD_KINDS: { re: RegExp; kind: MechanicKind; label: string }[] = [
   { re: /\bpets?\b|^pets?|pets?$/i, kind: "pet", label: "pets" },
   { re: /\beggs?\b|^eggs?|hatch/i, kind: "egg", label: "eggs / hatching" },
   { re: /island|zone|world\d|area\d|portal/i, kind: "zone", label: "zones / islands" },
-  { re: /[Qq]uest|(^|_)[Mm]issions?|Mission|[Oo]bjective|[Aa]chievement/, kind: "quest", label: "quests" },
+  { re: /(?<![Rr]e)[Qq]uest(?!ion)|(^|_)[Mm]issions?|Mission|[Oo]bjective|[Aa]chievement/, kind: "quest", label: "quests" },
   { re: /tutorial|onboard|hint|guide ?arrow|walkthrough|firsttime|first_time|newplayer/i, kind: "tutorial", label: "tutorial / hints" },
   { re: /dropper|conveyor|collector|oreprocessor/i, kind: "tycoon-dropper", label: "droppers / collectors" },
   { re: /tycoon|plot|claim ?pad|ownership/i, kind: "tycoon-button", label: "tycoon plots / buttons" },
@@ -379,6 +381,8 @@ function calleeOfArgument(toks: Token[], k: number): string | null {
         continue;
       }
       if (!isOp(t, "(")) return null; // inside a table constructor, not a call
+      // task.spawn(pcall, function() ... end) calls pcall with the function
+      if ((isName(toks[j + 1], "pcall") || isName(toks[j + 1], "xpcall")) && isOp(toks[j + 2], ",") && k >= j + 2) return toks[j + 1]!.value;
       const callee = toks[j - 1];
       return callee && callee.type === "name" ? callee.value : null;
     }
@@ -625,7 +629,7 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
 
     if ((t.type === "name" || t.type === "string") && /^(?:\w*Sound|SoundId|SoundService|SoundGroup|AudioPlayer|PlaybackLoudness|\w*SFX)$/.test(t.value)) facts.audioSignal = true;
     // keyword notes from identifiers and short strings
-    if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], "."))) noteKeyword(t.value, t.line);
+    if (t.type === "name" && !(t.value === "task" && isOp(toks[i + 1], ".")) && !(t.value === "round" && isOp(toks[i + 1], "("))) noteKeyword(t.value, t.line);
     if (t.type === "string" && t.value.length <= 40) noteKeyword(t.value, t.line);
     if (t.type === "string" && t.value.length > 0 && t.value.length <= 64 && stringSet.size < 5000) stringSet.add(t.value);
     if ((isName(t, "pcall") || isName(t, "xpcall")) && isOp(toks[i + 1], "(") && isName(toks[i + 2])) {
@@ -971,8 +975,10 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     const script = parseLuau(text, raw);
     // Scripts under StarterGui, StarterPack and StarterCharacterScripts start again with every character.
     const persistent = /^(?:StarterPlayer\.StarterPlayerScripts|ReplicatedFirst|ReplicatedStorage)\b/.test(instancePath ?? "");
-    const slips = script ? findSlips(script, { client: scriptType !== "server", persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) }) : [];
+    const slips = script ? findSlips(script, { client: scriptType !== "server", server: scriptType === "server" || /^Server/.test(instancePath ?? ""), persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) }) : [];
     if (slips.length) facts.slips = slips;
+    const halves = readHalves(script, toks);
+    if (halves) facts.halves = halves;
   }
   if (pcallTargets.size) facts.pcallTargets = [...pcallTargets];
   const sites = collectCallSites(toks);
@@ -1630,7 +1636,7 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
     ...(unboundedNumbers.length ? { unboundedNumbers } : {}),
     ...(clientTargets.length ? { clientTargets } : {}),
     ...(nanOpenNumbers.length ? { nanOpenNumbers } : {}),
-    grantsReward,
+    grantsReward: grantsReward && !paysFirst(body),
     ...(params[0] ? { firstParam: params[0], firstParamUse } : {}),
     ...(checksPermission ? { checksPermission } : {}),
     ...(permissionGate ? { permissionGate } : {}),
@@ -1646,6 +1652,23 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
       return r ? { raceWindow: r } : {};
     })(),
   };
+}
+
+/** `if coins.Value < cost then return end ... coins.Value = 0`: the reward is bought, so it can't be had for nothing. */
+function paysFirst(body: Token[]): boolean {
+  const compared = new Set<string>();
+  for (let b = 1; b + 3 < body.length; b++) {
+    if (!isOp(body[b], ".") || !isName(body[b + 1]) || !isName(body[b - 1])) continue;
+    const field = `${body[b - 1]!.value}.${body[b + 1]!.value}`, op = body[b + 2]!, next = body[b + 3]!;
+    if (isComparison(op) || isComparison(body[b - 2]) || (isOp(body[b - 2], ".") && isComparison(body[b - 4]))) compared.add(field);
+    if (!compared.has(field)) continue;
+    if (isOp(op, "-=")) return true;
+    if (!isOp(op, "=")) continue;
+    if (next.type === "number" && !["+", "*"].some((o) => isOp(body[b + 4], o))) return true;
+    if (isName(next, body[b - 1]!.value) && isOp(body[b + 6], "-")) return true;
+    if (isOp(body[b + 4], ".") && isName(body[b + 5], body[b - 1]!.value) && isOp(body[b + 8], "-")) return true;
+  }
+  return false;
 }
 
 const ASYNC_CALLEES = new Set(["spawn", "defer", "delay", "Connect", "ConnectParallel", "Once", "wrap", "create", "SetCallback", "BindToClose", "OnInvoke"]);
@@ -1664,6 +1687,7 @@ function findRaceWindow(body: Token[]): RemoteHandler["raceWindow"] | null {
   const yields: { idx: number; line: number; call: string }[] = [];
   const blocks: string[] = [];
   let inCond = false;
+  const field = (b: number) => `${body[b - 1]!.value}.${body[b + 1]!.value}`;
   for (let b = 0; b < body.length; b++) {
     const t = body[b]!;
     if (t.type === "keyword") {
@@ -1679,9 +1703,8 @@ function findRaceWindow(body: Token[]): RemoteHandler["raceWindow"] | null {
       continue;
     }
     const nested = blocks.includes("function");
-    // a balance read in a condition: coins.Value >= price / Coins.Value < cost
-    if (inCond && !nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1]) && isComparison(body[b + 2])) checks.push({ target: body[b - 1]!.value, idx: b, line: t.line });
-    if (inCond && !nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1]) && isComparison(body[b - 2])) checks.push({ target: body[b - 1]!.value, idx: b, line: t.line });
+    // a balance read in a condition: coins.Value >= price / Coins.Value < cost / profile.Cash < price
+    if (inCond && !nested && isOp(t, ".") && isName(body[b + 1]) && isName(body[b - 1]) && (isComparison(body[b + 2]) || isComparison(body[b - 2]))) checks.push({ target: field(b), idx: b, line: t.line });
     // yields: task.wait(), wait(), anything:SomethingAsync(), :InvokeClient()
     if (!nested && isName(t) && isOp(body[b + 1], "(")) {
       const qualified = isOp(body[b - 1], ".") || isOp(body[b - 1], ":");
@@ -1689,9 +1712,9 @@ function findRaceWindow(body: Token[]): RemoteHandler["raceWindow"] | null {
       if (yieldsHere) yields.push({ idx: b, line: t.line, call: (qualified ? `${body[b - 2]?.value ?? ""}${body[b - 1]!.value}` : "") + t.value });
     }
     // a spend: X.Value -= n  /  X.Value = X.Value - n
-    if (!nested && isOp(t, ".") && isName(body[b + 1], "Value") && isName(body[b - 1])) {
-      const target = body[b - 1]!.value;
-      const spend = isOp(body[b + 2], "-=") || (isOp(body[b + 2], "=") && isName(body[b + 3], target) && isOp(body[b + 4], ".") && isName(body[b + 5], "Value") && isOp(body[b + 6], "-"));
+    if (!nested && isOp(t, ".") && isName(body[b + 1]) && isName(body[b - 1])) {
+      const target = field(b);
+      const spend = isOp(body[b + 2], "-=") || (isOp(body[b + 2], "=") && isName(body[b + 3], body[b - 1]!.value) && isOp(body[b + 4], ".") && isName(body[b + 5], body[b + 1]!.value) && isOp(body[b + 6], "-"));
       if (!spend) continue;
       const check = checks.find((c) => c.target === target && c.idx < b);
       if (!check) continue;

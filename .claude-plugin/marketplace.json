@@ -10,7 +10,7 @@
       "name": "playermind",
       "source": "./",
       "description": "Automatically review Roblox changes, select player journey checks, inspect UI and sound, and verify fixes with local evidence.",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "category": "development"
     }
   ]

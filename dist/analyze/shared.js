@@ -166,6 +166,16 @@ export function readShared(toks, analyze) {
         /** local h = Handlers[action] */
         const picked = new Map();
         const calls = [];
+        /** local h = Handlers[action], also behind a condition: local h = if known then Handlers[action] else nil */
+        const into = (at) => {
+            for (let i = at - 1; i > at - 40 && i > inner.body; i--) {
+                if (op(toks[i], "="))
+                    return name(toks[i - 1]) && word(toks[i - 2], "local") && (i === at - 1 || word(toks[i + 1], "if") || word(toks[at - 1], "and")) ? toks[i - 1].value : undefined;
+                if (op(toks[i], ";") || op(toks[i], "{") || toks[i].type === "keyword" && !["if", "then", "else", "elseif", "and", "or", "not", "nil", "true", "false"].includes(toks[i].value))
+                    return undefined;
+            }
+            return undefined;
+        };
         for (let k = inner.body; k < inner.end; k++) {
             if (op(toks[k], "[") && name(toks[k - 1])) {
                 const path = pathBack(toks, k - 1);
@@ -175,13 +185,15 @@ export function readShared(toks, analyze) {
                 if (!path || toks[k + 1]?.type === "string" || toks[k + 1]?.type === "number")
                     continue;
                 const row = { table: path.text, ...(close === k + 2 && name(toks[k + 1]) ? { key: toks[k + 1].value } : {}) };
-                if (op(toks[path.from - 1], "=") && name(toks[path.from - 2]) && word(toks[path.from - 3], "local"))
-                    picked.set(toks[path.from - 2].value, row);
+                const held = into(path.from);
+                if (held)
+                    picked.set(held, row);
                 let c = close + 1;
                 while (op(toks[c], ".") && name(toks[c + 1]))
                     c += 2;
+                const field = c > close + 1 ? { field: toks[c - 1].value } : {};
                 if (op(toks[c], "(") && passes(c + 1))
-                    calls.push({ target: "", ...row });
+                    calls.push({ target: "", ...row, ...field });
                 else if (CALLERS.has(name(toks[path.from - 2]) ?? "") && op(toks[path.from - 1], "(") && passesLater(path.from - 1))
                     calls.push({ target: "", ...row });
                 continue;
@@ -197,12 +209,12 @@ export function readShared(toks, analyze) {
                 while (op(toks[last + 1], ".") && name(toks[last + 2]))
                     last += 2;
                 if (last + 1 === fn[1] && passesLater(k))
-                    calls.push({ target: toks[fn[0]].value });
+                    calls.push({ target: toks[fn[0]].value, ...(last > fn[0] ? { field: toks[last].value } : {}) });
             }
             else if (passes(k + 1)) {
                 const path = pathBack(toks, k - 1);
                 if (path)
-                    calls.push({ target: toks[path.from].value });
+                    calls.push({ target: toks[path.from].value, ...(path.from < k - 1 ? { field: callee } : {}) });
             }
         }
         function passes(at) {
@@ -230,7 +242,7 @@ export function readShared(toks, analyze) {
                 ...(facts.permissionGate ? { gate: true } : {}), ...(checks ? { checks: true } : {}),
             };
             if (from)
-                dispatches.push({ table: from.table, remote, line, ...wrap });
+                dispatches.push({ table: from.table, remote, line, ...(c.field ? { field: c.field } : {}), ...wrap });
             else
                 reach(c.target, j, line, remote, wrap);
         }
@@ -247,10 +259,11 @@ export function readShared(toks, analyze) {
                         open--;
                     if (pathBack(toks, open - 1)?.text !== d.table)
                         continue;
-                    const value = op(toks[k + 2], "{") ? callArgs(toks, k + 2).flatMap(([a, b]) => { const last = name(toks[b - 1]); return last && (b === a + 1 || op(toks[b - 2], "=")) ? [last] : []; }) : name(toks[k + 2]) && !op(toks[k + 3], ".") && !op(toks[k + 3], "(") ? [toks[k + 2].value] : [];
+                    const value = op(toks[k + 2], "{") ? callArgs(toks, k + 2).flatMap(([a, b]) => { if (d.field && op(toks[a + 1], "=") && name(toks[a]) !== d.field)
+                        return []; const last = name(toks[b - 1]); return last && (b === a + 1 || op(toks[b - 2], "=")) ? [last] : []; }) : name(toks[k + 2]) && !op(toks[k + 3], ".") && !op(toks[k + 3], "(") ? [toks[k + 2].value] : [];
                     for (const v of value)
                         if (f.params.includes(v)) {
-                            const { table: _, remote, line, ...before } = d;
+                            const { table: _, field: _field, remote, line, ...before } = d;
                             add({ fn: f.fn, ...(f.qual ? { qual: f.qual } : {}), line, remote, arg: f.params.indexOf(v), name: Math.max(0, f.params.indexOf(name(toks[open + 1]) ?? "")), ...(remote ? { dispatch: true } : {}), ...before });
                         }
                 }
