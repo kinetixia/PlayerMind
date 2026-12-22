@@ -124,7 +124,7 @@ end
 R.where = where
 
 local function live(ctx)
-	return not (ctx.script and ctx.script.__d) and not (ctx.side.player and ctx.side.left)
+	return not (ctx.script and ctx.script.__d) and not ctx.side.left
 end
 R.live = live
 
@@ -550,8 +550,12 @@ local function count(c, by)
 	local key = side.name .. "|" .. c.ctx.from
 	list[key] = (list[key] or 0) + by
 end
+local signals = setmetatable({}, { __mode = "k" })
+R.signals = signals
 local function signal(name, owner)
-	return setmetatable({ __name = name, __owner = owner, __c = {} }, signalMeta)
+	local s = setmetatable({ __name = name, __owner = owner, __c = {} }, signalMeta)
+	signals[s] = true
+	return s
 end
 R.signal = signal
 local function disconnect(c)
@@ -914,6 +918,25 @@ local function changed(self, name, side)
 	end
 end
 -- Set a property without any checks.
+-- A change on the server goes out to every client, if clients can see the object.
+R.changes = {}
+function R.replicates(x, name)
+	local src, line = host.where()
+	if not src then
+		return
+	end
+	local top = x
+	while top and parentOf(top, SERVER) ~= R.game do
+		top = parentOf(top, SERVER)
+	end
+	if not top or top.__n.name == "ServerStorage" or top.__n.name == "ServerScriptService" then
+		return
+	end
+	local key = src .. ":" .. line
+	local c = R.changes[key] or { n = 0, what = name }
+	R.changes[key] = c
+	c.n += 1
+end
 local function put(self, name, value)
 	local side = R.side
 	if side ~= SERVER and self.__o ~= side then
@@ -929,6 +952,9 @@ local function put(self, name, value)
 	local old = self.__p[name]
 	self.__p[name] = value
 	if old ~= value then
+		if R.measuring == true and side == SERVER then
+			R.replicates(self, name)
+		end
 		if self.__v then
 			-- The server's value replaces what clients had written over it.
 			for _, over in self.__v do
@@ -1202,7 +1228,7 @@ R.member = member
 
 -- The engine's own fields. A missing one is nil and never reaches the game's rules.
 local own = {}
-for _, k in { "__a", "__b", "__d", "__data", "__dead", "__died", "__extra", "__fromStarter", "__goals", "__k", "__made", "__maps", "__n", "__net", "__o", "__p", "__play", "__points", "__q", "__ran", "__s", "__scale", "__side", "__src", "__state", "__t", "__text", "__turn", "__u", "__v", "__waiting", "__walk", "__x" } do
+for _, k in { "__a", "__b", "__by", "__d", "__data", "__dead", "__died", "__extra", "__fromStarter", "__goals", "__k", "__made", "__maps", "__n", "__net", "__o", "__p", "__play", "__points", "__q", "__ran", "__s", "__scale", "__side", "__src", "__state", "__t", "__text", "__turn", "__u", "__v", "__waiting", "__walk", "__x" } do
 	own[k] = true
 end
 -- What the author probably meant: the closest property, method, event or child.
@@ -1584,6 +1610,7 @@ I.children, I.getChildren = I.GetChildren, I.GetChildren
 function I.isDescendantOf(s, a)
 	return I.IsDescendantOf(s, a)
 end
+R.ambient = {}
 local function born(x)
 	-- Instances still alive, by the place that created them
 	local side = R.side
@@ -1594,6 +1621,13 @@ local function born(x)
 	end
 	local place = side.name .. "|" .. where()
 	x.__made = { list, place }
+	if side == SERVER then
+		x.__by = where()
+		-- What also appears while nobody does anything isn't made by a player alone.
+		if not R.acting then
+			R.ambient[x.__by] = true
+		end
+	end
 	list[place] = (list[place] or 0) + 1
 end
 local function clone(s, side, map)
@@ -1688,6 +1722,9 @@ function I.SetAttribute(s, name, v)
 		s.__a[name] = v
 	end
 	if old ~= v then
+		if R.measuring == true and side == SERVER then
+			R.replicates(s, "attribute " .. name)
+		end
 		local scope = if side == SERVER then nil else side
 		emit(s, "AttributeChanged", scope, name)
 		emit(s, "@" .. name, scope)

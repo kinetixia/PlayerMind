@@ -27,12 +27,15 @@ const KINDS = {
     "locked-out": { rule: "run/locked-out", category: "dead-end", scenario: "session-flow", profiles: ["progression", "casual"], twins: [] },
     "unknown-tag": { rule: "run/unknown-tag", category: "broken-reference", scenario: "session-flow", profiles: ["first-time", "casual"], twins: [] },
     "bad-input": { rule: "run/breaks-on-bad-input", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: [] },
+    "paid-again": { rule: "run/reward-repeats", category: "integrity", scenario: "session-flow", profiles: ["optimizer", "adversarial"], twins: [] },
+    "left-behind": { rule: "run/left-behind", category: "performance", scenario: "session-flow", profiles: ["social", "casual"], twins: [] },
+    "not-saved-close": { rule: "run/not-saved-at-shutdown", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/no-bindtoclose", "data/shutdown-save-unverified"] },
     leak: { rule: "run/leak", category: "performance", scenario: "session-flow", profiles: ["social", "casual"], twins: [] },
 };
 export const LABELS = {
     syntax: "script that doesn't compile", error: "script error", stuck: "endless wait", "no-handler": "unanswered call", "store-error": "unprotected data store call",
     "data-loss": "wiped save", "not-saved": "lost progress", exploit: "working exploit", "other-player": "change to another player", spam: "unlimited reward",
-    "receipt-twice": "purchase paid twice", "receipt-refused": "repeating purchase", "no-receipt": "purchase without item", unsavable: "save that always fails", "receipt-lost": "purchase that gets lost", "locked-out": "locked-out player", "unknown-tag": "tag that nothing has", misspelled: "misspelled name", "below-zero": "purchase without money", "bad-input": "crash on bad input", leak: "leak",
+    "receipt-twice": "purchase paid twice", "receipt-refused": "repeating purchase", "no-receipt": "purchase without item", unsavable: "save that always fails", "receipt-lost": "purchase that gets lost", "locked-out": "locked-out player", "unknown-tag": "tag that nothing has", misspelled: "misspelled name", "below-zero": "purchase without money", "bad-input": "crash on bad input", leak: "leak", "paid-again": "reward paid for nothing new", "left-behind": "things left behind", "not-saved-close": "progress lost at shutdown",
 };
 const LIMITS = "The game's own code ran in PlayerMind's simulated Roblox, not in Studio. Physics, animation and rendering are only roughly there.";
 const RETEST = "/playermind:play rehearse";

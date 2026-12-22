@@ -41,6 +41,8 @@ const startsEmpty = (e) => { const x = e && inner(e); return x?.k === "two" && x
 const either = (e) => { const x = inner(e); return x.k === "two" && x.op === "or" ? [...either(x.a), ...either(x.b)] : [x]; };
 const field = (e) => { const x = inner(e); return x.k === "index" ? x.key : x.k === "name" ? x.name : undefined; };
 const leaves = (body) => body.at(-1)?.k === "return";
+/** return, return false or return "taken": nothing was worked out for the caller */
+const stops = (body) => { const x = body.at(-1); return x?.k === "return" && x.values.every((v) => inner(v).k === "value"); };
 /** `profile.Cash` is "Cash", `coins.Value` is "coins". */
 function balance(e) {
     const x = inner(e);
@@ -56,6 +58,43 @@ function some(e, is) {
 }
 /** Copied from a loaded value: DailyAt = saved.DailyAt or 0. With a clock in it, it's a new time. */
 const copies = (e, key) => some(e, (x) => x.k === "index" && x.key === key) && !some(e, (x) => isClock(x) || (x.k === "name" && !!x.ref?.init && isClock(inner(x.ref.init))));
+/** Switches of Roblox objects. Roblox itself reads them. */
+const PROPERTY = new Set("Active Anchored Archivable AutoButtonColor AutoRotate CanCollide CanQuery CanTouch CastShadow ClipsDescendants Disabled Draggable Enabled HoldDuration Locked Looped Massless Modal Neutral PlatformStand Playing ResetOnSpawn RequiresLineOfSight RichText Selectable Sit Success TextEditable TextScaled TextWrapped Visible".split(" "));
+/** The function indexes this value, or uses it as an index, and never asks whether it is there. */
+function needed(p, body) {
+    if (p.writes.length)
+        return false;
+    const is = (e) => { const x = e && inner(e); return x?.k === "name" && x.ref === p; };
+    let used = false, asked = false;
+    const ask = (e) => { if (e && is(e))
+        asked = true; };
+    visit(body, {
+        stat(x) {
+            if (x.k === "if")
+                for (const q of x.parts)
+                    ask(q.test);
+            if (x.k === "loop")
+                x.test.forEach(ask);
+        },
+        expr(e) {
+            if (e.k === "index" && (is(e.of) || is(e.by)))
+                used = true;
+            if (e.k === "call" && e.method && is(e.of))
+                used = true;
+            if (e.k === "two" && ["or", "and", "==", "~="].includes(e.op)) {
+                ask(e.a);
+                ask(e.b);
+            }
+            if (e.k === "one" && e.op === "not")
+                ask(e.a);
+            if (e.k === "if")
+                e.parts.forEach(ask);
+            if (e.k === "call" && e.of.k === "name" && /^(?:type|typeof|assert|tostring|select)$/.test(e.of.name))
+                e.args.forEach(ask);
+        },
+    });
+    return used && !asked;
+}
 export function readHalves(s, tokens) {
     if (!s)
         return { words: [...new Set(tokens.filter((t) => t.type === "name" || (t.type === "string" && t.value.length <= 64)).map((t) => t.value))].slice(0, 20_000) };
@@ -64,6 +103,25 @@ export function readHalves(s, tokens) {
     const calls = [];
     const compared = [];
     const names = [];
+    const off = new Set(), on = new Map(), reads = new Set(), targets = new Set();
+    const once = [], into = [];
+    const moduleOf = (e) => {
+        const x = e && inner(e);
+        if (!isRequire(x) || !x.args[0])
+            return "";
+        const from = inner(x.args[0]);
+        return from.k === "index" ? from.key ?? "" : from.k === "call" && from.args[0]?.k === "text" ? from.args[0].value : from.k === "text" ? from.value.split("/").pop() : "";
+    };
+    /** Config.Ores[kind] or a local that stands for it: the module it belongs to */
+    const settings = (e, depth = 0) => {
+        const x = inner(e);
+        if (x.k === "index")
+            return settings(x.of, depth);
+        if (x.k !== "name" || !x.ref?.init || x.ref.writes.length || depth > 3)
+            return "";
+        return moduleOf(x.ref.init) || (inner(x.ref.init).k === "index" ? settings(x.ref.init, depth + 1) : "");
+    };
+    const blank = [];
     const held = new Map();
     const gate = (kind, of, line) => {
         const x = inner(of);
@@ -114,17 +172,25 @@ export function readHalves(s, tokens) {
     visit(s.body, {
         stat(x) {
             if (x.k === "function")
-                names.push({ fn: x.method ?? (x.name.k === "index" ? x.name.key ?? "" : x.name.k === "name" ? x.name.name : ""), body: x.fn.body, line: x.line });
+                names.push({ fn: x.method ?? (x.name.k === "index" ? x.name.key ?? "" : x.name.k === "name" ? x.name.name : ""), body: x.fn.body, line: x.line, first: x.fn.params[0], colon: !!x.method });
             if (x.k === "local")
                 x.vars.forEach((v, i) => { const e = x.values[i]; if (e?.k === "fn")
-                    names.push({ fn: v.name, body: e.fn.body, line: x.line }); });
+                    names.push({ fn: v.name, body: e.fn.body, line: x.line, first: e.fn.params[0] }); });
             if (x.k === "assign")
                 x.to.forEach((to, i) => {
                     const v = x.values[i], t = inner(to);
+                    const into_ = t.k === "index" ? settings(t.of) : "";
+                    if (into_ && into.length < 200)
+                        into.push({ module: into_, field: t.key ?? "", line: x.line });
                     if (v?.k === "fn" && t.k === "index" && t.key)
-                        names.push({ fn: t.key, body: v.fn.body, line: x.line });
+                        names.push({ fn: t.key, body: v.fn.body, line: x.line, first: v.fn.params[0] });
+                    if (t.k === "index" && t.key && x.op === "=") {
+                        targets.add(t);
+                        if (v && isWord(inner(v), "true") && !on.has(t.key))
+                            on.set(t.key, x.line);
+                    }
                     // Setting it back to nothing, or copying a loaded value, isn't setting the limit.
-                    const reset = x.op === "=" && (zero(v) || (t.k === "index" && !!t.key && emptyTable(v)));
+                    const reset = x.op === "=" && (zero(v) || (!!v && isWord(inner(v), "false")) || (t.k === "index" && !!t.key && emptyTable(v)));
                     const copy = x.op === "=" && t.k === "index" && !!t.key && !!v && copies(v, t.key);
                     if (copy && t.k === "index" && t.key && startsEmpty(v))
                         start.add(t.key);
@@ -142,10 +208,20 @@ export function readHalves(s, tokens) {
                     quiet.add(inner(e));
             if (x.k === "if")
                 for (const p of x.parts)
-                    if (p.test)
+                    if (p.test) {
                         test(p.test, p.body);
+                        // if not profile or profile.QuestDone then return end
+                        if (stops(p.body))
+                            for (const e of either(p.test))
+                                if (e.k === "index" && e.key && !isSetting(e.of) && !LIST.test(e.key) && !PROPERTY.has(e.key) && !once.some((o) => o.key === e.key))
+                                    once.push({ key: e.key, line: e.line });
+                    }
         },
         expr(e) {
+            if (e.k === "index" && e.key && !targets.has(e))
+                reads.add(e.key);
+            if (e.k === "call" && !e.args.length)
+                blank.push({ of: e.of, ...(e.method ? { method: e.method } : {}), line: e.line });
             if (e.k === "index")
                 quiet.add(inner(e.of));
             if (e.k === "one" && e.op === "#")
@@ -158,7 +234,9 @@ export function readHalves(s, tokens) {
             if (e.k === "table")
                 for (const i of e.items)
                     if (i.key) {
-                        if (zero(i.value) || emptyTable(i.value))
+                        if (isWord(inner(i.value), "false"))
+                            off.add(i.key);
+                        else if (zero(i.value) || emptyTable(i.value))
                             start.add(i.key);
                         else if (!copies(i.value, i.key))
                             set.add(i.key);
@@ -214,33 +292,78 @@ export function readHalves(s, tokens) {
     }
     const tops = s.body.flatMap((x) => x.k === "function" || (x.k === "local" && x.values.some((v) => v.k === "fn")) ? [x.line] : []);
     const bare = [];
-    for (const c of calls) {
-        if (c.tail)
-            continue;
+    const home = (c) => {
         const fn = c.method ?? (c.of.k === "index" ? c.of.key : c.of.k === "name" ? c.of.name : undefined);
         const owner = c.method ? inner(c.of) : c.of.k === "index" ? inner(c.of.of) : undefined;
         if (!fn || (owner && owner.k !== "name") || (!owner && c.of.k === "name" && !c.of.ref))
-            continue;
+            return undefined;
         let module = "";
         const init = owner?.k === "name" ? owner.ref?.init : undefined;
         if (init) {
             const x = inner(init);
+            // local profile = Profile.of(player), then profile:Pay(price)
+            if (c.method && owner?.k === "name" && !owner.ref.writes.length && x.k === "call" && x.of.k === "index" && x.of.of.k === "name") {
+                const from = moduleOf(x.of.of.ref?.init);
+                return from ? { fn, module: from } : undefined;
+            }
             if (isRequire(x) && x.args[0]) {
                 const from = inner(x.args[0]);
                 module = from.k === "index" ? from.key ?? "" : from.k === "call" && from.args[0]?.k === "text" ? from.args[0].value : from.k === "text" ? from.value.split("/").pop() : "";
                 if (!module)
-                    continue;
+                    return undefined;
             }
             else if (x.k !== "table")
-                continue;
+                return undefined;
         }
         else if (owner)
+            return undefined;
+        return { fn, module };
+    };
+    for (const c of calls) {
+        const to = c.tail ? undefined : home(c);
+        if (!to)
             continue;
         const from = tops.filter((l) => l <= c.line).pop() ?? 0;
         if (bare.length < 500)
-            bare.push({ fn, module, line: c.line, checked: [...new Set(compared.filter((x) => x.line >= from && x.line <= c.line).flatMap((x) => x.names))] });
+            bare.push({ ...to, line: c.line, checked: [...new Set(compared.filter((x) => x.line >= from && x.line <= c.line).flatMap((x) => x.names))] });
     }
+    const empty = [], needs = [];
+    // Packed code uses one short name for many things.
+    let packed = false;
+    for (let i = 0, line = -1, n = 0; i < tokens.length && !packed; i++) {
+        if (tokens[i].line !== line) {
+            line = tokens[i].line;
+            n = 0;
+        }
+        packed = ++n >= 500;
+    }
+    if (!packed)
+        for (const c of blank) {
+            const to = home(c);
+            if (to && empty.length < 500)
+                empty.push({ ...to, line: c.line, ...(c.method ? { colon: true } : {}), ...(c.of.k === "name" && c.of.ref && !c.method ? { def: c.of.ref.line } : {}) });
+        }
+    for (const f of names)
+        if (f.fn && f.first && f.first.name !== "self" && names.filter((x) => x.fn === f.fn).length === 1 && needed(f.first, f.body))
+            needs.push({ fn: f.fn, param: f.first.name, line: f.line, ...(f.colon ? { colon: true } : {}) });
+    const flags = [...on].filter(([k]) => off.has(k) && !PROPERTY.has(k)).map(([key, line]) => ({ key, line }));
     const out = {};
+    if (flags.length)
+        out.flags = flags;
+    if (once.length)
+        out.once = once;
+    if (off.size)
+        out.off = [...off];
+    if (into.length)
+        out.into = into;
+    if (!s.fns.length && s.body.at(-1)?.k === "return" && tokens.some((t) => t.type === "number" || t.type === "string"))
+        out.data = true;
+    if (reads.size)
+        out.reads = [...reads];
+    if (needs.length)
+        out.needs = needs;
+    if (empty.length)
+        out.empty = empty;
     if (gates.length)
         out.gates = gates;
     if (set.size)
@@ -274,8 +397,30 @@ export function joinHalves(files) {
             for (const w of text.match(/\w+/g) ?? [])
                 words.add(w);
     }
+    const reads = new Set(files.flatMap((f) => f.halves?.reads ?? []));
+    const off = new Set(files.flatMap((f) => f.halves?.off ?? []));
+    const homeOf = (path, module) => {
+        const homes = files.filter((x) => module ? moduleName(x.path) === module : x.path === path);
+        return homes.length === 1 ? homes[0] : undefined;
+    };
     const out = [];
     for (const f of files) {
+        for (const g of f.halves?.flags ?? [])
+            if (!reads.has(g.key) && !words.has(g.key))
+                out.push({ file: f.path, line: g.line, kind: "flag", name: g.key });
+        for (const g of f.halves?.once ?? [])
+            if (off.has(g.key) && !changed.has(g.key) && !words.has(g.key))
+                out.push({ file: f.path, line: g.line, kind: "done", name: g.key });
+        for (const w of f.halves?.into ?? []) {
+            const h = homeOf(f.path, w.module);
+            if (h?.halves?.data && !out.some((x) => x.kind === "settings" && x.file === f.path))
+                out.push({ file: f.path, line: w.line, kind: "settings", name: w.field, param: w.module, other: { file: h.path, line: 1 } });
+        }
+        for (const c of f.halves?.empty ?? []) {
+            const h = homeOf(f.path, c.module), n = h?.halves?.needs?.find((x) => x.fn === c.fn && !!x.colon === !!c.colon);
+            if (h && n && (!c.def || c.def === n.line))
+                out.push({ file: f.path, line: c.line, kind: "argument", name: c.fn, param: n.param, other: { file: h.path, line: n.line } });
+        }
         for (const g of f.halves?.gates ?? []) {
             // A setting, such as the start of an event, never changes either. State begins at 0 or empty.
             if (changed.has(g.key) || words.has(g.key) || !start.has(g.key) || (g.kind === "once" && shared.has(g.key)))
@@ -285,12 +430,9 @@ export function joinHalves(files) {
         for (const g of f.halves?.local ?? [])
             out.push({ file: f.path, line: g.line, kind: g.kind, name: g.key });
         for (const b of f.halves?.bare ?? []) {
-            const homes = files.filter((x) => b.module ? moduleName(x.path) === b.module : x.path === f.path);
-            if (homes.length !== 1)
-                continue;
-            const p = homes[0].halves?.payers?.find((x) => x.fn === b.fn);
-            if (p && !b.checked.includes(p.balance))
-                out.push({ file: f.path, line: b.line, kind: "refusal", name: b.fn, other: { file: homes[0].path, line: p.line } });
+            const h = homeOf(f.path, b.module), p = h?.halves?.payers?.find((x) => x.fn === b.fn);
+            if (h && p && !b.checked.includes(p.balance))
+                out.push({ file: f.path, line: b.line, kind: "refusal", name: b.fn, other: { file: h.path, line: p.line } });
         }
     }
     return out;

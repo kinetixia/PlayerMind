@@ -150,3 +150,144 @@ test("a long path is readable, a key and a password never are", () => {
   assert.doesNotMatch(redact(`password = "${path}"`), /Robbery/);
   for (const key of ["Zm9vYmFyL2Jhei9xdXgvc2VjcmV0L2tleXMvYXJlL2xvbmc", "aGVsbG8/d29ybGQ/VGhpcyBpcyBh/c2VjcmV0IGtleSBvZiBtaW5l"]) assert.equal(redact(key), "[REDACTED]");
 });
+
+test("a state that is set and never asked for", async () => {
+  const file = (check: string) => ({ "src/server/A.luau": `
+local plants = {}
+local function plant(player, plot)
+	plants[plot] = { Ready = false, Size = 1 }
+	task.delay(5, function() plants[plot].Ready = true end)
+end
+local function harvest(player, plot)
+	local p = plants[plot]
+	if not p ${check} then return end
+	plants[plot] = nil
+	player.leaderstats.Coins.Value += p.Size
+end
+return { plant, harvest }` });
+  assert.match((await has("logic/flag-never-read", file("")))[0]!.title, /"Ready"/);
+  assert.deepEqual(await has("logic/flag-never-read", file("or not p.Ready")), []);
+  assert.deepEqual(await has("logic/flag-never-read", { ...file(""), "src/client/B.client.luau": "return function(p) return p.Ready end" }), [], "read on the client");
+  assert.deepEqual(await has("logic/flag-never-read", { ...file(""), "src/client/B.client.luau": 'return function(p) return p["Ready"] end' }), []);
+  assert.deepEqual(await has("logic/flag-never-read", { "src/client/A.client.luau": "local a = { Visible = false } return function(gui) gui.Visible = true return a end" }), []);
+});
+
+test("a call without the argument the function can't do without", async () => {
+  const data = (body: string) => ({ "src/server/Data.luau": `local Data, all = {}, {}\nfunction Data.Get(player)\n\t${body}\nend\nreturn Data` });
+  const use = (call: string) => ({ "src/server/Main.server.luau": `local Data = require(script.Parent.Data)\nreturn function(player)\n\tlocal session = ${call}\n\treturn session\nend` });
+  const rule = "logic/argument-missing";
+  assert.match((await has(rule, { ...data("return all[player]"), ...use("Data.Get()") }))[0]!.title, /Get\(\) is called without its argument player/);
+  assert.deepEqual(await has(rule, { ...data("return all[player]"), ...use("Data.Get(player)") }), []);
+  for (const body of ["return all[player or 1]", "if not player then return all end return all[player]", "player = player or 1 return all[player]", "if player == nil then return end return player.Name", "return print(player)"])
+    assert.deepEqual(await has(rule, { ...data(body), ...use("Data.Get()") }), [], body);
+  const packed = "local function Q(L) return L.a + 1 end " + "local x = 1 ".repeat(200) + " print(Q())";
+  assert.deepEqual(await has(rule, { "src/server/Packed.luau": packed }), [], "packed code uses one name for many things");
+});
+
+test("taking what somebody else owns", async () => {
+  const file = (check: string, before = "") => ({ "src/server/A.server.luau": `
+local plants = {}
+local function plant(player, plot) plants[plot] = { Owner = player, Seed = 1 } end
+local function harvest(player, plot)
+	local p = plants[plot]
+	if not p ${check} then return end
+	plants[plot] = nil
+	give(player, p.Seed)
+end
+local function clear(player)
+	for plot, p in pairs(plants) do if p.Owner == player then plants[plot] = nil end end
+end
+Remote.OnServerEvent:Connect(function(player, plot) ${before} harvest(player, plot) end)
+game.Players.PlayerRemoving:Connect(clear)` });
+  const rule = "logic/owner-unchecked";
+  assert.equal((await has(rule, file("")))[0]!.severity, "medium");
+  assert.deepEqual(await has(rule, file("or p.Owner ~= player")), []);
+  assert.deepEqual(await has(rule, file("", "if plants[plot].Owner ~= player then return end")), [], "the caller checks");
+});
+
+test("a reward that is given once needs a mark, also when the money sits in a class", async () => {
+  const profile = { "src/server/Profile.luau": `
+local Profile, active = {}, {}
+Profile.__index = Profile
+function Profile.load(player) active[player] = setmetatable({ Data = { Gold = 0, QuestDone = false } }, Profile) end
+function Profile.of(player) return active[player] end
+function Profile:Pay(price)
+	if self.Data.Gold < price then return false end
+	self.Data.Gold -= price
+	return true
+end
+return Profile` };
+  const quest = (mark: string) => ({ ...profile, "src/server/Quests.luau": `
+local Profile = require(script.Parent.Profile)
+return function(player)
+	local profile = Profile.of(player)
+	if not profile or profile.Data.QuestDone then return end
+	${mark}
+	profile.Data.Gold += 50
+end` });
+  assert.match((await has("logic/limit-never-set", quest("")))[0]!.title, /"QuestDone" should stop a second time/);
+  assert.deepEqual(await has("logic/limit-never-set", quest("profile.Data.QuestDone = true")), []);
+  const answer = (then: string) => ({ "src/server/Web.luau": `
+local function ask(url)
+	local ok, answer = pcall(game.HttpService.RequestAsync, game.HttpService, { Url = url })
+	return ok and answer or { Success = false, Loaded = false }
+end
+return function(url)
+	local answer = ask(url)
+	${then}
+	warn("no answer")
+end` });
+  for (const then of ["if answer.Success then return true end", "if answer.Loaded then return { text = answer.Body } end"]) assert.deepEqual(await has("logic/limit-never-set", answer(then)), [], then);
+  const egg = (pay: string) => ({ ...profile, "src/server/Pets.luau": `
+local Profile = require(script.Parent.Profile)
+return function(player)
+	local profile = Profile.of(player)
+	${pay}
+	table.insert(profile.Data.Pets, "Mole")
+end` });
+  assert.equal((await has("logic/refusal-ignored", egg("profile:Pay(80)"))).length, 1);
+  assert.deepEqual(await has("logic/refusal-ignored", egg("if not profile:Pay(80) then return end")), []);
+});
+
+test("settings that wear down, and tables that are meant to change", async () => {
+  const use = (text: string) => ({ "src/server/Mine.luau": `local Config = require(game.ReplicatedStorage.Config)\nreturn function(kind)\n\t${text}\nend` });
+  const config = { "src/shared/Config.luau": "local Config = { Ores = { Iron = { Health = 6 } } }\nreturn Config" };
+  const rule = "logic/settings-changed";
+  assert.equal((await has(rule, { ...config, ...use("local ore = Config.Ores[kind] ore.Health -= 1") })).length, 1);
+  assert.deepEqual(await has(rule, { ...config, ...use("local ore = table.clone(Config.Ores[kind]) ore.Health -= 1") }), []);
+  assert.deepEqual(await has(rule, { "src/shared/Config.luau": "local State = { Round = 1 }\nfunction State.next() State.Round += 1 end\nreturn State", ...use("Config.Round = kind") }), [], "a module with functions keeps state");
+  assert.deepEqual(await has(rule, { "src/shared/Config.luau": "return {}", ...use("Config.Round = kind") }), [], "an empty table is there to be filled");
+});
+
+test("one table and one pause for everybody", async () => {
+  const load = (take: string) => ({ "src/server/Data.server.luau": `
+local DEFAULT = { Coins = 0, Pets = {} }
+local all = {}
+local function load(player, saved)
+	local data = ${take}
+	for k, v in pairs(saved) do data[k] = v end
+	all[player.UserId] = data
+end
+game.Players.PlayerAdded:Connect(load)` });
+  assert.equal((await has("logic/shared-template", load("DEFAULT")))[0]!.severity, "high");
+  assert.deepEqual(await has("logic/shared-template", load("table.clone(DEFAULT)")), []);
+  assert.deepEqual(await has("logic/shared-template", { "src/server/Data.server.luau": load("DEFAULT")["src/server/Data.server.luau"].replace("{ Coins = 0, Pets = {} }", "{}") }), [], "a cache");
+  const hit = (last: string, set: string) => ({ "src/server/Hit.server.luau": `
+local last = ${last === "last" ? "0" : "{}"}
+local function hit(player)
+	local now = os.clock()
+	if now - ${last} < 0.3 then return end
+	${set} = now
+	player.leaderstats.Coins.Value += 1
+end
+script.Parent.MouseClick:Connect(hit)` });
+  assert.match((await has("logic/shared-cooldown", hit("last", "last")))[0]!.title, /everybody wait/);
+  assert.deepEqual(await has("logic/shared-cooldown", hit("(last[player] or 0)", "last[player]")), []);
+});
+
+test("a part that is destroyed has no parent any more", async () => {
+  const file = (body: string) => ({ "src/server/A.luau": `return function(rock)\n\t${body}\nend` });
+  const rule = "logic/used-after-destroy";
+  assert.equal((await has(rule, file("rock:Destroy()\n\ttask.delay(5, grow, rock.Position, rock.Parent)"))).length, 1);
+  for (const body of ["local parent = rock.Parent rock:Destroy() grow(parent)", "rock:Destroy() rock = make() print(rock.Parent)", "if rock.Parent then rock:Destroy() end", "rock:Destroy() rock.Parent = nil"]) assert.deepEqual(await has(rule, file(body)), [], body);
+});

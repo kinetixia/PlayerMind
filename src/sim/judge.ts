@@ -7,7 +7,7 @@ import type { Frame, Raw } from "./run.js";
 
 export type ProblemKind =
   | "syntax" | "error" | "stuck" | "no-handler" | "store-error" | "data-loss" | "not-saved"
-  | "exploit" | "other-player" | "spam" | "receipt-twice" | "receipt-refused" | "no-receipt" | "receipt-lost" | "unsavable" | "locked-out" | "unknown-tag" | "below-zero" | "misspelled" | "bad-input" | "leak";
+  | "exploit" | "other-player" | "spam" | "receipt-twice" | "receipt-refused" | "no-receipt" | "receipt-lost" | "unsavable" | "locked-out" | "unknown-tag" | "below-zero" | "misspelled" | "bad-input" | "leak" | "paid-again" | "left-behind" | "not-saved-close";
 export interface Place { file: string; line: number; script: string; label?: string }
 export interface Problem {
   kind: ProblemKind;
@@ -30,7 +30,7 @@ export interface Problem {
 const WHEN: Record<string, string> = {
   start: "when the server starts", join: "when a player joins", play: "while a player tries the game", measure: "while a player stands still",
   wait: "after two minutes in the game", again: "while a player keeps playing", second: "with a second player in the server", respawn: "after the player dies", return: "when the player leaves and comes back",
-  outage: "while Roblox's data stores are down", cycles: "when players join and leave", early: "when a purchase arrives while the player is loading", attack: "when a remote message arrives", close: "when the server shuts down",
+  outage: "while Roblox's data stores are down", cycles: "when players join and leave", twice: "while a new player tries one thing after the other", veteran: "while a rich player plays", traces: "while a player plays and leaves", comeback: "when the player comes back", early: "when a purchase arrives while the player is loading", attack: "when a remote message arrives", close: "when the server shuts down",
 };
 const names: Record<string, string> = { button: "pressing", text: "typing in", prompt: "using", click: "clicking", touch: "touching", tool: "using", action: "using the action", key: "pressing", chat: "saying", purchase: "buying product", receipt: "buying product" };
 const short = (s: string) => s.replace(/^Players\.[^.]+\.(PlayerGui|Backpack|Character)\./, "");
@@ -175,8 +175,8 @@ export function judge(raw: Raw, world: World): Problem[] {
 
   // Something the project doesn't have can still be in the place. A neighbour with almost the same name makes that unlikely.
   for (const [full, where] of Object.entries(raw.missing)) {
-    const cut = full.lastIndexOf("."), name = full.slice(cut + 1), twin = cut > 0 ? closest(name, childrenOf(world, full.slice(0, cut))) : undefined;
-    if (twin) add({ kind: "misspelled", id: full, side: /^Starter|^ReplicatedFirst/.test(where) ? "client" : "server", at: place(where), title: `${full.slice(0, cut)} has no ${name}, but it has ${twin}`, detail: `The script asks for ${name}. The project only holds ${twin} there. If ${name} doesn't exist in the place either, the script stops at this line.`, fix: `Write ${twin}, if that is what was meant.`, severity: "medium", certainty: "likely" });
+    const cut = full.lastIndexOf("."), name = full.slice(cut + 1), twin = cut > 0 ? closest(name, [...childrenOf(world, full.slice(0, cut)), ...(Array.isArray(raw.near?.[full]) ? raw.near[full]! : [])]) : undefined;
+    if (twin) add({ kind: "misspelled", id: full, side: /^Starter|^ReplicatedFirst/.test(where) ? "client" : "server", at: place(where), title: `${full.slice(0, cut)} has no ${name}, but it has ${twin}`, detail: `The script asks for ${name}. Only ${twin} is there. If ${name} doesn't exist in the place either, the script stops at this line.`, fix: `Write ${twin}, if that is what was meant.`, severity: "medium", certainty: "likely" });
   }
 
   // The player only did what the game offers, so a balance below zero means that nobody asked for the money.
@@ -194,6 +194,13 @@ export function judge(raw: Raw, world: World): Problem[] {
     const what = /Cannot store (.+?) in data store/.exec(raw.unsavable.why)?.[1] ?? "a value";
     add({ kind: "unsavable", id: what, side: "server", at: place(raw.unsavable.at), title: `This save fails every time: ${what} can't be stored`, detail: `The game tried to save a table that holds ${what === "Dictionary" ? "a table with keys that are neither text nor numbers" : what}. ${raw.unsavable.store} refuses the whole save, so the player's progress is lost.`, fix: "Save only numbers, texts, true or false and plain tables of them. Keep players, parts, positions and other objects in a table of their own.", severity: "critical", certainty: "sure" });
   }
+  for (const x of raw.paid) {
+    const what = short(x.name), how = action(`${x.how} ${x.after}`).replace(/^by /, "");
+    add({ kind: "paid-again", id: x.stat, side: "server", at: place(x.at), title: `${what} pays again and again for the same thing`, detail: `A new player got nothing from ${what}. After ${how || short(x.after)} it paid ${quote(x.amount)} ${label(x.stat)}, and then the same amount three more times, although the player did nothing in between.${x.grows ? " Doing it once more made the payment bigger, so it pays for what the player brings and never takes it." : ""}`, fix: `Take away what was paid for on the server, together with the payment: empty the bag, remove the item or mark the reward as taken.${x.grows ? "" : " If it is meant to pay every time, ignore this."}`, severity: x.grows ? "high" : "medium", certainty: "likely" });
+  }
+  for (const [key, n] of Object.entries(raw.left ?? {})) add({ kind: "left-behind", id: "", side: "server", at: place(key), title: "What a player made stays in the world after the player leaves", detail: `Two minutes after the player left, ${n} ${n === 1 ? "object" : "objects"} made here ${n === 1 ? "was" : "were"} still there, and the server still kept the player in a table or a connection.`, fix: "In Players.PlayerRemoving, destroy what belongs to the player and remove the player from every table. If these objects are meant to stay, keep the UserId instead of the player.", severity: "medium", certainty: "likely" });
+  const end = raw.closed, kept = raw.back?.leaving;
+  if (end && !end.saved && kept && !Object.keys(raw.missing).length) add({ kind: "not-saved-close", id: "", side: "server", at: end.at ? place(end.at) : undefined, title: `${label(end.stat)} earned since the last save is lost when the server shuts down`, detail: end.handlers ? `The player's save starts when the player leaves, but BindToClose was done after ${quote(Math.round(end.waited * 10) / 10)} seconds and no save of this player had finished by then.` : "The player's save starts when the player leaves. Nothing makes a closing server wait for it, because no script uses game:BindToClose.", fix: "In game:BindToClose, save every player and wait until the saves are done, for 30 seconds at most.", severity: "high", certainty: "likely" });
   if (raw.early) add({ kind: "receipt-lost", id: raw.early.name, side: "server", at: place(raw.early.at), title: `Product ${raw.early.name} can be paid for and never given`, detail: "The purchase arrived right after the player joined, before their data was loaded. ProcessReceipt answered PurchaseGranted, but the player got nothing, and Roblox doesn't ask again.", fix: "Return Enum.ProductPurchaseDecision.NotProcessedYet while the player or their data isn't there. Roblox then repeats the purchase at the next visit.", severity: "high", certainty: "sure" });
   if (raw.locked) add({ kind: "locked-out", id: "", side: "server", at: raw.locked === "?" ? undefined : place(raw.locked), title: "A player who leaves and comes back is kicked", detail: "The data stores worked the whole time. The player left, joined again a few seconds later and was kicked.", fix: "If the save has a lock, give it back in the last save when the player leaves, and clear it completely.", severity: "high", certainty: Object.keys(raw.missing).length ? "likely" : "sure" } as Parameters<typeof add>[0]);
   if (raw.tags && !world.partial) for (const [tag, where] of Object.entries(raw.tags.asked)) {

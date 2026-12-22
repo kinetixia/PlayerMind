@@ -130,6 +130,7 @@ local function traffic(self, way, args, times)
 			end
 		end
 		if #s < (if name == "" then 6 else 24) and same < 6 then
+			args.by = self and R.side.player
 			table.insert(s, args)
 		end
 	end
@@ -1236,7 +1237,7 @@ local function store(s, key)
 	elseif #key > 50 then
 		fail("102: Key name exceeds the 50 character limit.")
 	end
-	R.hold(0.1)
+	R.hold(if R.shutting then 0.7 else 0.1)
 	if R.outage then
 		fail("502: API Services rejected request with error. HTTP 500 (Internal Server Error)")
 	end
@@ -2374,6 +2375,16 @@ local function broken(message, name, ctx)
 		R.log.errors[key] = { message = string.gsub(message, "^.-:%d+:%s*", ""), frames = { { name, line, "" } }, syntax = true, side = ctx.side.name, phase = R.phase, at = R.time, count = 1, order = R.log.order }
 	end
 end
+-- A loaded script keeps its functions, and through them the player. What ran in it is written down first.
+local chunkSide = setmetatable({}, { __mode = "k" })
+R.covered = {}
+local function settle(name, f)
+	local lines = R.covered[name] or {}
+	R.covered[name] = lines
+	for line, n in host.coverage(f) do
+		lines[line] = (lines[line] or 0) + n
+	end
+end
 local function load(script, side)
 	local src = script.__src
 	local name = chunkOf(script)
@@ -2382,8 +2393,9 @@ local function load(script, side)
 	if f then
 		R.chunks[name] = R.chunks[name] or {}
 		table.insert(R.chunks[name], f)
+		chunkSide[f] = side
 		if #R.chunks[name] > 40 then
-			table.remove(R.chunks[name], 2)
+			settle(name, table.remove(R.chunks[name], 2))
 		end
 	end
 	return f, err, name
@@ -2722,6 +2734,43 @@ function R.leave(side)
 		R.destroy(p)
 	end, SERVER)
 	R.side = before
+end
+
+-- Drop everything the simulator itself keeps of a player who left: their own scripts, what these
+-- listened to, and their view of the world. Whatever still holds the player then is the game's server.
+function R.forget(side)
+	local i = table.find(R.clients, side)
+	if i then
+		table.remove(R.clients, i)
+	end
+	for s in R.signals do
+		for _, c in table.clone(s.__c) do
+			if c.ctx.side == side then
+				if c.fn then
+					R.disconnect(c)
+				else
+					table.remove(s.__c, table.find(s.__c, c))
+				end
+			end
+		end
+	end
+	modules[side], shares[side] = nil, nil
+	for name, list in R.chunks do
+		for k = #list, 1, -1 do
+			if chunkSide[list[k]] == side then
+				settle(name, table.remove(list, k))
+			end
+		end
+	end
+	for _, x in R.descendants(R.game, SERVER) do
+		if x.__v then
+			x.__v[side] = nil
+		end
+		if x.__x then
+			x.__x[side] = nil
+		end
+	end
+	side.again, side.keys, side.mouse, side.player = nil, nil, nil, nil
 end
 
 ---------------------------------------------------------------- one frame

@@ -1,9 +1,9 @@
 // Coding slips that authors of public Roblox games had to fix later. Each check reads
 // resolved scopes and only speaks when the code can't do what it says.
-import { visit, type Expr, type Script, type Variable } from "../luau/ast.js";
+import { visit, type Expr, type Fn, type Script, type Stat, type Variable } from "../luau/ast.js";
 import { CLASSES } from "../luau/classes.js";
 
-export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name";
+export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name" | "owner-unchecked" | "shared-template" | "after-destroy" | "shared-cooldown";
 export interface Slip { kind: SlipKind; name: string; line: number; /** the line this one conflicts with */ other?: number; hint?: string }
 
 const BUILTIN = new Set(`_G _VERSION assert buffer bit32 collectgarbage coroutine debug error gcinfo getfenv getmetatable ipairs loadstring math newproxy next os pairs pcall
@@ -119,6 +119,119 @@ function loadedNotSaved(s: Script): Slip | undefined {
   return !unclear && missing && [...loads.keys()].some((k) => kept.has(k)) ? { kind: "loaded-not-saved", name: missing[0], line: missing[1], other: tables[0]!.line } : undefined;
 }
 
+/**
+ * Entries that remember their owner, and a function that takes one out for whoever asks. It is quiet
+ * as soon as the function, one that it calls, or its caller looks at the owner.
+ */
+function ownerUnchecked(s: Script): Slip | undefined {
+  const owners = new Map<Variable, string>(), named = new Map<Fn, string>();
+  const table = (e: Expr) => { const t = bare(e), of = t.k === "index" && t.by ? bare(t.of) : undefined; return of?.k === "name" && of.ref?.fn === 0 ? of.ref : undefined; };
+  visit(s.body, { stat(x) {
+    if (x.k === "function") named.set(x.fn, x.method ?? (x.name.k === "index" ? x.name.key ?? "" : x.name.k === "name" ? x.name.name : ""));
+    if (x.k === "local") x.vars.forEach((v, i) => { const e = x.values[i]; if (e?.k === "fn") named.set(e.fn, v.name); });
+    if (x.k === "assign") x.to.forEach((to, i) => {
+      const v = x.values[i] && bare(x.values[i]!), t = table(to);
+      if (v?.k === "fn" && to.k === "index" && to.key) named.set(v.fn, to.key);
+      const own = t && v?.k === "table" ? v.items.find((y) => y.key && /^owner(?:id|userid)?$/i.test(y.key) && bare(y.value).k !== "value") : undefined;
+      if (t && own?.key) owners.set(t, own.key);
+    });
+  } });
+  if (!owners.size) return undefined;
+  const facts = s.fns.map((fn) => {
+    const reads = new Set<string>(), calls = new Set<string>(), taken = new Map<Variable, number>(), looked = new Set<Variable>(), targets = new Set<Expr>();
+    const who = fn.params.find((p) => /^(?:player|plr)$/i.test(p.name));
+    let given = false;
+    const isWho = (e: Expr | undefined) => { const x = e && bare(e); return !!who && x?.k === "name" && x.ref === who; };
+    visit(fn.body, {
+      stat(x) {
+        if (x.k === "assign") x.to.forEach((to, i) => {
+          const t = table(to), v = x.values[i] && bare(x.values[i]!), by = bare(to).k === "index" ? (bare(to) as { by?: Expr }).by : undefined;
+          targets.add(bare(to));
+          if (t && v?.k === "value" && v.value === "nil" && !isWho(by) && !taken.has(t)) taken.set(t, x.line);
+        });
+      },
+      expr(e) {
+        if (e.k === "index" && e.key) reads.add(e.key);
+        if (e.k === "index" && !targets.has(e)) { const t = table(e); if (t) looked.add(t); if (isWho(e.by)) given = true; }
+        if (e.k === "call") {
+          const f = e.method ?? (e.of.k === "index" ? e.of.key : e.of.k === "name" ? e.of.name : undefined);
+          if (f) calls.add(f);
+          if (e.args.some(isWho)) given = true;
+        }
+      },
+    });
+    return { fn, name: named.get(fn) ?? "", reads, calls, taken, looked, player: !!who && given };
+  });
+  for (const [t, key] of owners) {
+    const aware = facts.filter((f) => f.reads.has(key));
+    if (!aware.length) continue;
+    for (const f of facts) {
+      const line = f.taken.get(t);
+      if (!line || !f.player || !f.looked.has(t) || f.reads.has(key) || aware.some((a) => (a.name && f.calls.has(a.name)) || (f.name && a.calls.has(f.name)))) continue;
+      return { kind: "owner-unchecked", name: t.name, line, hint: key };
+    }
+  }
+  return undefined;
+}
+
+const CLOCK = (e: Expr): boolean => e.k === "call" && !e.method && (e.of.k === "name" ? !e.of.ref && (e.of.name === "tick" || e.of.name === "time") : e.of.k === "index" && e.of.of.k === "name" && e.of.of.name === "os" && ["clock", "time"].includes(e.of.key ?? ""));
+const isClock = (e: Expr | undefined): boolean => { const x = e && bare(e); return !!x && (CLOCK(x) || (x.k === "name" && !!x.ref?.init && !x.ref.param && CLOCK(bare(x.ref.init)))); };
+/** Functions for one player that use something there is only one of. */
+function sharedByAll(s: Script): Slip[] {
+  const out: Slip[] = [];
+  for (const fn of s.fns) {
+    if (!fn.params.some((p) => /^(?:player|plr)$/i.test(p.name))) continue;
+    const alias = new Map<Variable, { of: Variable; line: number }>(), compared = new Map<Variable, number>();
+    visit(fn.body, {
+      stat(x) {
+        if (x.k === "local") x.vars.forEach((v, i) => {
+          const e = x.values[i] && bare(x.values[i]!), t = e?.k === "name" ? e.ref : undefined, init = t?.init && bare(t.init);
+          // A cache starts empty. A template has its fields written down.
+          if (t && t.fn === 0 && !t.writes.length && init?.k === "table" && init.items.length > 1 && init.items.every((y) => y.key)) alias.set(v, { of: t, line: x.line });
+        });
+        if (x.k === "assign") x.to.forEach((to, i) => {
+          const t = bare(to), of = t.k === "index" ? root(t) : t;
+          if (t.k === "index" && of.k === "name" && of.ref && alias.has(of.ref)) { const a = alias.get(of.ref)!; out.push({ kind: "shared-template", name: a.of.name, line: a.line }); }
+          if (t.k === "name" && t.ref && compared.has(t.ref) && isClock(x.values[i])) out.push({ kind: "shared-cooldown", name: t.name, line: compared.get(t.ref)! });
+        });
+        if (x.k === "if") for (const p of x.parts) if (p.test && p.body.at(-1)?.k === "return") visit([{ k: "return", values: [p.test], line: x.line }], { expr(e) {
+          if (e.k !== "two" || !["<", ">", "<=", ">="].includes(e.op)) return;
+          const names: Variable[] = [];
+          let clock = false;
+          visit([{ k: "return", values: [e], line: e.line }], { expr(y) { if (isClock(y)) clock = true; if (y.k === "name" && y.ref && y.ref.fn === 0 && y.ref.init && bare(y.ref.init).k === "value") names.push(y.ref); } });
+          if (clock) for (const v of names) compared.set(v, e.line);
+        } });
+      },
+    });
+  }
+  return out;
+}
+/** rock:Destroy() and, further down in the same block, rock.Parent */
+function afterDestroy(s: Script): Slip | undefined {
+  let found: Slip | undefined;
+  const block = (body: Stat[]) => {
+    const gone = new Map<Variable, number>();
+    for (const x of body) {
+      if (gone.size && !found) {
+        const targets = new Set<Expr>();
+        visit([x], {
+          stat(y) { if (y.k === "assign") y.to.forEach((t) => targets.add(bare(t))); },
+          expr(e) { if (e.k === "index" && e.key === "Parent" && !targets.has(e)) { const o = bare(e.of), at = o.k === "name" && o.ref ? gone.get(o.ref) : undefined; if (at && !found) found = { kind: "after-destroy", name: (o as { name: string }).name, line: e.line, other: at }; } },
+        });
+        if (x.k === "assign") for (const t of x.to) { const y = bare(t); if (y.k === "name" && y.ref) gone.delete(y.ref); }
+        if (x.k === "if" || x.k === "loop") gone.clear();
+      }
+      const c = x.k === "call" ? bare(x.call) : undefined, o = c?.k === "call" && c.method === "Destroy" ? bare(c.of) : undefined;
+      if (o?.k === "name" && o.ref) gone.set(o.ref, x.line);
+      if (x.k === "block" || x.k === "loop") block(x.body);
+      if (x.k === "if") for (const p of x.parts) block(p.body);
+    }
+  };
+  block(s.body);
+  for (const f of s.fns) block(f.body);
+  return found;
+}
+
 export function findSlips(s: Script, o: { client: boolean; server: boolean; persistent: boolean; test: boolean }): Slip[] {
   const out: Slip[] = [];
   const functions = new Set<string>();
@@ -222,9 +335,14 @@ export function findSlips(s: Script, o: { client: boolean; server: boolean; pers
   // size beyond a large phone (932 x 430) is cut off on all of them.
   if (o.client && !fitted) for (const w of windows) if ((w.x > 932 && w.y > 200) || (w.y > 430 && w.x > 200)) { add({ kind: "window-too-big", name: `${w.x} x ${w.y}`, line: w.line }); break; }
 
+  const late = afterDestroy(s);
+  if (late) add(late);
   if (o.server) {
     const lost = loadedNotSaved(s);
     if (lost) add(lost);
+    const theirs = ownerUnchecked(s);
+    if (theirs) add(theirs);
+    sharedByAll(s).forEach(add);
     const isPlayer = (e: Expr | undefined) => { const x = e && bare(e); return x?.k === "name" && /^(?:player|plr)$/i.test(x.name); };
     const always = (v: Expr): boolean => ["value", "table", "text", "call", "two"].includes(v.k) || (v.k === "name" && !!v.ref?.init && !v.ref.writes.length && bare(v.ref.init).k === "table");
     const cleared = new Set<Variable>(), filled = new Map<Variable, number>(), direct = new Set<Expr>();

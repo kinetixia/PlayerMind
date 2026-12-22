@@ -705,14 +705,14 @@ export function runStaticChecks(pa: ProjectAnalysis, opts: { maxCallDepth?: numb
   for (const { path, f } of facts) for (const slip of f.slips ?? []) {
     const { also, ...t } = slipText(slip);
     out.push(finding({ ...t, profiles: ["first-time", "casual"], scenario: "session-flow", sources: [ref(path, slip.line), ...(also ? [ref(path, also)] : [])],
-      confidence: ["unknown-class", "stale-character", "layout-order-ignored", "loaded-not-saved", "window-too-big", "player-table"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
+      confidence: ["unknown-class", "stale-character", "layout-order-ignored", "loaded-not-saved", "window-too-big", "player-table", "owner-unchecked", "shared-cooldown"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
   }
 
   for (const m of joinHalves(facts.map(({ path, f }) => ({ path, halves: f.halves, strings: f.strings })))) {
     const { also, ...t } = missingText(m);
     const client = facts.find((x) => x.path === m.file)?.scriptType === "client";
     out.push(finding({ ...t, severity: client && t.severity === "high" ? "medium" : t.severity, profiles: ["optimizer", "casual"], scenario: "session-flow", sources: [ref(m.file, m.line), ...(also ? [ref(also.file, also.line)] : [])],
-      confidence: m.kind === "refusal" ? "high" : "medium", status: "inferred", retest: "Run /playermind:verify. The rule clears when the missing half exists." }));
+      confidence: m.kind === "refusal" || m.kind === "argument" ? "high" : "medium", status: "inferred", retest: "Run /playermind:verify. The rule clears when the missing half exists." }));
   }
 
   // A search that stopped at a limit says nothing about safety: say where, so "no finding" isn't read as "checked".

@@ -240,7 +240,7 @@ test("the packed simulator is the one in sim/, and RoCore carries the same", asy
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
   // Change it together with test/rehearse.test.mjs in RoCore.
-  assert.equal(h.digest("hex").slice(0, 16), "9256c1f40cdd5167");
+  assert.equal(h.digest("hex").slice(0, 16), "faba2f98e1721c9a");
 });
 
 /** What a run of these scripts reports. */
@@ -320,6 +320,11 @@ remote.OnServerEvent:Connect(function(player) player.leaderstats.Coins.Value += 
   assert.deepEqual(await lost("50", leave), [], "coins of one round");
   assert.deepEqual(await lost("saved and saved.Coins or 50", leave), []);
   assert.equal((await lost("saved and saved.Coins or 50", "")).length, 1);
+  // The save of somebody who is still there says nothing about the player who left.
+  const others = "for _, other in game.Players:GetPlayers() do if other ~= player then save(other) end end";
+  const leaving = async (text: string) => (await runWorld(looseWorld(game("saved and saved.Coins or 50", `game.Players.PlayerRemoving:Connect(function(player) ${text} end)`)))).back!.leaving;
+  assert.equal(await leaving(others), 0);
+  assert.equal(await leaving(others + " save(player)"), 1);
 });
 
 test("a map beside a project one folder down belongs to it", async () => {
@@ -333,4 +338,134 @@ test("a map beside a project one folder down belongs to it", async () => {
   const alone = await readWorld(root), p = judge(await runWorld(alone), alone).find((x) => x.kind === "misspelled");
   assert.match(p!.title, /has no Gifts, but it has Gift/);
   assert.equal(p!.certainty, "likely");
+});
+
+const FIELD = `
+local store = game:GetService("DataStoreService"):GetDataStore("A")
+local bags, field = {}, Instance.new("Folder") field.Parent = workspace
+local function thing(name, x)
+	local part = Instance.new("Part") part.Name = name part.Anchored = true part.Position = Vector3.new(x, 1, 0) part.Parent = field
+	local click = Instance.new("ClickDetector") click.Parent = part
+	return click.MouseClick, part
+end
+local function save(player) pcall(store.SetAsync, store, player.UserId, { Coins = player.leaderstats.Coins.Value }) end
+game.Players.PlayerAdded:Connect(function(player)
+	local _, saved = pcall(store.GetAsync, store, player.UserId)
+	local f = Instance.new("Folder") f.Name = "leaderstats"
+	local c = Instance.new("IntValue") c.Name = "Coins" c.Value = saved and saved.Coins or 0 c.Parent = f
+	f.Parent = player
+	bags[player] = 0
+end)
+`;
+const only = async (kind: string, text: string) => (await played([{ path: "ServerScriptService.Main", side: "server", text: FIELD + text }])).filter((p) => p.kind === kind);
+
+test("loot that is paid for and stays in the bag is found, honest pay is not", { concurrency: 4 }, async (t) => {
+  const trade = (pick: string, sell: string) => `
+thing("Shop", 0):Connect(function(player) ${sell} end)
+thing("Rock", 20):Connect(function(player) ${pick} end)
+game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil end)`;
+  const pay = "player.leaderstats.Coins.Value += bags[player] * 5";
+  await Promise.all([
+    t.test("the bag stays full", async () => {
+      const [p] = await only("paid-again", trade("bags[player] += 1", pay));
+      assert.deepEqual([p!.severity, p!.certainty], ["high", "likely"]);
+      assert.match(p!.title, /Shop\.ClickDetector pays again and again/);
+      assert.match(p!.detail, /made the payment bigger/);
+    }),
+    t.test("the bag is emptied", async () => assert.deepEqual(await only("paid-again", trade("bags[player] += 1", pay + " bags[player] = 0")), [])),
+    t.test("a machine fills up by itself", async () => assert.deepEqual(await only("paid-again", trade("if bags[player] == 0 then bags[player] = os.clock() end",
+      "if bags[player] > 0 then player.leaderstats.Coins.Value += math.floor((os.clock() - bags[player]) * 50) bags[player] = os.clock() end")), [])),
+    t.test("it pays from the start", async () => assert.deepEqual(await only("paid-again", trade("bags[player] += 1", "player.leaderstats.Coins.Value += 5")), [])),
+  ]);
+});
+
+test("what a player built is gone after leaving, or it is reported", { concurrency: 3 }, async (t) => {
+  const build = (leave: string, own = "player") => `
+local made = {}
+thing("Plot", 0):Connect(function(player)
+	local tower = Instance.new("Part") tower.Anchored = true tower.Parent = workspace
+	table.insert(made, { Owner = ${own}, Part = tower })
+end)
+game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil ${leave} end)`;
+  await Promise.all([
+    t.test("it stays", async () => {
+      const [p] = await only("left-behind", build(""));
+      assert.deepEqual([p!.severity, p!.certainty], ["medium", "likely"]);
+    }),
+    t.test("it goes", async () => assert.deepEqual(await only("left-behind", build("for i = #made, 1, -1 do if made[i].Owner == player then made[i].Part:Destroy() table.remove(made, i) end end")), [])),
+    t.test("it is meant to stay and belongs to a number", async () => assert.deepEqual(await only("left-behind", build("", "player.UserId")), [])),
+  ]);
+});
+
+test("a server that shuts down has to wait for the last save", { concurrency: 3 }, async (t) => {
+  const close = (text: string) => `
+thing("Coin", 0):Connect(function(player) player.leaderstats.Coins.Value += 5 end)
+game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil end)
+${text}`;
+  const all = "for _, player in game.Players:GetPlayers() do";
+  await Promise.all([
+    t.test("it doesn't", async () => {
+      const [p] = await only("not-saved-close", close(`game:BindToClose(function() ${all} task.spawn(save, player) end end)`));
+      assert.deepEqual([p!.severity, p!.certainty], ["high", "likely"]);
+    }),
+    t.test("nothing is bound", async () => assert.match((await only("not-saved-close", close("")))[0]!.detail, /no script uses game:BindToClose/)),
+    t.test("it does", async () => assert.deepEqual(await only("not-saved-close", close(`game:BindToClose(function() ${all} save(player) end end)`)), [])),
+    t.test("it waits a while", async () => assert.deepEqual(await only("not-saved-close", close("game:BindToClose(function() task.wait(3) end)")), [])),
+  ]);
+});
+
+test("the simulated player gets rich once, so late parts of the game run too", async () => {
+  const text = FIELD + `
+thing("Coin", 0):Connect(function(player) player.leaderstats.Coins.Value += 5 end)
+thing("Palace", 20):Connect(function(player)
+	local coins = player.leaderstats.Coins
+	if coins.Value < 500000 then return end
+	coins.Value -= 500000
+	error("no palace yet")
+end)
+game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil end)`;
+  const raw = await runWorld(looseWorld([{ path: "ServerScriptService.Main", side: "server", text }]));
+  assert.equal(raw.rich, true);
+  assert.match(said(raw), /no palace yet/);
+  assert.equal(raw.errors.find((e) => /no palace yet/.test(e.message))!.phase, "veteran");
+});
+
+test("a message that no script sends is tried too, also with the amount below zero", { concurrency: 3 }, async (t) => {
+  const pay = (body: string) => `
+local gold = {}
+game.Players.PlayerAdded:Connect(function(player) gold[player] = 0 end)
+local function earn(player, n) gold[player] += n player.leaderstats.Coins.Value = gold[player] end
+local remote = Instance.new("RemoteEvent") remote.Name = "Extra" remote.Parent = game.ReplicatedStorage
+remote.OnServerEvent:Connect(function(player, a, b) ${body} end)`;
+  await Promise.all([
+    t.test("left over from testing", async () => assert.equal((await only("exploit", pay('if type(a) == "number" then earn(player, a) end'))).length, 1)),
+    t.test("a gift", async () => assert.equal((await only("exploit", pay('if typeof(a) == "Instance" and type(b) == "number" and gold[player] >= b then earn(player, -b) earn(a, b) end'))).length, 1)),
+    t.test("a gift that is checked", async () => assert.deepEqual(await only("exploit", pay('if typeof(a) == "Instance" and type(b) == "number" and b > 0 and gold[player] >= b then earn(player, -b) earn(a, b) end')), [])),
+  ]);
+});
+
+test("the player hits a rock until it breaks, and the next one too", async () => {
+  const raw = await runWorld(looseWorld([{ path: "ServerScriptService.Main", side: "server", text: FIELD + `
+local broken = 0
+local function rock()
+	local left = 7
+	local clicked, part = thing("Rock", 0)
+	clicked:Connect(function(player)
+		left -= 1
+		if left > 0 then return end
+		part:Destroy()
+		broken += 1
+		player.leaderstats.Coins.Value += 5
+		if broken == 4 then error("four rocks") end
+		task.delay(6, rock)
+	end)
+end
+rock()` }]));
+  assert.match(said(raw), /four rocks/);
+});
+
+test("a name that is wrong next to something a script made", async () => {
+  const found = await played([{ path: "ServerScriptService.Main", side: "server", text: 'local f = Instance.new("Folder") f.Name = "Remotes" f.Parent = game.ReplicatedStorage' },
+    { path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client", text: 'game.ReplicatedStorage:WaitForChild("Remote")' }]);
+  assert.ok(found.some((p) => p.kind === "misspelled" && /it has Remotes/.test(p.title)));
 });

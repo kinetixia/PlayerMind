@@ -23,6 +23,8 @@ export interface Raw {
     seconds: number; frames: number; steps: number;
     cost: Record<string, Cost>;
     calls: Record<string, { calls: number; items: number }>;
+    /** changes of properties and attributes that the server sends to every client, by place */
+    changes?: Record<string, { n: number; what: string }>;
     traffic: Record<string, { calls: number; bytes: number; class: string }>;
     samples: Record<string, number>;
   };
@@ -47,6 +49,18 @@ export interface Raw {
   locked?: string;
   /** controls that never got onto the screen */
   missed: string[];
+  /** things that paid again and again for something the player did once */
+  paid: { name: string; kind: string; at: string; stat: string; amount: number; after: string; how: string; /** it paid more after the player did more */ grows: boolean }[];
+  /** the server still held the player's object two minutes after the player left */
+  held?: boolean;
+  /** what stands beside a missing thing, by its path */
+  near?: Record<string, string[]>;
+  /** what the player had made and stayed in the world, by the place that made it */
+  left?: Record<string, number>;
+  /** the player was also tried with a full purse */
+  rich?: boolean;
+  /** earned right before the server shut down, and the player's saves that finished in time */
+  closed?: { stat: string; saved: number; handlers: number; at?: string; waited: number };
   tags?: { asked: Record<string, string>; present: string[] };
   remotes?: number;
   moreToTry?: boolean;
@@ -59,7 +73,7 @@ export interface Raw {
   never: string[];
   time: number; wall: number; prints: number;
 }
-export type Phase = "play" | "measure" | "wait" | "again" | "early" | "second" | "respawn" | "return" | "outage" | "attack" | "cycles" | "close";
+export type Phase = "play" | "measure" | "wait" | "again" | "twice" | "early" | "second" | "respawn" | "return" | "outage" | "veteran" | "traces" | "comeback" | "attack" | "cycles" | "close";
 export interface RunOptions {
   phases?: Phase[];
   /** real seconds the whole run may take */
@@ -73,9 +87,9 @@ export interface RunOptions {
 }
 
 /** An empty Luau table can arrive as a list. */
-const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other"];
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes"];
 const revive = (key: string, v: unknown) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
-const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed"] as const;
+const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed", "paid"] as const;
 
 export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
   const { signal, ...options } = o;

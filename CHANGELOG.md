@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.23.0
+
+A smarter simulated player and new rules, from a third sample game with mistakes put in on purpose. Update RoCore to 0.12.0 at the same time.
+
+- **The simulated player gets further.** It hits a rock until it breaks, comes back to what has grown again, and plays once with a lot of money, so late parts of the game run too. Skipped when a heavy game has used up its time.
+- **New reports from a run:** a reward that pays again for the same thing (the bag isn't emptied, the crop isn't ripe), what a player made that stays in the world after leaving, and progress that is lost because a closing server doesn't wait for the save.
+- Remotes that no script sends to are tried too, also with another player and amounts below zero.
+- The save of a player who is still there no longer hides that nothing was saved for the one who left.
+- **New rules when reading code:** something that belongs to another player is taken without asking who owns it, one waiting time or one table shared by all players, a template that is changed for everybody, an object used after Destroy, a call without the argument the function can't do without, a mark that is set and never checked, a "done" mark that is never set, and settings changed while the game runs.
+- A refused payment that nobody reads is also found when the money sits in a class, such as `profile:Pay(80)`.
+- Measured on 27 mistakes chosen before the first run: 14 found, no false alarm on 7 traps. What was missed and could be found safely was added afterwards. A condition that is simply the wrong way round is still not found.
+- Tested without Roblox Studio.
+
 ## 0.22.0
 
 Fixes from two sample games with mistakes put in on purpose. Update RoCore to 0.11.0 at the same time.
