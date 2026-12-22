@@ -80,3 +80,68 @@ test("sensitive writes follow wrapped expressions and stop before separate state
     assert.deepEqual(handler.writeEvidence?.map(w => w.serverDerived), [true]);
   }
 });
+
+const REGISTRY = "local Remote = game.ReplicatedStorage.Pick\nRemote.OnServerEvent:Connect(function(player, id, other)\nBODY\nend)";
+const handler = (body: string) => analyzeLuauFile("a.server.luau", REGISTRY.replace("BODY", body), "server").facts.remoteHandlers[0]!;
+const target = (body: string) => handler(body).writeEvidence!.filter((w) => w.param === "id");
+test("an entry in a table says that a key is known, never that the player may use it", () => {
+  for (const body of [
+    "if not Plots[id] then return end\nPlots[id].Coins.Value = 5",
+    "if Plots[id] then Plots[id].Coins.Value = 5 end",
+    "if Plots[id] ~= nil then\nPlots[id].Coins.Value = 5\nend",
+    "local plot = Plots[id]\nif not plot then return end\nPlots[id].Coins.Value = 5",
+    "local plot: Plot? = Plots[id]\nif not plot then return end\nplot.Coins.Value = 5",
+    "local plot = Plots[id] if not plot then return end plot:Destroy()",
+    "local plot = Plots:FindFirstChild(id)\nif not plot then return end\nplot:Destroy()",
+    "local plot = Plots[id]\nif not plot then return end\nplot.Data.Coins += 5",
+    "local plot = Plots[id]\nif not plot then return end\nplot:SetAttribute(\"Coins\", 5)",
+    // An owner is compared, but not the caller, not this entry or not on every way to the write.
+    "local plot = Plots[id]\nif plot.Owner == other then plot:Destroy() end",
+    "if Plots[other].Owner ~= player then return end\nPlots[id].Coins.Value = 5",
+    "local plot = Plots[id]\nif plot.Owner == player then print(1) end\nplot:Destroy()",
+    "local plot = Plots[id]\nif plot.Owner ~= player then print(1) end\nplot:Destroy()",
+    "local plot = Plots[id]\nif plot.Visitor == player then plot:Destroy() end",
+    "local plot = Plots[id] or Plots[player]\nif plot.Owner ~= player then return end\nPlots[id].Coins.Value = 5",
+    "local plot = Plots[id]\nid = other\nif plot.Owner ~= player then return end\nPlots[id].Coins.Value = 5",
+    // The caller's own table, but not of things that are the caller's.
+    "if not Banned[player][id] then return end\nPlots[id].Coins.Value = 5",
+    "local party = Party.get(player)\nif not party.Members[id] then return end\nPlots[id].Coins.Value = 5",
+    "local data = Data[other]\nif not data.Pets[id] then return end\nlocal data = Data[player]\ndata.Pets[id].Coins.Value = 5",
+  ]) {
+    const rows = target(body);
+    assert.ok(rows.length && rows.every((w) => !w.authorized && w.unknown), body + JSON.stringify(rows));
+    assert.equal(handler(body).allChecked, false, body);
+  }
+});
+test("an entry that names the caller, or lies in the caller's own data, does count", () => {
+  for (const body of [
+    "local plot = Plots[id]\nif not plot or plot.Owner ~= player then return end\nplot:Destroy()",
+    "local plot = Plots:FindFirstChild(id)\nif plot and plot:GetAttribute(\"OwnerId\") == player.UserId then plot:Destroy() end",
+    "if Plots[id] ~= player then return end\nPlots[id].Coins.Value = 5",
+    "if player.UserId ~= Plots[id].OwnerId then return end\nPlots[id].Coins.Value = 5",
+    "local owner = Plots[id].Owner.Value\nif owner ~= player then return end\nPlots[id].Coins.Value = 5",
+    "if not Owned[player][id] then return end\nPets[id].Level.Value = 5",
+    "if not Owned[player.UserId].Pets[id] then return end\nPets[id].Level.Value = 5",
+    "local data = Data.get(player)\nlocal pet = data.Pets[id]\nif not pet then return end\npet.Level.Value = 5",
+    "local data = Data[player]\nif data.Pets[id] == nil then return end\ndata.Pets[id].Level.Value = 5",
+  ]) assert.ok(target(body).every((w) => w.authorized) && target(body).length, body + JSON.stringify(target(body)));
+});
+test("a table lookup alone is reported where it guards the same table, and an allow-list still limits the choice", async (t) => {
+  const root = await fixture("simulator");
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const e = new Engine(root);
+  await e.ws.init();
+  const run = async (body: string) => {
+    await write(root, "src/server/Pick.server.luau", REGISTRY.replace("BODY", body));
+    const { index } = await e.analyze();
+    const found = (await e.frictionFindings()).findings.filter((f) => f.rule === "integrity/client-chosen-target" && f.provenance.sources[0]!.file.includes("Pick"));
+    return { found, writes: index.contracts!.writes!.filter((w) => w.file.includes("Pick")), gate: (await opGate(root, { severity: "critical" })).text };
+  };
+  const steal = await run("if not Plots[id] then return end\nPlots[id].Coins.Value = 5");
+  assert.deepEqual(steal.found.map((f) => f.severity), ["medium"]);
+  assert.match(JSON.stringify(steal.found[0]), /not that it belongs to the player/);
+  assert.match(steal.gate, /Pick\.server\.luau.*only checks that the entry exists/);
+  const listed = await run("if not ALLOWED[id] then return end\nplayer.leaderstats[id].Value += 1");
+  assert.deepEqual(listed.found, []);
+  assert.ok(listed.writes.some((w) => w.existsOnly && w.unknown));
+});

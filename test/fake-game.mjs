@@ -132,11 +132,24 @@ const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 function act(s, name, a) {
+  // The creator presses Stop between two looks.
+  if (name === "get_studio_state" && g.stopsAfterStates !== undefined && (s.states = (s.states ?? 0) + 1) > g.stopsAfterStates) s.playing = false;
   if (name === "get_studio_state") return `Current Studio Mode: ${s.playing ? "Play" : "Edit"}`;
   if (name === "start_stop_play") {
     if (g.wontStart) return "ok";
     if (a.is_start) Object.assign(s, fresh(), { playing: true, began: Date.now() }); else if (!g.wontStop) s.playing = false;
     return "ok";
+  }
+  // The Edit datamodel exists before a playtest. "hidden" stands for a Studio that can't be asked.
+  if (code(a).startsWith("-- PlayerMind place check")) {
+    if (g.identity === "hidden" || a.datamodel_type !== "Edit") throw new Error("Edit datamodel is not available");
+    const [place, game] = g.identity ?? (g.published ? ["123456", "99"] : ["0", "0"]);
+    if (!LUAU) return JSON.stringify({ v: 1, place, game });
+    const dir = mkdtempSync(join(tmpdir(), "fake-place-"));
+    try {
+      writeFileSync(join(dir, "run.luau"), `${readFileSync(fileURLToPath(new URL("roblox-mock.luau", import.meta.url)), "utf8")}\ngame.PlaceId = ${place}\ngame.GameId = ${game}\nprint((function()\n${a.code}\nend)())\n`);
+      return execFileSync(LUAU, [join(dir, "run.luau")], { encoding: "utf8" }).trim();
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   }
   if (!s.playing) throw new Error("Play mode is not running");
   if (name === "screen_capture") return { type: "image", mimeType: "image/png", data: readFileSync(screen(s).shot).toString("base64") };

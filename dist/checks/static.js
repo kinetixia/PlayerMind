@@ -181,16 +181,18 @@ export function runStaticChecks(pa, opts = {}) {
                     rule: "integrity/client-chosen-target",
                     title: t.ownScope ? `The client picks which of the player's own values ${h.remote} changes ("${t.param}")` : `The client picks which object ${h.remote} changes ("${t.param}")`,
                     category: "integrity",
-                    severity: t.ownScope ? "medium" : "high",
+                    severity: t.ownScope || t.existsOnly ? "medium" : "high",
                     profiles: ["adversarial"],
                     scenario: "adversarial",
-                    evidence: t.ownScope
-                        ? `In the ${h.remote} handler, "${t.param}" (sent by the client) picks which value under the player's own data is written on line ${t.line}, and it isn't checked first. The path starts at the player the server passed in, so other players are out of reach, but a cheater can write to any value in that folder, including ones the UI never offers.`
-                        : `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed, moved or destroyed on line ${t.line}, and it isn't checked first. A cheater can point it at another stat, another player or anything else in the game.`,
+                    evidence: t.existsOnly
+                        ? `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed on line ${t.line}. The code checks that this object exists, but not that it belongs to the player who asks. If other players have objects in the same table, a cheater can change theirs.`
+                        : t.ownScope
+                            ? `In the ${h.remote} handler, "${t.param}" (sent by the client) picks which value under the player's own data is written on line ${t.line}, and it isn't checked first. The path starts at the player the server passed in, so other players are out of reach, but a cheater can write to any value in that folder, including ones the UI never offers.`
+                            : `In the ${h.remote} handler, "${t.param}" (sent by the client) decides which object is changed, moved or destroyed on line ${t.line}, and it isn't checked first. A cheater can point it at another stat, another player or anything else in the game.`,
                     sources: [ref(path, h.line, h.endLine)],
                     confidence: "medium",
                     status: "inferred",
-                    fix: `Check "${t.param}" against an allow-list before using it (if not ALLOWED[${t.param}] then return end), and never let the client name another player's objects. Use the player argument the server gives you instead.`,
+                    fix: t.existsOnly ? `Compare the owner before the change, for example if entry.Owner ~= player then return end. If everybody may change this object, mark the finding as intended.` : `Check "${t.param}" against an allow-list before using it (if not ALLOWED[${t.param}] then return end), and never let the client name another player's objects. Use the player argument the server gives you instead.`,
                     retest: `With Studio: fire ${h.remote} with "${t.param}" set to a stat or player it shouldn't reach, and confirm nothing changes.`,
                     attack: { preconditions: [remoteAttack(h.remote)], impact: t.ownScope ? `The player can write any value under their own data, including items or stats the game never offers.` : `The client picks another player's stat, another player or any instance to change or delete.` },
                 }));

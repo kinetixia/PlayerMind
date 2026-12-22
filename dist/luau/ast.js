@@ -470,9 +470,11 @@ class Parser {
     }
 }
 /** Every expression and statement below a node, functions included. */
+/** `expr` can return false to leave out what is inside. */
 export function visit(body, on) {
     const expr = (e) => {
-        on.expr?.(e);
+        if (on.expr?.(e) === false)
+            return;
         switch (e.k) {
             case "index":
                 expr(e.of);

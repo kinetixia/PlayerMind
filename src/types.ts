@@ -220,6 +220,8 @@ export interface WriteEvidence {
   param:string; line:number; target:string;
   typeChecked:boolean; finiteChecked:boolean; boundsChecked:boolean;
   authorized:boolean; serverDerived:boolean; unknown:boolean; customValidator:boolean;
+  /** The code only checks that a table has such an entry. That says nothing about who may change it. */
+  existsOnly?:boolean;
 }
 export interface CodeContracts {
   writes?: (WriteEvidence & {file:string;remote:string})[];

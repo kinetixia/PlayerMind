@@ -9,6 +9,7 @@ import { AGENTS } from "./agents.js";
 import { Control } from "./control.js";
 import { describe, parseGoal } from "./goal.js";
 import { PAYLOADS } from "./luau.js";
+import { identify } from "./place.js";
 import { runTest } from "./run.js";
 import { scenariosFor } from "./scenarios.js";
 import { all, clear, compareSessions, line, load, report, save, savedGoal, testKey } from "./store.js";
@@ -109,15 +110,19 @@ async function run(e, o) {
     const place = await withStudio(async (studio) => {
         const { choice, local, lists } = await choose(studio, e.ws.root, p.index, o.studio);
         const list = lists.get(choice.studio.id) ?? await studio.list(choice.studio.id);
-        return { ...choice.studio, link: linkOf(choice, p.index, local, list).link, playing: (await studio.state(choice.studio.id)).playing };
+        return { ...choice.studio, link: linkOf(choice, p.index, local, list).link, identity: await identify(studio, choice.studio.id, choice.studio.placeId), playing: (await studio.state(choice.studio.id)).playing };
     }, o.signal);
     const { link } = place;
     if (repeat > 1 && place.playing)
         throw new EngineError("Stop the running playtest first. Each repetition needs a fresh start.");
-    // The code binds the consent to this place, this code and this test.
-    const code = shortId("consent", place.id, link.codeRevision, agent, stableStringify(goal), stableStringify(options), seed, String(repeat));
+    // Known before anything starts, so it doesn't take a join to find out.
+    const attack = goal.preset === "remotes" && !options.allowPublished;
+    if (attack && place.identity.published)
+        throw new EngineError("Nothing was started. This place is published, so malformed values could reach its real DataStores. Use an unpublished copy of the place.");
+    // The code binds the consent to this place, this code, this test and to starting or joining.
+    const code = shortId("consent", place.id, String(place.identity.published), place.identity.key ?? "", String(place.playing === true), link.codeRevision, agent, stableStringify(goal), stableStringify(options), seed, String(repeat));
     if (o.confirm !== code)
-        return preview(o, { goal, agent, options, repeat, seed, link, playing: place.playing === true, name: place.name, code });
+        return preview(o, { goal, agent, options, repeat, seed, link, playing: place.playing === true, name: place.name, published: place.identity.published, code });
     const done = [];
     const spec = { agent, goal, seed, ...options, handled: p.handled };
     for (let i = 0; i < repeat && !o.signal?.aborted; i++) {
@@ -168,6 +173,7 @@ function preview(o, x) {
             `- let ${AGENTS[agent].name} (seed ${x.seed}) ${goal.preset === "remotes" ? `call ${goal.remotes.length ? goal.remotes.join(", ") : "up to 8 remotes that the server code handles"} with ${Object.values(PAYLOADS).map((v) => v[1]).join(", ")}` : "walk, press keys and click in the game"}`,
             `- check: ${goal.conditions.map(describe).join("; ") || goal.title}${goal.targets.length ? `. Targets: ${goal.targets.join(", ")}` : ""}`,
             goal.preset === "remotes" ? "The malformed values can damage the test player's data. Use an unpublished copy of the place." : "The agent can trigger anything a player can, including saves to DataStores when the place is published and Studio access to API services is on.",
+            x.published === null ? "Studio doesn't say whether this place is published. Tell the creator, and treat it as published." : x.published ? "This place is published." : "This place is not published.",
             ...(options.allowPublished && goal.preset === "remotes" ? ["WARNING: allow_published lets this run in a published place, where the values can reach real DataStores."] : []),
             ...(link.different.length ? [`Studio runs other code than PlayerMind analysed (${link.different.slice(0, 4).join(", ")}), so the best possible result is NOT_VERIFIED. Sync first.`] : []),
             `To start it, get the creator's approval and repeat the call with confirm "${x.code}".`,

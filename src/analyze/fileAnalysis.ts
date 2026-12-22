@@ -36,7 +36,7 @@ export interface RemoteHandler {
   unboundedNumbers?: { param: string; line: number; spend: boolean; nanOpen: boolean; noFloor?: boolean; noCeiling?: boolean }[];
   /** client params that pick WHICH server object gets written (an index or the object itself), unchecked */
   /** ownScope: the written path starts at the player the server passed in (plr.Data[slot]), so other players can't be reached */
-  clientTargets?: { param: string; line: number; ownScope?: boolean }[];
+  clientTargets?: { param: string; line: number; ownScope?: boolean; existsOnly?: boolean }[];
   grantsReward: boolean;
   hasCooldown: boolean;
   validatesTypes: boolean;
@@ -1256,9 +1256,20 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
   function recordTarget(x:Token) {
     const row=guards.evidence(x.value,x.line,"client-selected target","target");
     writeEvidence.push(row);
-    return row.authorized;
+    if (row.authorized || !row.existsOnly) return {checked:row.authorized};
+    // An entry in an allow-list limits what the client can pick. An entry in the very table that is
+    // written only says that there is something to write.
+    let at = body.indexOf(x) - 1;
+    const table: string[] = [];
+    if (isOp(body[at], "[")) while (isName(body[at - 1]) || isOp(body[at - 1], ".")) table.unshift(body[--at]!.value);
+    return guards.tables().has(table.join("")) ? {checked:false,existsOnly:true} : {checked:true};
   }
-  const targetUses: { param: string; line: number; checked: boolean; ownScope?: boolean }[] = [];
+  /** local plot = Plots[plotId], then plot:Destroy(): the client picked it, so it needs a server decision too. */
+  function recordFound(x: Token | undefined, target: string) {
+    const key = isName(x) && !clientParams.has(x!.value) ? guards.found(x!.value) : undefined;
+    if (key && clientParams.has(key)) writeEvidence.push(guards.evidence(key, x!.line, target, "target"));
+  }
+  const targetUses: { param: string; line: number; checked: boolean; existsOnly?: boolean; ownScope?: boolean }[] = [];
   const forwards: NonNullable<RemoteHandler["forwards"]> = [];
   // locals holding a table built here (a return value), locals holding the calling player's own data,
   // and locals looked up with a client key (local item = Items[itemId]): testing those checks the key
@@ -1360,8 +1371,9 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
     }
     // the client hands over an instance and the server destroys or moves it: obj:Destroy(), target:PivotTo(...)
     if (isName(t) && clientParams.has(t.value) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2]!.value) && !inCond && !isOp(body[b - 1], ".")) {
-      targetUses.push({ param: t.value, line: t.line, checked: recordTarget(t) });
+      targetUses.push({ param: t.value, line: t.line, ...recordTarget(t) });
     }
+    if (isName(t) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2]!.value) && !inCond && !isOp(body[b - 1], ".")) recordFound(t, "object found by a client key");
     // x ~= x is the NaN test; typeof alone lets NaN through
     if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "~=") || isOp(body[b + 1], "==")) && isName(body[b + 2], t.value)) nanSafe.add(t.value);
     if (isName(t, "math") && isOp(body[b + 1], ".") && isName(body[b + 2], "min")) {
@@ -1435,8 +1447,9 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
           }
           const ownScope = playerScoped.has(w.root) || w.root === params[0] || (w.segs.find((s) => s.index)?.index?.length === 1 && w.segs.find((s) => s.index)!.index![0]!.value === params[0]);
           for (const s of w.segs) for (const x of s.index ?? []) {
-            if (isName(x) && clientParams.has(x.value)) targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
+            if (isName(x) && clientParams.has(x.value)) targetUses.push({ param: x.value, line: x.line, ...recordTarget(x), ...(ownScope ? { ownScope } : {}) });
           }
+          recordFound({ ...t, type: "name", value: w.root }, target);
         }
       }
     }
@@ -1493,7 +1506,8 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
           else if (!validated.has(x.value) && arith) unvalidatedWrites.push({ param: x.value, line: x.line });
           if (arith && !isOp(rhs[r + 1], ".") && !isOp(rhs[r + 1], ":") && !isOp(rhs[r + 1], "(")) numericUses.push({ param: x.value, line: x.line, spend: isOp(rhs[r - 1], "-") });
         }
-        if (statLike && isName(body[b - 1]) && clientParams.has(body[b - 1]!.value) && !isOp(body[b - 2], ".")) targetUses.push({ param: body[b - 1]!.value, line: body[b - 1]!.line, checked: recordTarget(body[b - 1]!) });
+        if (statLike && isName(body[b - 1]) && clientParams.has(body[b - 1]!.value) && !isOp(body[b - 2], ".")) targetUses.push({ param: body[b - 1]!.value, line: body[b - 1]!.line, ...recordTarget(body[b - 1]!) });
+        if (statLike && !isOp(body[b - 2], ".")) recordFound(body[b - 1], attr);
       }
     }
     // writes: X.Value = ... / X.Value += ... / Humanoid.Health -= ...
@@ -1526,8 +1540,9 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
       const ownScope = isName(body[start], params[0]) && params.length > 0;
       for (let c = b - 1; c >= start; c--) {
         const x = body[c]!;
-        if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":")) targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
+        if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":")) targetUses.push({ param: x.value, line: x.line, ...recordTarget(x), ...(ownScope ? { ownScope } : {}) });
       }
+      recordFound(body[start], target + "." + body[b + 1]!.value);
     }
   }
   const used = new Set(body.filter((x) => isName(x) && clientParams.has(x.value)).map((x) => x.value));
@@ -1570,7 +1585,7 @@ function analyzeFunction(toks: Token[], fnIdx: number, remote: string, statVars:
   const clientTargets = targetUses
     .filter((u) => !u.checked)
     .filter((u) => (seenTarget.has(u.param) ? false : (seenTarget.add(u.param), true)))
-    .map(({ param, line, ownScope }) => ({ param, line, ...(ownScope ? { ownScope } : {}) }));
+    .map(({ param, line, ownScope, existsOnly }) => ({ param, line, ...(ownScope ? { ownScope } : {}), ...(existsOnly ? { existsOnly } : {}) }));
   return {
     remote,
     line: toks[fnIdx]!.line,

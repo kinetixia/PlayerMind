@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.19.0 i RoCore 0.8.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.20.1 i RoCore 0.9.1 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -109,7 +109,7 @@ Testuj na **nieopublikowanej kopii** gry. W trakcie testu nie ruszaj myszy ani k
 | Pola dotykowe | `P-explore` znajduje części ze zdarzeniem `Touched`, na przykład monety |
 | Przerwanie testu klawiszem Esc w Claude Code | Studio wraca do edycji, a sesja ma status **NOT_VERIFIED** |
 | `P-remotes` w kopii | Każdy remote dostaje 7 wartości. Wynik **FAIL** ma pokazywać prawdziwą zmianę statystyki |
-| Ten sam test w opublikowanej grze | **BLOCKED**, bez wysłania żadnej wartości |
+| Ten sam test w opublikowanej grze | Odmowa przed startem. Studio zostaje w trybie edycji |
 
 Przy złym wyniku skopiuj cały raport z `/playermind:play`. Są w nim akcje i powody decyzji agenta.
 
@@ -133,7 +133,8 @@ Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wyg
 | Krok | Oczekiwany wynik |
 | --- | --- |
 | Gra nieopublikowana, Studio w trybie edycji | Po zmianie gra sama się włącza, sklep się otwiera, gra się wyłącza. Claude opisuje, co widział jako gracz casual |
-| Gra opublikowana | Claude pyta raz o zgodę. Przy następnej zmianie już nie pyta |
+| Gra opublikowana | Claude pyta o zgodę, zanim cokolwiek uruchomi. Przy następnej zmianie już nie pyta |
+| Przycisk, który wysyła coś do serwera, na przykład `ClaimDaily` | Wtyczka go nie wciska i mówi dlaczego |
 | Rojo wyłączone | Informacja, że Studio ma stary kod. Bez oceny starego ekranu |
 | Gra włączona przez Ciebie przed zmianą | Prośba o jej zatrzymanie. Wtyczka sama jej nie wyłącza |
 | Nazwij przycisk sklepu tak, żeby nic nie mówił, na przykład `Sack`, i popraw sklep | Wtyczka i tak otwiera sklep, bo czyta z kodu, co robi przycisk |
@@ -146,6 +147,7 @@ Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wyg
 | --- | --- |
 | Poproś Claude o skrypt, który co klatkę przegląda cały `Workspace` | Po edycji RoCore zgłasza nowy problem. Przed końcem pracy Claude sprawdza to miejsce |
 | Poproś o zwykłą zmianę tekstu w innym skrypcie | RoCore milczy, także o starych problemach |
+| Otwórz drugą sesję Claude w tym samym folderze i zmień w niej inny skrypt | Pierwsza sesja nadal pamięta swoje ostrzeżenia |
 | Poproś o zmianę skryptu z pętlą prosto w Studio, bez plików na dysku | Przed końcem pracy Claude skanuje Studio |
 
 ## 11. Czy symulacja mówi prawdę

@@ -115,12 +115,25 @@ export async function readFileNoFollow(file, max, opts = {}) {
 export async function writeJsonAtomic(file, data, pretty = true) {
     await writeTextAtomic(file, JSON.stringify(data, null, pretty ? 2 : 0) + "\n");
 }
+/** Windows refuses a rename while a virus scanner or another process has the file open. That passes quickly. */
+async function replace(from, to) {
+    for (let attempt = 0;; attempt++) {
+        try {
+            return await fs.rename(from, to);
+        }
+        catch (e) {
+            if (attempt >= 6 || !["EPERM", "EACCES", "EBUSY"].includes(e.code ?? ""))
+                throw e;
+            await new Promise((r) => setTimeout(r, 10 * 2 ** attempt));
+        }
+    }
+}
 export async function writeTextAtomic(file, text) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
     try {
         await fs.writeFile(tmp, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
-        await fs.rename(tmp, file);
+        await replace(tmp, file);
     }
     catch (e) {
         if (e.code !== "EEXIST")

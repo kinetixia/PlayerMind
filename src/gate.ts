@@ -72,7 +72,7 @@ export function assess(input: Evidence, tests: string[], options: GateOptions = 
   const contracts = input.index.contracts;
   for (const reason of contracts?.coverage?.reasons ?? []) gaps.push("UNKNOWN · " + reason);
   for (const w of contracts?.writes ?? []) if (w.unknown) gaps.push(
-    `NOT_VERIFIED · ${w.file}:${w.line} · ${w.remote} → ${w.target} · server authorization unresolved`);
+    `NOT_VERIFIED · ${w.file}:${w.line} · ${w.remote} → ${w.target} · server authorization unresolved${w.existsOnly ? ", the code only checks that the entry exists" : ""}`);
   for (const r of contracts?.receipts ?? []) if (r.observation === "unresolved") gaps.push(`Receipt NOT_VERIFIED · ${r.file}:${r.line}`);
   const p = contracts?.persistence;
   if (p && ((p.saves > 0 && p.shutdown === "missing") || p.shutdown === "no-write")) gaps.push(`Shutdown ${p.shutdown} · completion NOT_VERIFIED`);

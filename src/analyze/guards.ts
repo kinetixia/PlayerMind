@@ -5,7 +5,10 @@ import type { WriteEvidence } from "../types.js";
 // records the polarity of a condition on the current fall-through path.
 type Guard = { start:number; end:number; truth:boolean };
 type Frame = { outer:Guard[]; condition?:Guard; rejected?:Guard[]; exits?:boolean; alternative?:boolean };
-const TYPE=1, LOWER=2, UPPER=4, NON_NAN=8, OWNED=16, CUSTOM=32, FINITE=64;
+const TYPE=1, LOWER=2, UPPER=4, NON_NAN=8, OWNED=16, CUSTOM=32, FINITE=64, EXISTS=128;
+/** An entry in one of these says that the player may not or not yet, or it belongs to somebody else as well. */
+const NOT_THEIRS = /ban(?:s|ned)?$|block|(?<!un)lock|den(?:y|ied)|cooldown|pending|request|claimed|debounce|blacklist|players|members|teams?$|party|guild|clan|friends|trade|plots|others|^parent$|targets?$/i;
+const OWNER = /^(?:owner|player|user)(?:id|userid|name)?$/i;
 const reverse: Record<string,string> = {"<":">",">":"<","<=":">=",">=":"<=","==":"==","~=":"~="};
 const inverse: Record<string,string> = {"<":">=",">":"<=","<=":">",">=":"<","==":"~=","~=":"=="};
 export function writeGuards(body: Token[], player: string | undefined) {
@@ -13,18 +16,70 @@ export function writeGuards(body: Token[], player: string | undefined) {
   const frames:Frame[]=[];
   let path:Guard[]=[];
   const inherited = new Map<string,number>();
-  const lookup = new Map<string,{key:string;at:number}>();
+  /** local plot = Plots[plotId]: which client key found it, and whether the table belongs to the caller */
+  const lookup = new Map<string,{key:string;at:number;own:boolean;table:string}>();
+  /** local data = Data[player], local data = Data.get(player) */
+  const mine = new Map<string,number>();
+  /** Tables whose entry was the only check of the last evidence. */
+  let tables = new Set<string>();
   const lastChange = new Map<string,number>();
   const append = (base:Guard[],g:Guard) => [...base.slice(-31),g];
+  /** Read a path such as Data[player].Pets[petId] or Plots:FindFirstChild(plotId). `end` is the token after it. */
+  function access(a:number, limit=body.length) {
+    const keys:string[]=[];
+    let i=a+1, own=v(a)===player || (mine.get(v(a)) ?? a)<a, table=v(a), foreign=NOT_THEIRS.test(v(a)), field="", caller=own;
+    const isCaller=(q:number)=>!!player && v(q)===player ? v(q+1)==="." && ["UserId","Name"].includes(v(q+2)) ? 3 : 1 : 0;
+    const row=lookup.get(v(a));
+    if (row) { keys.push(row.key); own=row.own; table=row.table; caller=false; }
+    while (i<limit) {
+      if (v(i)==="." && body[i+1]?.type==="name") {
+        field=v(i+1);
+        foreign ||= NOT_THEIRS.test(field);
+        if (!keys.length) table+="."+field;
+        i+=2;
+        continue;
+      }
+      const find=v(i)===":" && ["FindFirstChild","WaitForChild"].includes(v(i+1)) && v(i+2)==="(";
+      const open=v(i)==="[" ? i+1 : find ? i+3 : 0, close=find ? ")" : "]";
+      if (open) {
+        const who=isCaller(open);
+        if (who && v(open+who)===close) { own=true; caller=!keys.length; field=""; i=open+who+1; continue; }
+        if (body[open]?.type==="string" && v(open+1)===close) { field=body[open]!.value; foreign ||= NOT_THEIRS.test(field); if (!keys.length) table+="."+field; i=open+2; continue; }
+        if (body[open]?.type==="name" && v(open+1)===close) { keys.push(v(open)); field=""; i=open+2; continue; }
+      }
+      if (v(i)===":" && v(i+1)==="GetAttribute" && v(i+2)==="(" && body[i+3]?.type==="string" && v(i+4)===")") { field=body[i+3]!.value; i+=5; break; }
+      // Data.get(player), Data:Get(player), getData(player)
+      if (!keys.length && (v(i)==="(" || v(i)===":" && body[i+1]?.type==="name" && v(i+2)==="(")) {
+        const from=v(i)==="(" ? i+1 : i+3, who=isCaller(from);
+        if (who && v(from+who)===")") { own=caller=true; i=from+who+1; continue; }
+      }
+      break;
+    }
+    return {end:i,keys,own:own && !foreign,table,field,caller:caller && !keys.length && !foreign};
+  }
   function step(i:number) {
     const t=v(i), top=frames.at(-1);
     if (body[i]?.type==="name" && ![".",":"].includes(v(i-1)) && ["=","+=","-=","*=","/="].includes(v(i+1))) {
       lastChange.set(t,i);
       inherited.delete(t);
       lookup.delete(t);
-      if (v(i-1)==="local" && v(i+1)==="=" && body[i+2]?.type==="name") {
-        if (v(i+3)==="[" && body[i+4]?.type==="name" && v(i+5)==="]") lookup.set(t,{key:v(i+4),at:i});
-        else if (body[i+3]?.line!==body[i+2]!.line || v(i+3)===";" || v(i+3)==="::") inherited.set(t,maskAt(v(i+2)));
+      mine.delete(t);
+    }
+    if (body[i]?.type==="name" && v(i-1)==="local") {
+      // A type may stand between the name and its value.
+      let q=i+1;
+      if (v(q)===":") while (q<body.length && body[q]!.line===body[i]!.line && v(q)!=="=") q++;
+      if (v(q)==="=" && body[q+1]?.type==="name") {
+        const p=access(q+1), next=body[p.end];
+        // Anything that goes on, such as "or Default", makes it another value.
+        const ends=!next || next.type==="name" || next.type==="keyword" && !["and","or"].includes(next.value) || [";","::"].includes(v(p.end));
+        if (ends && p.keys.length) lookup.set(t,{key:p.keys.at(-1)!,at:i,own:p.own,table:p.table});
+        else if (ends && p.caller) mine.set(t,i);
+      }
+    }
+    if (body[i]?.type==="name" && ![".",":"].includes(v(i-1)) && v(i+1)==="=") {
+      if (v(i-1)==="local" && body[i+2]?.type==="name") {
+        if (body[i+3]?.line!==body[i+2]!.line || v(i+3)===";" || v(i+3)==="::") inherited.set(t,maskAt(v(i+2)));
       }
     }
     if (t==="if" && !["=","return","(",",","{","and","or"].includes(v(i-1))) {
@@ -72,11 +127,26 @@ export function writeGuards(body: Token[], player: string | undefined) {
         op(a+4)==="==" && body[a+5]?.type==="string" && body[a+5]!.value==="number") return TYPE;
     if (b-a===8 && truth && player && v(a)===p && v(a+1)===":" && v(a+2)==="IsDescendantOf" &&
         v(a+3)==="(" && v(a+4)===player && v(a+5)==="." && v(a+6)==="Character" && v(a+7)===")") return OWNED;
-    if (b-a===1 && truth) {
-      const row=lookup.get(v(a));
-      if (row && row.at<a && row.key===p) return OWNED;
+    // An entry shows that the key is known. Only an entry in the caller's own data, or one that names
+    // the caller as its owner, shows that it is theirs.
+    if (body[a]?.type==="name") {
+      const x=access(a,b), fresh=(root:number)=>{ const row=lookup.get(v(root)); return !row || row.at<root && row.at>(lastChange.get(p) ?? -1); };
+      const about=(y:ReturnType<typeof access>,root:number)=>y.keys.at(-1)===p && fresh(root);
+      const entry=()=>{ if (x.own) return OWNED; tables.add(x.table); return EXISTS; };
+      if (x.end===b && truth && about(x,a)) return entry();
+      if (["==","~="].includes(v(x.end)) && x.end<b) {
+        const equal=op(x.end)==="==", from=x.end+1;
+        if (v(from)==="nil" && from+1===b) return !equal && about(x,a) ? entry() : 0;
+        if (equal && body[from]?.type==="name") {
+          const y=access(from,b);
+          if (y.end===b) {
+            const caller=(root:number,end:number)=>!!player && v(root)===player && (end===root+1 || end===root+3 && v(root+1)==="." && ["UserId","Name"].includes(v(root+2)));
+            const names=(z:typeof x,root:number)=>about(z,root) && (OWNER.test(z.field) || !z.field || z.field==="Value");
+            if (names(x,a) && caller(from,b) || names(y,from) && caller(a,x.end)) return OWNED;
+          }
+        }
+      }
     }
-    if (b-a===4 && truth && v(a+1)==="[" && v(a+2)===p && v(a+3)==="]") return OWNED;
     if (b-a===3 && v(a)===p && v(a+2)===p && op(a+1)==="==") return NON_NAN;
     if (b-a===3 && (v(a)===p || v(a+2)===p)) {
       const left = v(a)===p;
@@ -101,12 +171,16 @@ export function writeGuards(body: Token[], player: string | undefined) {
     return mask;
   }
   function evidence(param:string, line:number, target:string, mode:"value"|"target"="value"):WriteEvidence {
+    tables=new Set();
     const mask=maskAt(param);
     const typeChecked=!!(mask&TYPE), boundsChecked=!!(mask&LOWER && mask&UPPER);
     const finiteChecked=!!(mask&FINITE || (boundsChecked && mask&NON_NAN));
     const authorized=mode==="target" && !!(mask&OWNED);
     return {param,line,target,typeChecked,boundsChecked,finiteChecked,authorized,serverDerived:false,
-      unknown:!authorized,customValidator:!!(mask&CUSTOM)};
+      unknown:!authorized,customValidator:!!(mask&CUSTOM),
+      ...(mode==="target" && !authorized && mask&EXISTS ? {existsOnly:true} : {})};
   }
-  return {step,evidence};
+  /** The client key that found the object behind a local, as in local plot = Plots[plotId] */
+  const found = (name:string) => lookup.get(name)?.key;
+  return {step,evidence,found,tables:()=>tables};
 }

@@ -1228,7 +1228,22 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     function recordTarget(x) {
         const row = guards.evidence(x.value, x.line, "client-selected target", "target");
         writeEvidence.push(row);
-        return row.authorized;
+        if (row.authorized || !row.existsOnly)
+            return { checked: row.authorized };
+        // An entry in an allow-list limits what the client can pick. An entry in the very table that is
+        // written only says that there is something to write.
+        let at = body.indexOf(x) - 1;
+        const table = [];
+        if (isOp(body[at], "["))
+            while (isName(body[at - 1]) || isOp(body[at - 1], "."))
+                table.unshift(body[--at].value);
+        return guards.tables().has(table.join("")) ? { checked: false, existsOnly: true } : { checked: true };
+    }
+    /** local plot = Plots[plotId], then plot:Destroy(): the client picked it, so it needs a server decision too. */
+    function recordFound(x, target) {
+        const key = isName(x) && !clientParams.has(x.value) ? guards.found(x.value) : undefined;
+        if (key && clientParams.has(key))
+            writeEvidence.push(guards.evidence(key, x.line, target, "target"));
     }
     const targetUses = [];
     const forwards = [];
@@ -1360,8 +1375,10 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
         }
         // the client hands over an instance and the server destroys or moves it: obj:Destroy(), target:PivotTo(...)
         if (isName(t) && clientParams.has(t.value) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2].value) && !inCond && !isOp(body[b - 1], ".")) {
-            targetUses.push({ param: t.value, line: t.line, checked: recordTarget(t) });
+            targetUses.push({ param: t.value, line: t.line, ...recordTarget(t) });
         }
+        if (isName(t) && isOp(body[b + 1], ":") && isName(body[b + 2]) && DANGEROUS_METHODS.test(body[b + 2].value) && !inCond && !isOp(body[b - 1], "."))
+            recordFound(t, "object found by a client key");
         // x ~= x is the NaN test; typeof alone lets NaN through
         if (isName(t) && clientParams.has(t.value) && (isOp(body[b + 1], "~=") || isOp(body[b + 1], "==")) && isName(body[b + 2], t.value))
             nanSafe.add(t.value);
@@ -1454,8 +1471,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                     for (const s of w.segs)
                         for (const x of s.index ?? []) {
                             if (isName(x) && clientParams.has(x.value))
-                                targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
+                                targetUses.push({ param: x.value, line: x.line, ...recordTarget(x), ...(ownScope ? { ownScope } : {}) });
                         }
+                    recordFound({ ...t, type: "name", value: w.root }, target);
                 }
             }
         }
@@ -1529,7 +1547,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
                         numericUses.push({ param: x.value, line: x.line, spend: isOp(rhs[r - 1], "-") });
                 }
                 if (statLike && isName(body[b - 1]) && clientParams.has(body[b - 1].value) && !isOp(body[b - 2], "."))
-                    targetUses.push({ param: body[b - 1].value, line: body[b - 1].line, checked: recordTarget(body[b - 1]) });
+                    targetUses.push({ param: body[b - 1].value, line: body[b - 1].line, ...recordTarget(body[b - 1]) });
+                if (statLike && !isOp(body[b - 2], "."))
+                    recordFound(body[b - 1], attr);
             }
         }
         // writes: X.Value = ... / X.Value += ... / Humanoid.Health -= ...
@@ -1569,8 +1589,9 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
             for (let c = b - 1; c >= start; c--) {
                 const x = body[c];
                 if (isName(x) && clientParams.has(x.value) && !isOp(body[c - 1], ".") && !isOp(body[c - 1], ":"))
-                    targetUses.push({ param: x.value, line: x.line, checked: recordTarget(x), ...(ownScope ? { ownScope } : {}) });
+                    targetUses.push({ param: x.value, line: x.line, ...recordTarget(x), ...(ownScope ? { ownScope } : {}) });
             }
+            recordFound(body[start], target + "." + body[b + 1].value);
         }
     }
     const used = new Set(body.filter((x) => isName(x) && clientParams.has(x.value)).map((x) => x.value));
@@ -1617,7 +1638,7 @@ function analyzeFunction(toks, fnIdx, remote, statVars) {
     const clientTargets = targetUses
         .filter((u) => !u.checked)
         .filter((u) => (seenTarget.has(u.param) ? false : (seenTarget.add(u.param), true)))
-        .map(({ param, line, ownScope }) => ({ param, line, ...(ownScope ? { ownScope } : {}) }));
+        .map(({ param, line, ownScope, existsOnly }) => ({ param, line, ...(ownScope ? { ownScope } : {}), ...(existsOnly ? { existsOnly } : {}) }));
     return {
         remote,
         line: toks[fnIdx].line,

@@ -84,14 +84,15 @@ export class Control {
   }
   pause(ms: number) { return wait(ms * pace, undefined, { signal: this.signal }); }
 
-  /** Join a running playtest or start one. */
-  async play(): Promise<void> {
+  /** Join a running playtest or start one. false: none runs and `start` forbids starting one. */
+  async play(start = true): Promise<boolean> {
     const ready = async () => { const s = parseState(await this.call("get_studio_state", {})); return s.playing === true && (!s.datamodels.length || s.datamodels.includes("Client") && s.datamodels.includes("Server")); };
-    if (!this.started && await ready()) return;
+    if (!this.started && await ready()) return true;
+    if (!start) return false;
     // Set first: a lost reply can still mean that the playtest started.
     this.started = true;
     await this.call("start_stop_play", { is_start: true }, 60_000);
-    for (let i = 0; i < 60; i++) { if (await ready()) return; await this.pause(500); }
+    for (let i = 0; i < 60; i++) { if (await ready()) return true; await this.pause(500); }
     throw new StudioError("The playtest did not start in 30 s.");
   }
   /** Also runs after a cancel, so it doesn't use the caller's signal. */

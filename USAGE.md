@@ -355,9 +355,9 @@ Claude gets the same pictures, repairs what belongs to your request and looks ag
 | `"view": {"mode": "numbers"}` or `"off"` | Keeps pictures on your computer, or turns the look off |
 | `playermind autopilot --look` | The same look from a terminal, if you want to be sure |
 
-A published place needs your yes once. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface.
+A published place needs your yes once. If Studio can't say whether the place is published, PlayerMind treats it as published and asks each time. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface.
 
-PlayerMind reads in the code what each button does, also through your modules, so it knows which button opens the edited screen, even two presses away. It never presses a button whose code asks for Robux or sends a purchase, a trade or a reset to the server. When the code can't be followed completely, for example with a UI framework, it falls back to the names and stays careful.
+PlayerMind reads in the code what each button does, also through your modules, so it knows which button opens the edited screen, even two presses away. It presses a button only when that code can be followed to the end and never calls the server. Everything else is left alone, also with a harmless name, for example when a UI framework hides the code. Claude then tells you which button it was. Start the game, open that screen yourself and ask again.
 
 ### Checks without Studio
 

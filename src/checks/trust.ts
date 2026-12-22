@@ -7,13 +7,13 @@
 // OUTSIDE the project (the user's config directory). If the commands change,
 // the hash changes and approval is needed again.
 
-import { setTimeout as wait } from "node:timers/promises";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { TestCommand } from "../workspace.js";
 import { readJson, writeJsonAtomic, isInside } from "../util/fsSafe.js";
 import { sha256, stableStringify } from "../util/hash.js";
+import { LockError, withLock } from "../util/lock.js";
 
 export class TrustError extends Error {}
 
@@ -85,17 +85,7 @@ export async function revokePlaytest(root: string) { return changeApproval(root,
 async function changeApproval(root: string, value: string | null, kind = "") {
   const { file } = await store(root);
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const lock = file + ".lock";
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await fs.writeFile(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 60) throw new TrustError("Cannot lock local approvals file. Check other PlayerMind processes.");
-      await wait(25);
-    }
-  }
-  try {
+  return withLock(file + ".lock", "Cannot lock local approvals file. Check other PlayerMind processes.", async () => {
     const { data, key: folder } = await store(root);
     const key = folder + kind;
     const existed = Object.hasOwn(data, key);
@@ -103,9 +93,7 @@ async function changeApproval(root: string, value: string | null, kind = "") {
     else delete data[key];
     if (value || existed) await writeJsonAtomic(file, data);
     return existed;
-  } finally {
-    await fs.unlink(lock);
-  }
+  }).catch((e) => { throw e instanceof LockError ? new TrustError(e.message) : e; });
 }
 
 /**

@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.20.0_
+_Applies to version 0.20.1_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -20,7 +20,7 @@ PlayerMind is local software. This policy explains what it touches and where dat
 
 ## What PlayerMind stores
 
-Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. `rehearsal.json` holds the result of the last simulated run: error messages, instance paths, script paths with line numbers, counts and saved test values. `watch.json` holds hashes of its problems. Both come from invented players, and nothing leaves your computer. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
+Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. `rehearsal.json` holds the result of the last simulated run: error messages, instance paths, script paths with line numbers, counts and saved test values. `watch-<session>.json` holds hashes of its problems, one file for each Claude session. The session is stored as a hash, and files older than a week are removed at the start of a new one. Both come from invented players, and nothing leaves your computer. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
 
 When you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
 
@@ -56,7 +56,7 @@ When Claude calls a PlayerMind tool, the tool's text result (summaries, `file:li
 
 Live runs use Roblox's own Studio MCP server, which is covered by Roblox's privacy policy. The read-only probes can return numeric leaderstat values with stat labels, Tool counts and remote paths. They don't collect player names or user ids.
 
-The Autopilot can start and stop a short solo playtest without a preview. In a published place it needs your yes once, because joining can save data. It presses at most four buttons and none that look like a purchase, trade or reset. Gameplay agents start only after you approve a preview. They walk, press keys and click in the playtest, and the game may save what they do, like for any player. A session file in `.playermind/play/` holds the goal, actions, positions, leaderstats and player attributes that changed, Tool names, instance paths, button texts, error lines and the place name. The test player's name is needed to click its buttons. It stays in memory and is replaced in error lines. If your game writes personal data into attributes or button texts, those can end up in a session, so use a test account. PlayerMind keeps the last 200 sessions. `playermind play clear` deletes them.
+The Autopilot can start and stop a short solo playtest without a preview. In a published place it needs your yes once, because joining can save data. When Studio doesn't say which place is open, it asks every time. It presses at most four buttons, and only those whose code stays on the screen and never calls the server. Gameplay agents start only after you approve a preview. They walk, press keys and click in the playtest, and the game may save what they do, like for any player. A session file in `.playermind/play/` holds the goal, actions, positions, leaderstats and player attributes that changed, Tool names, instance paths, button texts, error lines and the place name. The test player's name is needed to click its buttons. It stays in memory and is replaced in error lines. If your game writes personal data into attributes or button texts, those can end up in a session, so use a test account. PlayerMind keeps the last 200 sessions. `playermind play clear` deletes them.
 
 ## Screens and sound
 

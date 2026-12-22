@@ -1,6 +1,5 @@
 // The PlayerMind engine: one façade used by the CLI and the MCP server.
 
-import { setTimeout as wait } from "node:timers/promises";
 import * as os from "node:os";
 import { applyFeedback, readFeedback } from "./feedback.js";
 import { byImpact } from "./report/verdict.js";
@@ -21,6 +20,7 @@ import { readHead } from "./compare/sources.js";
 import { combine as withRehearsal, rehearsal } from "./rehearse.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
+import { LockError, withLock } from "./util/lock.js";
 import { ENGINE_VERSION } from "./version.js";
 import { isSensitiveField, redact, redactDeep } from "./util/redact.js";
 import { verificationOf } from "./report/verdict.js";
@@ -491,22 +491,8 @@ export class Engine {
   private async editLive(id: string, update: (run: ExperimentRun) => Promise<ExperimentRun>) {
     assertSafeId(id, "run id");
     await this.ws.assertSafe();
-    const lock = this.ws.p("runs", id + ".lock");
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await fs.writeFile(lock, String(process.pid), { mode: 0o600, flag: "wx" });
-        break;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-        if (attempt >= 80) throw new EngineError("Live run is locked. Check other PlayerMind processes and the run lock before retrying.");
-        await wait(25);
-      }
-    }
-    try {
-      return await update(await this.loadRun(id));
-    } finally {
-      await fs.unlink(lock);
-    }
+    return withLock(this.ws.p("runs", id + ".lock"), "Live run is locked. Check other PlayerMind processes and the run lock before retrying.", async () => update(await this.loadRun(id)))
+      .catch((e) => { throw e instanceof LockError ? new EngineError(e.message) : e; });
   }
 
   /** Update what is known about the Studio place behind an unfinished run. */

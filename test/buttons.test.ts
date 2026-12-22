@@ -38,6 +38,47 @@ test("a button is known by what its code does, also through another module", () 
   assert.equal(danger(map, "Hud.Menu"), null);
 });
 
+test("a button whose effect nobody could read is never pressed, however harmless it sounds", () => {
+  const map = mapButtons(scripts({ "Menu.client.luau": MENU + `
+gui.Hud.Star.Activated:Connect(function() gui.MainMenu.Enabled = true Controllers.Star:Go() end)
+gui.Hud.Bell.Activated:Connect(getHandler("bell"))
+gui.Hud.Leaf.Activated:Connect(function() remotes.Sync:FireServer() gui.MainMenu.Enabled = true end)
+gui.ShopWindow.Open.Activated:Connect(function() gui.Offers.Visible = true end)
+gui.Hud:FindFirstChild("Deep", true).Activated:Connect(function() gui.Offers.Visible = true end)
+`, "BagWindow.luau": BAG }));
+  assert.match(danger(map, "Hud.Nowhere")!, /No readable code/);
+  assert.match(danger(map, "Hud.Star")!, /could not be followed/);
+  assert.match(danger(map, "Hud.Bell")!, /could not be followed/);
+  assert.match(danger(map, "Hud.Leaf")!, /calls the server/, "also when the remote has a harmless name");
+  assert.equal(danger(map, "ShopWindow.Open"), null);
+  assert.match(danger(map, "NewsWindow.Open")!, /No readable code/, "a button elsewhere with the same name proves nothing");
+  assert.equal(danger(map, "Hud.Row.Deep"), null);
+  // No code at all, as in a place whose scripts can't be read.
+  assert.match(danger({ buttons: [], loose: false }, "Hud.Play")!, /No readable code/);
+});
+
+test("a second handler on the same button counts, also when it names the button in a shorter way", () => {
+  const map = mapButtons(scripts({ "Menu.client.luau": MENU, "BagWindow.luau": BAG, "Extra.client.luau": `return function(hud)
+  hud:WaitForChild("Menu").Activated:Connect(function() game:GetService("MarketplaceService"):PromptGamePassPurchase(game.Players.LocalPlayer, 5) end)
+end` }));
+  assert.match(danger(map, "Hud.Menu")!, /Robux/);
+});
+
+test("functions that are handed on by name are followed", () => {
+  const of = (body: string) => danger(mapButtons(scripts({ "A.client.luau": `local Market = game:GetService("MarketplaceService")
+local gui = script.Parent
+local Shop = require(script.Parent.Shop)
+local function buy() Market:PromptProductPurchase(game.Players.LocalPlayer, 1) end
+local function show() gui.Window.Visible = true end
+gui.Hud.Go.Activated:Connect(function() ${body} end)`, "Shop.luau": "local M = {}\nfunction M:Play() game.ReplicatedStorage.Take:FireServer() end\nreturn M" })), "Hud.Go");
+  for (const body of ["task.spawn(buy)", "task.delay(1, buy)", "pcall(buy)", "coroutine.wrap(buy)()", "gui.Fade.Completed:Connect(buy)", "pcall(Market.PromptProductPurchase, Market, player, 1)"]) assert.match(of(body)!, /Robux/, body);
+  assert.match(of("Shop:Play()")!, /server/, "a method of the game's own module is not an engine method");
+  assert.match(of("task.spawn(unknownThing)")!, /could not be followed/);
+  for (const body of ["task.spawn(show)", "gui.Window.Visible = true gui.Click:Play()"]) assert.equal(of(body), null, body);
+  // Filling a list with buy buttons is not buying.
+  assert.equal(of("show() gui.Window.Item.Activated:Connect(function() buy() end)"), null);
+});
+
 test("a screen two presses away is reached, and never through a purchase", () => {
   const map = mapButtons(scripts({ "Menu.client.luau": MENU, "BagWindow.luau": BAG }));
   const visible = ["Hud.ShopNews", "Hud.Gem", "Hud.Menu", "Hud.Sack"], safe = (n: string) => !danger(map, n);
@@ -52,6 +93,8 @@ test("one handler for many buttons without names makes every risky name count ag
   const map = mapButtons(scripts({ "Menu.client.luau": MENU + "for _, b in gui.Items:GetChildren() do b.Activated:Connect(function() remotes.Take:FireServer(b.Name) end) end\n", "BagWindow.luau": BAG }));
   assert.equal(map.loose, true);
   assert.match(danger(map, "Hud.BuyMenu")!, /looks like/);
+  assert.match(danger(map, "Hud.ShopNews")!, /could not be assigned/);
+  assert.equal(danger(map, "Hud.Menu"), null, "its own code shows a screen and was read to the end");
 });
 
 test("React and Fusion tables are read too", () => {

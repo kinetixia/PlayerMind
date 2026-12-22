@@ -3,12 +3,18 @@
 // so a caller can fall back to being careful.
 import { visit } from "../luau/ast.js";
 const PRESS = new Set(["Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up", "TouchTap"]);
+const PROMPTS = /^Prompt\w*(?:Purchase|Subscription|Premium)\w*$/;
 const FIND = new Set(["WaitForChild", "FindFirstChild", "FindFirstDescendant"]);
 const HARMLESS = new Set([...FIND, "FindFirstChildOfClass", "FindFirstChildWhichIsA", "GetChildren", "GetDescendants", "IsA", "GetAttribute", "SetAttribute", "GetService", "Play", "Stop", "Pause", "Cancel",
     "Create", "Clone", "Destroy", "Connect", "Once", "Disconnect", "Wait", "TweenPosition", "TweenSize", "TweenSizeAndPosition", "PlayLocalSound", "GetPropertyChangedSignal", "ClearAllChildren", "IsDescendantOf",
     "PivotTo", "LoadAnimation", "GetPlayers", "UserOwnsGamePassAsync", "format", "sub", "upper", "lower", "gsub", "find", "Lerp", "CaptureFocus", "ReleaseFocus"]);
 const LIBRARIES = new Set(["task", "math", "string", "table", "coroutine", "os", "debug", "Instance", "Vector2", "Vector3", "UDim", "UDim2", "Color3", "CFrame", "TweenInfo", "NumberRange", "ColorSequence", "Enum", "Font", "Random"]);
 const CALLS = new Set(["print", "warn", "pcall", "xpcall", "wait", "spawn", "delay", "tostring", "tonumber", "type", "typeof", "pairs", "ipairs", "next", "select", "assert", "tick", "time", "unpack", "error"]);
+/** Library functions that run a function given as this argument. */
+const RUNS = { "task.spawn": 0, "task.defer": 0, "task.delay": 1, "coroutine.wrap": 0, "coroutine.create": 0, "coroutine.resume": 0, "table.foreach": 1, pcall: 0, xpcall: 0, spawn: 0, delay: 1 };
+/** Signals of a later action by the player. Connecting to one does nothing by itself. */
+const LATER = new Set([...PRESS, "MouseButton2Click", "MouseEnter", "MouseLeave", "InputBegan", "InputChanged", "InputEnded", "Focused", "FocusLost", "Triggered", "MouseClick", "Touched"]);
+const LISTENS = new Set(["Connect", "Once", "connect"]);
 const bare = (e) => e.k === "group" ? bare(e.of) : e;
 /** Names of an instance from the outside in. Empty when the code doesn't say. */
 function pathOf(e, s, names, depth = 0) {
@@ -29,8 +35,10 @@ function pathOf(e, s, names, depth = 0) {
     }
     if (x.k === "call") {
         const first = x.args[0];
+        // A search through all levels doesn't say what lies between.
+        const deep = x.method === "FindFirstDescendant" || x.method === "FindFirstChild" && x.args.length > 1 && !(x.args[1].k === "value" && x.args[1].value === "false");
         if (x.method && FIND.has(x.method) && first?.k === "text" && !first.mixed)
-            return [...pathOf(x.of, s, names, depth + 1), first.value];
+            return deep ? [first.value] : [...pathOf(x.of, s, names, depth + 1), first.value];
         // New("TextButton", {Name = "Buy"}) and Create "TextButton" {Name = "Buy"}
         for (const a of x.args)
             if (a.k === "table")
@@ -87,6 +95,7 @@ export function mapButtons(scripts) {
         const name = moduleName(s);
         modules.set(name, modules.has(name) ? null : exported);
     }
+    const required = (owner) => { const init = owner.ref?.init && bare(owner.ref.init); return init?.k === "call" && init.of.k === "name" && init.of.name === "require"; };
     /** Shop.open, in this file or in the module that Shop was required from */
     const member = (owner, key, s) => {
         const own = local.get(s).get(`${owner.name}.${key}`);
@@ -112,6 +121,25 @@ export function mapButtons(scripts) {
             seen.add(fn);
             effect(fn.body, where, into, seen);
         };
+        /** A function handed on by name runs too: task.spawn(buy), pcall(Market.PromptProductPurchase, ...) */
+        const hand = (e) => {
+            const f = e && bare(e);
+            if (!f || f.k === "fn") {
+                if (!f)
+                    into.known = false;
+                return;
+            }
+            if (f.k === "index" && f.key && PROMPTS.test(f.key)) {
+                into.robux = true;
+                return;
+            }
+            if (f.k === "name") {
+                follow(local.get(s).get(f.ref ?? f.name), s);
+                return;
+            }
+            const of = f.k === "index" && f.key ? bare(f.of) : undefined, target = of?.k === "name" ? member(of, f.key, s) : undefined;
+            follow(target?.fn, target?.s ?? s);
+        };
         const shows = (e) => { const n = pathOf(e, s, names).at(-1); if (n)
             into.opens.add(n.replace(/^~/, "")); };
         visit(body, {
@@ -128,7 +156,7 @@ export function mapButtons(scripts) {
                 if (x.k !== "call")
                     return;
                 if (x.method) {
-                    if (/^Prompt\w*(?:Purchase|Subscription|Premium)\w*$/.test(x.method)) {
+                    if (PROMPTS.test(x.method)) {
                         into.robux = true;
                         return;
                     }
@@ -146,13 +174,23 @@ export function mapButtons(scripts) {
                         shows(x.args[0]);
                         return;
                     }
-                    if (HARMLESS.has(x.method))
+                    if (LISTENS.has(x.method)) {
+                        const on = bare(x.of);
+                        if (on.k === "index" && on.key && LATER.has(on.key))
+                            return false;
+                        hand(x.args[0]);
                         return;
+                    }
                 }
                 const of = bare(x.of), key = x.method ?? (of.k === "index" ? of.key : undefined);
                 const owner = x.method ? of : of.k === "index" ? bare(of.of) : undefined;
+                // An engine method, unless the project has its own object with a method of that name.
+                if (x.method && HARMLESS.has(x.method) && !(owner?.k === "name" && (member(owner, x.method, s) || required(owner))))
+                    return;
                 if (!owner) {
-                    if (of.k === "name") {
+                    if (of.k === "name" && !of.ref && Object.hasOwn(RUNS, of.name))
+                        hand(x.args[RUNS[of.name]]);
+                    else if (of.k === "name") {
                         if (of.ref || !CALLS.has(of.name))
                             follow(local.get(s).get(of.ref ?? of.name), s);
                     }
@@ -164,8 +202,12 @@ export function mapButtons(scripts) {
                     into.known = false;
                     return;
                 }
-                if (!owner.ref && LIBRARIES.has(owner.name))
+                if (!owner.ref && LIBRARIES.has(owner.name)) {
+                    const runs = `${owner.name}.${key}`;
+                    if (Object.hasOwn(RUNS, runs))
+                        hand(x.args[RUNS[runs]]);
                     return;
+                }
                 const target = member(owner, key, s);
                 follow(target?.fn, target?.s ?? s);
             },
@@ -210,15 +252,25 @@ export function mapButtons(scripts) {
     return out;
 }
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+/** How many names agree, counted from the button outwards. */
+function overlap(name, path) {
+    let n = 0;
+    while (n < name.length && n < path.length && same(name.at(-1 - n), path.at(-1 - n)))
+        n++;
+    return n;
+}
+/** Every handler that can belong to this button. `sure` is false when only a button elsewhere shares the name. */
+export function handlersOf(map, name) {
+    const parts = name.split(".");
+    return map.buttons.flatMap((fact) => {
+        const n = overlap(parts, fact.path);
+        return n ? [{ fact, sure: n === parts.length || n === fact.path.length }] : [];
+    });
+}
 /** Facts about an on-screen button. Two buttons can share a name, so a longer matching path wins. */
 export function factsFor(map, name) {
     const parts = name.split(".");
-    const scored = map.buttons.map((b) => {
-        let n = 0;
-        while (n < parts.length && n < b.path.length && same(parts.at(-1 - n), b.path.at(-1 - n)))
-            n++;
-        return { b, n };
-    }).filter((x) => x.n);
+    const scored = map.buttons.map((b) => ({ b, n: overlap(parts, b.path) })).filter((x) => x.n);
     const best = Math.max(0, ...scored.map((x) => x.n));
     return scored.filter((x) => x.n === best).map((x) => x.b);
 }

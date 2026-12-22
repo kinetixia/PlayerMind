@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.1
+
+Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
+
+- **No playtest starts without consent when Studio can't say which place is open.** Such a place now counts as published. PlayerMind finds out what is open before it starts anything. A yes for a place without an ID counts for that one look and isn't saved.
+- An older yes that was saved without a place ID is no longer used, so PlayerMind may ask once more. The Exploit Tester refuses a published place before the start, not after it.
+- **Only buttons with fully understood code are pressed.** A harmless name is no longer enough. Any button whose code calls the server, can't be followed to the end or can't be found is left alone, and Claude hears which one and why. Fewer screens open by themselves because of this. Open such a screen yourself and PlayerMind looks at it.
+- **An entry in a table isn't proof of permission.** `if Plots[plotId] then` shows that the plot exists, not that the player owns it. PlayerMind now asks for a comparison with the owner or an entry in the player's own data, and says when only the existence was checked.
+- Two Claude sessions in one project no longer overwrite each other's list of what their edits broke, and one isn't blamed for a script the other is still working on.
+- When the game can't be played after an edit, earlier problems stay open and Claude is told. Before, they were silently forgotten.
+- A crash can't lock approvals or a live run for good any more. A lock whose process is gone is taken over.
+- Saving a file is tried again when Windows briefly holds it, for example during a virus scan.
+- Tested on a simulated Studio, not in Roblox Studio itself.
+
 ## 0.20.0
 
 - **PlayerMind plays your game without Studio.** It runs the game's own Luau code in a simulated Roblox, with the official Luau VM inside the plugin. A simulated player joins, presses everything, buys, waits, dies, leaves, comes back, meets a data store failure and cheats. `/playermind:play rehearse`, `playermind_rehearse` and `playermind rehearse` start it.

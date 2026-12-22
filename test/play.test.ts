@@ -84,7 +84,7 @@ test("nothing starts before the confirmation, and it is bound to the test", asyn
   w.world.studios[0]!.scripts[0]!.source += "\n-- edited";
   await w.saveWorld();
   assert.match((await opPlay(w.root, { action: "run", scenario: "P-earn", confirm })).text, /doesn't fit this test/);
-  assert.ok((await w.calls()).every((c) => ["get_studio_state", "list_roblox_studios", "execute_luau"].includes(c.name) && (!c.code || c.code.startsWith("-- Read-only"))));
+  assert.ok((await w.calls()).every((c) => ["get_studio_state", "list_roblox_studios", "execute_luau"].includes(c.name) && (!c.code || /^-- (?:Read-only|PlayerMind place check)/.test(c.code))));
   assert.match((await opPlay(w.root, { action: "list" })).text, /no gameplay sessions/);
 });
 
@@ -252,13 +252,28 @@ test("after an exploit the next remote gets a clean playtest", async (t) => {
   assert.equal((await w.calls()).filter((c) => c.name === "start_stop_play").length, 4);
 });
 
-test("malformed values never reach a published place without a second yes", async (t) => {
-  const w = await setup(t, { published: true, remotes: [{ names: ["ReplicatedStorage", "Remotes", "Give"], trusts: "Coins" }] });
-  const { o } = await w.run({ scenario: "P-remotes" });
+test("malformed values never reach a published place without a second yes, and it takes no join to find out", async (t) => {
+  const remotes = [{ names: ["ReplicatedStorage", "Remotes", "Give"], trusts: "Coins" }];
+  const w = await setup(t, { published: true, remotes });
+  await assert.rejects(w.run({ scenario: "P-remotes" }), /Nothing was started\. This place is published/);
+  assert.ok(!(await w.calls()).some((c) => c.name === "start_stop_play"));
+  assert.equal((await w.run({ scenario: "P-remotes", allowPublished: true })).o.status, "FAIL");
+  // Studio can't be asked beforehand. The preview says so, and the running game decides.
+  const h = await setup(t, { published: true, identity: "hidden", remotes });
+  assert.match((await opPlay(h.root, { action: "run", scenario: "P-remotes" })).text, /doesn't say whether this place is published/);
+  const { o } = await h.run({ scenario: "P-remotes" });
   assert.equal(o.status, "BLOCKED");
   assert.match(o.summary, /published/);
-  assert.ok(!(await w.calls()).some((c) => c.code?.startsWith("-- PlayerMind exploit")));
-  assert.equal((await w.run({ scenario: "P-remotes", allowPublished: true })).o.status, "FAIL");
+  assert.ok(!(await h.calls()).some((c) => c.code?.startsWith("-- PlayerMind exploit")));
+});
+
+test("a yes to join a running game is not a yes to start one", async (t) => {
+  const w = await setup(t, { playing: true, things: [pad("Coin", 20, coins(5))] });
+  const { confirm } = (await opPlay(w.root, { action: "run", scenario: "P-earn" })).data as { confirm: string };
+  w.world.game.playing = false;
+  await w.saveWorld();
+  assert.match((await opPlay(w.root, { action: "run", scenario: "P-earn", confirm })).text, /confirmation doesn't fit/);
+  assert.ok(!(await w.calls()).some((c) => c.name === "start_stop_play"));
 });
 
 test("scenarios stay GENERATED until they ran on the current code", async (t) => {

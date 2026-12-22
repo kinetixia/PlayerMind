@@ -7,6 +7,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEdit, beforeStop } from "../src/autopilot/hook.js";
+import { allowPlaytest } from "../src/checks/trust.js";
+import { identify } from "../src/play/place.js";
 import { opAutopilot, type AutoOptions } from "../src/autopilot/index.js";
 import { opener, viewState, type Screen } from "../src/autopilot/view.js";
 import { Engine } from "../src/engine.js";
@@ -17,7 +19,8 @@ import { BUILTIN_PROFILES } from "../src/profiles/index.js";
 import { inspectClient } from "../src/senses/client.js";
 import { judge } from "../src/senses/persona.js";
 import { preview, type Frame } from "../src/senses/png.js";
-import { setLauncher } from "../src/studio/client.js";
+import { setLauncher, StudioError } from "../src/studio/client.js";
+import type { Studio } from "../src/studio/session.js";
 import { resetSessions } from "../src/studio/project.js";
 import { REPO, write } from "./helpers.js";
 
@@ -48,7 +51,7 @@ frame.Parent = gui
 frame.DisplayOrder = 2
 gui.Hud.ShopButton.Activated:Connect(function() frame.Enabled = true end)
 `;
-async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: Item[]; shop?: Item[]; dead?: boolean; source?: string; opens?: string } = {}) {
+async function setup(t: Ctx, o: { published?: boolean; identity?: "hidden" | [string, string]; playing?: boolean; hud?: Item[]; shop?: Item[]; dead?: boolean; source?: string; opens?: string } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "pm-view-")), dir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-world-"));
   t.after(async () => { for (const d of [root, dir]) await fs.rm(d, { recursive: true, force: true }); });
   await write(root, "default.project.json", JSON.stringify({ name: "Shop", tree: { $className: "DataModel", StarterGui: { Client: { $path: "src/client" } } } }));
@@ -58,7 +61,7 @@ async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: 
   const HUD: Item[] = [{ name: "Hud.ShopButton", at: [40, 300, 160, 60] }, { name: "Hud.Settings", at: [1080, 40, 160, 60] }];
   const world = { log, studios: [{ id: "s1", name: o.published ? "Shop (placeId: 123456)" : "Shop", scripts: [{ names: ["StarterGui", "Client", "Shop"], className: "LocalScript", source }] }], game: {} as Record<string, any> };
   const save = async (hud = o.hud ?? HUD, shop = o.shop ?? [{ name: "ShopWindow.Buy", at: [500, 300, 200, 60] as Item["at"] }, { name: "ShopWindow.Close", at: [900, 100, 60, 60] as Item["at"] }]) => {
-    world.game = { pace: PACE, stats: { Coins: 0 }, published: !!o.published, playing: !!o.playing,
+    world.game = { pace: PACE, stats: { Coins: 0 }, published: !!o.published, ...(o.identity ? { identity: o.identity } : {}), playing: !!o.playing,
       buttons: [...hud.map((i) => ({ names: ["Hud", i.name.split(".")[1]!], text: i.name.split(".")[1]!, ...(i.name === (o.opens ?? "Hud.ShopButton") && !o.dead ? { effect: { open: "shop" } } : {}) }))],
       screens: { start: await screen(dir, "hud", hud), shop: await screen(dir, "shop", shop) } };
     await fs.writeFile(file, JSON.stringify(world));
@@ -74,7 +77,7 @@ async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: 
   const calls = async () => (await fs.readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>);
   // The fake may be writing its state file at this moment.
   const playing = async () => { try { return (JSON.parse(await fs.readFile(file + ".state", "utf8")) as { playing?: boolean }).playing === true; } catch { return false; } };
-  return { root, world, save, auto, edit, calls, playing };
+  return { root, dir, world, save, auto, edit, calls, playing };
 }
 const stop = (root: string, active = false) => beforeStop({ hook_event_name: "Stop", stop_hook_active: active }, root);
 
@@ -135,7 +138,7 @@ test("a covered button stops the player, and the next look says whether the repa
 });
 
 test("a published place needs one yes, which is kept outside the project", async (t) => {
-  const s = await setup(t, { published: true });
+  const o: Parameters<typeof setup>[1] = { published: true }, s = await setup(t, o);
   const asked = await s.auto({ focus: "ui" });
   assert.equal(asked.view!.status, "ask");
   assert.equal((await s.calls()).some((c) => c.name === "start_stop_play"), false);
@@ -144,17 +147,76 @@ test("a published place needs one yes, which is kept outside the project", async
   for (const f of await fs.readdir(path.join(s.root, ".playermind"))) if (f.endsWith(".json")) assert.doesNotMatch(await fs.readFile(path.join(s.root, ".playermind", f), "utf8"), /#playtest/);
   // The same window name with another place asks again.
   s.world.studios[0]!.name = "Shop (placeId: 654321)";
+  o.identity = ["654321", "99"];
   await s.save();
   assert.equal((await s.auto({ focus: "ui" })).view!.status, "ask");
 });
 
-test("a published game that hides its place ID is left right after joining", async (t) => {
-  const s = await setup(t, { published: true });
+const started = async (s: { calls: () => Promise<Record<string, any>[]> }) => (await s.calls()).filter((c) => c.name === "start_stop_play" && c.is_start).length;
+test("nothing starts before a yes when the window title hides the place ID", async (t) => {
+  const o: Parameters<typeof setup>[1] = { published: true }, s = await setup(t, o);
   s.world.studios[0]!.name = "Shop";
   await s.save();
+  const asked = await s.auto({ focus: "ui" });
+  assert.equal(asked.view!.status, "ask");
+  assert.match(asked.text, /is a published place\. Nothing was started/);
+  assert.equal(await started(s), 0);
+  // The yes belongs to the place that Studio itself named, not to every place without a number.
+  assert.equal((await s.auto({ focus: "ui", allowPlaytest: true })).view!.status, "seen");
+  assert.equal((await s.auto({ focus: "ui" })).view!.status, "seen");
+  o.identity = ["777", "99"];
+  await s.save();
   assert.equal((await s.auto({ focus: "ui" })).view!.status, "ask");
+  assert.equal(await started(s), 2);
+});
+
+test("a place that can't be identified counts as published, and a yes for it is never kept", async (t) => {
+  const s = await setup(t, { identity: "hidden" });
+  const asked = await s.auto({ focus: "ui" });
+  assert.equal(asked.view!.status, "ask");
+  assert.match(asked.text, /doesn't say whether "Shop" is a published place.*counts for that one call only/);
+  assert.equal(await started(s), 0);
+  assert.equal((await s.auto({ focus: "ui", allowPlaytest: true })).view!.status, "seen");
+  assert.equal((await s.auto({ focus: "ui" })).view!.status, "ask");
+  // A yes that an older version stored for "some published place" opens nothing.
+  await allowPlaytest(s.root, "published");
+  assert.equal((await s.auto({ focus: "ui" })).view!.status, "ask");
+  assert.equal(await started(s), 1);
+});
+
+test("a template is not published, and a game that turns out to be is left right after joining", async (t) => {
+  const template = await setup(t, { identity: ["95206881", "0"] });
+  assert.equal((await template.auto({ focus: "ui" })).view!.status, "seen");
+  const s = await setup(t, { published: true, identity: ["0", "0"] });
+  s.world.studios[0]!.name = "Shop";
+  await s.save();
+  const r = await s.auto({ focus: "ui" });
+  assert.equal(r.view!.status, "ask");
+  assert.match(r.text, /turned out to be published/);
   assert.equal((await s.calls()).some((c) => c.name === "screen_capture"), false);
   assert.equal(await s.playing(), false);
+});
+
+test("without a yes a game that the creator started is joined, and never started again after it stopped", async (t) => {
+  const s = await setup(t, { published: true, playing: true });
+  assert.equal((await s.auto({ focus: "ui" })).view!.status, "seen");
+  assert.equal(await started(s), 0);
+  s.world.game.stopsAfterStates = 1;
+  await fs.writeFile(path.join(s.dir, "world.json"), JSON.stringify(s.world));
+  assert.equal((await s.auto({ focus: "ui" })).view!.status, "ask");
+  assert.equal(await started(s), 0);
+});
+
+test("what a place says about itself is read strictly", async () => {
+  const ask = (reply: unknown, shown?: number) => identify({ data: async () => { if (reply instanceof Error) throw reply; return reply; } } as unknown as Studio, "s1", shown);
+  assert.deepEqual(await ask({ v: 1, place: "12", game: "3" }), { published: true, key: "12" });
+  assert.deepEqual(await ask({ v: 1, place: "0", game: "3" }), { published: true, key: "experience-3" });
+  assert.deepEqual(await ask({ v: 1, place: "12", game: "0" }), { published: false });
+  assert.deepEqual(await ask({ v: 1, place: "12", game: "0" }, 12), { published: true, key: "12" });
+  for (const bad of [undefined, null, {}, [], "0", { v: 1 }, { v: 1, place: 0, game: 0 }, { v: 1, place: "0", game: "" }, { v: 2, place: "0", game: "0" }, { v: 1, place: "x", game: "0" }, new StudioError("no")]) {
+    assert.deepEqual(await ask(bad), { published: null }, JSON.stringify(bad));
+    assert.deepEqual(await ask(bad, 7), { published: true, key: "7" });
+  }
 });
 
 test("old code is never judged: unsynced scripts and a game that was running before the edit", async (t) => {

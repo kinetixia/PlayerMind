@@ -2,9 +2,10 @@
 // player profile, opens the screen that was edited and closes the playtest again. It never
 // edits the game and never presses a control that looks like a purchase, a trade or a reset.
 import { playtestAllowed, allowPlaytest } from "../checks/trust.js";
-import { factsFor, mapButtons, route } from "../analyze/buttons.js";
+import { factsFor, handlersOf, mapButtons, route } from "../analyze/buttons.js";
 import { parseLuau } from "../luau/ast.js";
 import { Control } from "../play/control.js";
+import { identify, needsConsent } from "../play/place.js";
 import { inspectClient } from "../senses/client.js";
 import { decodeJpeg } from "../senses/jpeg.js";
 import { locate, placeText, COMMON } from "../senses/locate.js";
@@ -55,7 +56,7 @@ export function opener(words, visible, buttons, map = { buttons: [], loose: fals
     const shown = new Set(visible.flatMap((n) => n.split(".")).map((n) => n.toLowerCase()));
     const hidden = new Set(words.filter((w) => !shown.has(w.toLowerCase())).flatMap(tokens));
     // A button whose code is known and shows no screen can't be the one.
-    const scored = buttons.filter((b) => !danger(map, b.name, b.text) && !factsFor(map, b.name).some((f) => f.known && !f.opens.length))
+    const scored = buttons.filter((b) => !risk(map, b.name, b.text) && !factsFor(map, b.name).some((f) => f.known && !f.opens.length))
         .map((b) => ({ b, n: new Set([...tokens(b.name), ...tokens(b.text)].filter((t) => hidden.has(t))).size })).filter((x) => x.n);
     return scored.sort((x, y) => y.n - x.n)[0]?.b.name;
 }
@@ -74,20 +75,29 @@ async function wordsIn(e, files) {
 export async function readButtons(e) {
     const index = await e.loadIndex(), scripts = [];
     const live = new Map(session(e.ws.root).code?.list.scripts.map((s) => [s.path, s.text]) ?? []);
-    let budget = 12_000_000;
+    let budget = 12_000_000, unread = false;
     for (const f of index?.files ?? []) {
-        if (f.kind !== "luau" || f.scriptType === "server" || (budget -= f.size) < 0)
+        if (f.kind !== "luau" || f.scriptType === "server")
             continue;
+        if ((budget -= f.size) < 0) {
+            unread = true;
+            continue;
+        }
         const text = index.studio ? live.get(f.path) : await readTextInside(e.ws.root, f.path, 1_000_000).catch(() => undefined);
         const script = text ? parseLuau(text) : null;
+        if (text === undefined || !script && /\b(?:Activated|MouseButton1\w+|TouchTap|InputBegan|InputEnded)\b/.test(text))
+            unread = true;
         if (script)
             scripts.push({ file: f.path, script, ...(f.instancePath ? { instancePath: f.instancePath } : {}) });
     }
-    return mapButtons(scripts);
+    const map = mapButtons(scripts);
+    return unread ? { ...map, loose: true } : map;
 }
-/** Why a button must not be pressed, or null. Code that was read completely outweighs the name. */
-export function danger(map, name, text = "") {
-    const facts = factsFor(map, name), remotes = facts.flatMap((f) => f.remotes);
+/** Handlers that belong to this button. One that only shares the name with a button elsewhere doesn't count. */
+const ownFacts = (map, name) => handlersOf(map, name).filter((h) => h.sure).map((h) => h.fact);
+/** Signs of a purchase, a trade or a reset, or null. */
+function risk(map, name, text = "") {
+    const facts = ownFacts(map, name), remotes = facts.flatMap((f) => f.remotes);
     if (facts.some((f) => f.robux))
         return "Its code asks for Robux.";
     const named = RISKY.test(name) || RISKY.test(text);
@@ -97,6 +107,22 @@ export function danger(map, name, text = "") {
         return null;
     const opens = facts.length > 0 && !map.loose && facts.every((f) => f.known && f.opens.length > 0);
     return opens ? null : "It looks like a purchase, a trade or a reset.";
+}
+/** Why a button must not be pressed, or null. Only a button whose code was read to the end and stays on
+ * this screen is pressed. A harmless name proves nothing. */
+export function danger(map, name, text = "") {
+    const known = risk(map, name, text), facts = ownFacts(map, name);
+    if (known)
+        return known;
+    if (!facts.length)
+        return "No readable code says what it does.";
+    if (facts.some((f) => f.remotes.length))
+        return "Its code calls the server, and what the server does then is not known.";
+    if (facts.some((f) => !f.known))
+        return "Its code could not be followed to the end.";
+    if (map.loose && !facts.some((f) => f.opens.length))
+        return "Other button code in this game could not be assigned to a button, so this one may do more than it shows.";
+    return null;
 }
 export async function takeView(e, state, o) {
     const none = (status, ...lines) => ({ status, lines, screens: [], images: [] });
@@ -127,27 +153,29 @@ export async function takeView(e, state, o) {
                         await wait(1500 * Control.pace());
                     o.signal?.throwIfAborted();
                 }
-            return { id, name, placeId, playing, different };
+            return { id, name, playing, different, identity: await identify(studio, id, placeId) };
         }, o.signal);
         if (place.different.length)
             return none("not-synced", `Nobody looked at the screen. Studio still has other code in ${place.different.slice(0, 3).join(", ")}. Start Rojo sync, or edit in Studio, and call again.`);
         if (place.playing && state.due)
             return none("old-code", "The game in Studio was already running and may still use the code from before the edit. Ask the creator to stop it. The next call starts a fresh one by itself.");
-        const consent = place.placeId === undefined ? null : String(place.placeId);
-        if (o.allow)
-            await allowPlaytest(e.ws.root, consent ?? "published");
-        const allowed = async (id) => await playtestAllowed(e.ws.root, id ?? "published");
-        const ask = none("ask", `"${place.name}" is a published place. Joining it, even alone in Studio, can save data like any join. Ask the creator once whether PlayerMind may start and stop short solo playtests in it by itself. After a yes, call again with allow_playtest: true. The answer is remembered on this computer.`);
-        if (!place.playing && consent && !await allowed(consent))
-            return ask;
+        // Decided before anything starts. A place that can't be identified counts as published.
+        const { identity } = place;
+        const allowed = async (x) => !needsConsent(x) || o.allow === true || x.key !== undefined && await playtestAllowed(e.ws.root, x.key);
+        const ask = (x) => none("ask", `${x.published ? `"${place.name}" is a published place.` : `Studio doesn't say whether "${place.name}" is a published place, so it is treated as one.`} Nothing was started. Joining a published place, even alone in Studio, can save data like any join. Ask the creator once whether PlayerMind may start and stop short solo playtests in it by itself. After a yes, call again with allow_playtest: true. ${x.key ? "The answer is remembered on this computer." : "Without a place ID the answer counts for that one call only."}`);
+        if (o.allow && needsConsent(identity) && identity.key)
+            await allowPlaytest(e.ws.root, identity.key);
+        const may = await allowed(identity);
+        if (!place.playing && !may)
+            return ask(identity);
         game = await Control.open(place.id, o.signal);
-        await game.play();
-        // The window title doesn't always show the place ID, so ask the running game too.
+        // Without a yes only a game that the creator started may be joined. It can stop at any moment.
+        if (!await game.play(may))
+            return ask(identity);
+        // Second look: the running game has the last word about what it is.
         const first = await game.read([]);
-        if (game.started && first.published && !await allowed(consent)) {
-            await game.stop();
-            return ask;
-        }
+        if (game.started && first.published && !needsConsent(identity) && !o.allow)
+            return await done(none("ask", `"${place.name}" turned out to be published after the playtest started, so it was stopped again. Ask the creator whether PlayerMind may play in it, then call again with allow_playtest: true.`));
         if (game.started)
             await game.pause(4000);
         const screens = [], images = [], lines = [];
@@ -213,7 +241,7 @@ export async function takeView(e, state, o) {
             }
             const why = danger(map, label(target), target.text);
             if (why) {
-                lines.push(`"${name}" was not pressed. ${why}`);
+                lines.push(`"${name}" was not pressed. ${why} To have that screen checked, ask the creator to start the game, open it and call again.`);
                 break;
             }
             try {
@@ -240,7 +268,7 @@ export async function takeView(e, state, o) {
         o.signal?.throwIfAborted();
         if (!(error instanceof StudioError))
             throw error;
-        return none("unavailable", "Nobody looked at the screen. " + error.message.slice(0, 300));
+        return await done(none("unavailable", "Nobody looked at the screen. " + error.message.slice(0, 300)));
     }
     finally {
         // After an error or a cancel the playtest still has to end.
