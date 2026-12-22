@@ -1,16 +1,20 @@
-<h1 align="center">PlayerMind</h1>
-
 <p align="center">
-  <strong>Find out where players might get stuck in your Roblox game.</strong><br>
-  A Claude Code plugin and local CLI for playtesting, game balance and UI checks.
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/banner-still.webp">
+    <img src="docs/images/banner.webp" width="100%" alt="PlayerMind spelled in white bricks on a pink plate. A small player hops across the letters, gets stuck inside the L, and gets out once a green step appears">
+  </picture>
 </p>
 
+<h1 align="center">Find out where players get stuck in your Roblox game</h1>
+
+The player in the picture can't get out of the L until someone adds a step. PlayerMind is a Claude Code plugin that looks for places like that in your game: a price nobody can reach, a button nobody sees, a tutorial that goes quiet. It shows you the file and line, suggests a fix and checks whether the fix worked.
+
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> &nbsp;·&nbsp;
-  <a href="#example">Example</a> &nbsp;·&nbsp;
-  <a href="#commands">Commands</a> &nbsp;·&nbsp;
-  <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
+  <a href="#install"><strong>Install</strong></a> &nbsp;&nbsp;
+  <a href="#example">Example</a> &nbsp;&nbsp;
+  <a href="#commands">Commands</a> &nbsp;&nbsp;
+  <a href="BENCHMARKS.md">Benchmarks</a> &nbsp;&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;&nbsp;
   <a href="docs/START-PL.md" lang="pl">Po polsku</a>
 </p>
 
@@ -37,12 +41,12 @@ In the [sample simulator](test/fixtures/simulator), a player starts with zero co
 /playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
-```text
-First purchase  ·  First-time profile
-
-50 coins   ███████████████   2m 30s
-30 coins   █████████         1m 30s
-```
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-upgrade-dark.svg">
+  <img src="docs/images/first-upgrade-light.svg" width="100%" alt="Time to the first purchase for a first-time player: 2 minutes 30 seconds at 50 coins, 1 minute 30 seconds at 30 coins">
+</picture>
+</p>
 
 **The model puts the first purchase one minute earlier.** The next playtest should check whether a new player finds the shop and understands what the upgrade does.
 
@@ -73,7 +77,9 @@ See [how the model handles timing](docs/EVIDENCE.md#first-purchase-timing) or [c
 
 You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". After an edit the [Autopilot](USAGE.md#19-autopilot) checks the code, starts the game, looks at the screen as a casual player and checks the repair with its own screenshot.
 
-When you want to be sure, start here:
+## Commands
+
+You only need these when you want to be sure.
 
 | What you want to check | Command |
 | --- | --- |
@@ -106,12 +112,14 @@ Add a word after the command, or just ask about it.
 
 - **Source** findings point to files and lines. Follow the evidence to see which paths PlayerMind could trace.
 - **Model** estimates use your configuration and an editable player profile. They cannot predict retention or how real people will behave.
-- **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place.
+- **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place. So far this connection has only been tested against a simulated Studio.
 
 > [!TIP]
 > After changing a price, run `/playermind:senses live` in Studio, or `/playermind:senses look` for one quick check. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.
 
 ## Together with RoCore
+
+<p><img src="docs/images/together.webp" width="100%" alt="A blocky player walks from a pink plate with the letters PM to a yellow plate with the letters RO, where one frame bar is much taller than the rest"></p>
 
 [RoCore](https://github.com/kinetixia/RoCore) checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
 
@@ -138,7 +146,5 @@ npm run bench:autopilot
 ---
 
 <p align="center">
-  <strong>PlayerMind</strong> &nbsp;·&nbsp; Player journeys &nbsp;&nbsp; / &nbsp;&nbsp;
-  <a href="https://github.com/kinetixia/RoCore">RoCore</a> &nbsp;·&nbsp; Game performance<br>
-  <sub>Roblox tools by <a href="https://github.com/kinetixia">Kinetixia</a> &nbsp;·&nbsp; <a href="LICENSE">MIT license</a></sub>
+  <sub>Made by <a href="https://github.com/kinetixia">Kinetixia</a> for people who build on Roblox. <a href="LICENSE">MIT license</a>. Not affiliated with Roblox Corporation.</sub>
 </p>

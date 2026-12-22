@@ -1,14 +1,18 @@
-<h1 align="center">PlayerMind</h1>
-
 <p align="center">
-  <strong>Sprawdź, gdzie gracz może utknąć w Twojej grze Roblox.</strong><br>
-  Prześledź pierwsze minuty gry, porównaj ceny i sprawdź, czy gracz widzi i słyszy reakcję na zakup.
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="images/banner-still.webp">
+    <img src="images/banner.webp" width="100%" alt="Napis PlayerMind z białych klocków na różowej płycie. Mały gracz skacze po literach, utyka w literze L i wychodzi, gdy pojawia się zielony stopień">
+  </picture>
 </p>
 
+<h1 align="center">Sprawdź, gdzie gracze utykają w Twojej grze Roblox</h1>
+
+Gracz na obrazku nie wyjdzie z litery L, dopóki ktoś nie doda stopnia. PlayerMind to wtyczka do Claude Code, która szuka takich miejsc w Twojej grze: ceny nie do uzbierania, przycisku, którego nikt nie widzi, samouczka, który nagle milknie. Pokazuje plik i linię, proponuje poprawkę i sprawdza, czy zadziałała.
+
 <p align="center">
-  <a href="#instalacja"><strong>Instalacja</strong></a> &nbsp;·&nbsp;
-  <a href="#przykład">Przykład</a> &nbsp;·&nbsp;
-  <a href="#polecenia">Polecenia</a> &nbsp;·&nbsp;
+  <a href="#instalacja"><strong>Instalacja</strong></a> &nbsp;&nbsp;
+  <a href="#przykład">Przykład</a> &nbsp;&nbsp;
+  <a href="#polecenia">Polecenia</a> &nbsp;&nbsp;
   <a href="../README.md" lang="en">English</a>
 </p>
 
@@ -35,12 +39,12 @@ W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym
 /playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
-```text
-Pierwszy zakup  ·  Profil nowego gracza
-
-50 monet   ███████████████   2 min 30 s
-30 monet   █████████         1 min 30 s
-```
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/first-upgrade-pl-dark.svg">
+  <img src="images/first-upgrade-pl-light.svg" width="100%" alt="Czas do pierwszego zakupu nowego gracza: 2 minuty 30 sekund przy cenie 50 monet, 1 minuta 30 sekund przy cenie 30 monet">
+</picture>
+</p>
 
 **Według modelu gracz uzbiera monety minutę wcześniej.** W Studio sprawdź jeszcze, czy znajdzie sklep, zrozumie opis ulepszenia i zauważy zmianę salda po zakupie. Do testu na żywo potrzebujesz połączenia Claude Code z serwerem MCP Roblox Studio.
 
@@ -48,7 +52,9 @@ Pierwszy zakup  ·  Profil nowego gracza
 
 Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep". Po edycji PlayerMind sprawdzi kod, włączy grę, zrobi zrzuty jako gracz casual i obejrzy poprawkę.
 
-Polecenia są dla pewności:
+## Polecenia
+
+Przydają się tylko wtedy, gdy chcesz mieć pewność.
 
 | Co chcesz sprawdzić? | Polecenie |
 | --- | --- |
@@ -77,6 +83,8 @@ Możesz też opisać cel własnymi słowami.
 </details>
 
 ## Razem z RoCore
+
+<p><img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty z literami PM na żółtą z literami RO, gdzie jeden słupek klatki jest dużo wyższy od reszty"></p>
 
 Gdy masz obie wtyczki, w czasie testu na żywo [RoCore](https://github.com/kinetixia/RoCore) mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Każda wtyczka działa też osobno.
 
