@@ -54,17 +54,17 @@ function row(x) {
   return { n: x.names, k: x.kind, p: x.pos };
 }
 function answer(s, side, code) {
-  if (code.startsWith("-- PlayerMind play probe | Server")) {
+  if (code.startsWith("-- playermind play probe | Server")) {
     const alive = !s.respawn;
     return { players: g.players ?? 1, published: !!g.published, t: seconds(s), stats: s.stats, attrs: s.attrs, tools: s.tools, alive, ...(alive ? { pos: s.pos } : {}), more: !!g.more,
       things: things(s).filter((x) => x.kind !== "place").map(row), targets: targetsIn(code).map((p) => { const x = things(s).find((t) => under(t, p)); return x ? row(x) : false; }) };
   }
-  if (code.startsWith("-- PlayerMind play probe | Client")) return { me: ME, more: false, buttons: buttons(s).map((b) => ({ n: b.names, k: "button", text: b.text ?? "" })),
+  if (code.startsWith("-- playermind play probe | Client")) return { me: ME, more: false, buttons: buttons(s).map((b) => ({ n: b.names, k: "button", text: b.text ?? "" })),
     targets: targetsIn(code).map((p) => { const b = buttons(s).find((x) => x.names.join(".") === p.slice(1).join(".")); return b ? { n: b.names, k: "button", text: b.text ?? "" } : false; }) };
-  if (code.startsWith("-- PlayerMind Senses")) return screen(s).snapshot;
-  if (code.startsWith("-- PlayerMind play errors")) return { me: ME, errors: s[side.toLowerCase()] };
-  if (code.startsWith("-- PlayerMind play remotes")) return remotes.map((r) => r.names);
-  if (code.startsWith("-- PlayerMind exploit check")) return { sent: true };
+  if (code.startsWith("-- playermind Senses")) return screen(s).snapshot;
+  if (code.startsWith("-- playermind play errors")) return { me: ME, errors: s[side.toLowerCase()] };
+  if (code.startsWith("-- playermind play remotes")) return remotes.map((r) => r.names);
+  if (code.startsWith("-- playermind exploit check")) return { sent: true };
   throw new Error("Unknown script");
 }
 
@@ -141,7 +141,7 @@ function act(s, name, a) {
     return "ok";
   }
   // The Edit datamodel exists before a playtest. "hidden" stands for a Studio that can't be asked.
-  if (code(a).startsWith("-- PlayerMind place check")) {
+  if (code(a).startsWith("-- playermind place check")) {
     if (g.identity === "hidden" || a.datamodel_type !== "Edit") throw new Error("Edit datamodel is not available");
     const [place, game] = g.identity ?? (g.published ? ["123456", "99"] : ["0", "0"]);
     if (!LUAU) return JSON.stringify({ v: 1, place, game });
@@ -155,9 +155,9 @@ function act(s, name, a) {
   if (name === "screen_capture") return { type: "image", mimeType: "image/png", data: readFileSync(screen(s).shot).toString("base64") };
   income(s);
   if (name === "execute_luau") {
-    if (code(a).startsWith("-- PlayerMind exploit")) fire(s, a.code);
+    if (code(a).startsWith("-- playermind exploit")) fire(s, a.code);
     if (g.deafAfter !== undefined && s.moves >= g.deafAfter) throw new Error("Plugin is busy");
-    return LUAU && !a.code.startsWith("-- PlayerMind Senses") ? vm(s, a.datamodel_type, a.code) : JSON.stringify(answer(s, a.datamodel_type, a.code));
+    return LUAU && !a.code.startsWith("-- playermind Senses") ? vm(s, a.datamodel_type, a.code) : JSON.stringify(answer(s, a.datamodel_type, a.code));
   }
   s.moves = (s.moves ?? 0) + 1;
   if (s.respawn) throw new Error("Character is dead");

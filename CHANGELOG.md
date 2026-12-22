@@ -1,8 +1,22 @@
 # Changelog
 
+## 0.24.0
+
+Short waits after an edit, a simulated player that misses less, and 39 new rules. Update rocore to 0.13.0 at the same time. Both names are written in lower case from now on.
+
+- **Edits no longer wait for the whole run.** The game is played in the background. Both plugins together added 9 to 16 seconds to an edit and now add about 1 to 3. A question at the end waits only for a run that is still going.
+- **A run that was cut short says so**, with the parts it didn't get to. Heavy games get further in the same time: every part has its share, every remote is tried once before any is tried twice, and a frame event that keeps failing no longer eats the run.
+- **Every button is pressed**, also when one helper makes many of them. Buttons that no run reaches are named.
+- **Money in server tables is watched**, not only leaderstats and attributes. Cheating is tried with the goods the player had when the message was sent.
+- **No false "lost progress" any more** for money of a single round, or for a leaderboard that was simply behind. A leaderboard, an attribute or a text that keeps an old amount is now a report of its own.
+- **New rules, among them:** trades nobody checks again, codes that are never used up, one item that counts as two, paying and being refused afterwards, a failed save that counts as done, new players who share one list, votes and bets that count again, daily waits that are too short or forgotten, players missed by a late script, chances that don't add up to 100, an item that costs more and is worse. Each one is tested against the same code done right.
+- Fewer false alarms: goods that take time to make are no sell loop, and a handler that takes something away has a limit.
+- Measured on 84 mistakes in four new games, each before any tuning on it: **30 found, 0.23.0 found 20**. What was missed and could be found safely was added afterwards, so the new rules have no fair number of their own yet. On 2,664 public Luau files the new rules spoke five times.
+- Tested without Roblox Studio.
+
 ## 0.23.0
 
-A smarter simulated player and new rules, from a third sample game with mistakes put in on purpose. Update RoCore to 0.12.0 at the same time.
+A smarter simulated player and new rules, from a third sample game with mistakes put in on purpose. Update rocore to 0.12.0 at the same time.
 
 - **The simulated player gets further.** It hits a rock until it breaks, comes back to what has grown again, and plays once with a lot of money, so late parts of the game run too. Skipped when a heavy game has used up its time.
 - **New reports from a run:** a reward that pays again for the same thing (the bag isn't emptied, the crop isn't ripe), what a player made that stays in the world after leaving, and progress that is lost because a closing server doesn't wait for the save.
@@ -15,7 +29,7 @@ A smarter simulated player and new rules, from a third sample game with mistakes
 
 ## 0.22.0
 
-Fixes from two sample games with mistakes put in on purpose. Update RoCore to 0.11.0 at the same time.
+Fixes from two sample games with mistakes put in on purpose. Update rocore to 0.11.0 at the same time.
 
 - **The simulated player really plays.** Before, everything was used once, so whoever sold before finding something to sell never earned and never bought. Now the same things are used in up to 12 rounds, every other one backwards, closed windows are opened again, and of several choices each one is kept for a while. Simulator reports that were missing because of this now appear.
 - New reports from a run: a save that always fails because a value can't be stored, progress earned since the last save that is lost on leaving, a player who is kicked when coming back, a purchase that arrives while the player loads and is never given, a balance that falls below zero, a tag that nothing has, and a name that is one letter off from what the project holds.
@@ -30,7 +44,7 @@ Fixes from two sample games with mistakes put in on purpose. Update RoCore to 0.
 
 ## 0.21.0
 
-Fixes from building a real game with both plugins. Update RoCore to 0.10.0 at the same time.
+Fixes from building a real game with both plugins. Update rocore to 0.10.0 at the same time.
 
 - **A save lock that is given back no longer counts as lost progress.** The simulated data store failure called any shrinking number or removed field in the saved data a wiped save, "critical, certain". Now the same visit is played once with working data stores first, and only what the failure itself cost is compared.
 - "Certain" needs proof the player would see: less money, a lower level or fewer points at the next visit. When the saved data shrank but nothing visible did, it is called likely and says so.
@@ -44,12 +58,12 @@ Fixes from building a real game with both plugins. Update RoCore to 0.10.0 at th
 
 ## 0.20.1
 
-Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
+Fixes for safety and stability. Update rocore to 0.9.1 at the same time.
 
-- **No playtest starts without consent when Studio can't say which place is open.** Such a place now counts as published. PlayerMind finds out what is open before it starts anything. A yes for a place without an ID counts for that one look and isn't saved.
-- An older yes that was saved without a place ID is no longer used, so PlayerMind may ask once more. The Exploit Tester refuses a published place before the start, not after it.
-- **Only buttons with fully understood code are pressed.** A harmless name is no longer enough. Any button whose code calls the server, can't be followed to the end or can't be found is left alone, and Claude hears which one and why. Fewer screens open by themselves because of this. Open such a screen yourself and PlayerMind looks at it.
-- **An entry in a table isn't proof of permission.** `if Plots[plotId] then` shows that the plot exists, not that the player owns it. PlayerMind now asks for a comparison with the owner or an entry in the player's own data, and says when only the existence was checked.
+- **No playtest starts without consent when Studio can't say which place is open.** Such a place now counts as published. playermind finds out what is open before it starts anything. A yes for a place without an ID counts for that one look and isn't saved.
+- An older yes that was saved without a place ID is no longer used, so playermind may ask once more. The Exploit Tester refuses a published place before the start, not after it.
+- **Only buttons with fully understood code are pressed.** A harmless name is no longer enough. Any button whose code calls the server, can't be followed to the end or can't be found is left alone, and Claude hears which one and why. Fewer screens open by themselves because of this. Open such a screen yourself and playermind looks at it.
+- **An entry in a table isn't proof of permission.** `if Plots[plotId] then` shows that the plot exists, not that the player owns it. playermind now asks for a comparison with the owner or an entry in the player's own data, and says when only the existence was checked.
 - Two Claude sessions in one project no longer overwrite each other's list of what their edits broke, and one isn't blamed for a script the other is still working on.
 - When the game can't be played after an edit, earlier problems stay open and Claude is told. Before, they were silently forgotten.
 - A crash can't lock approvals or a live run for good any more. A lock whose process is gone is taken over.
@@ -58,19 +72,19 @@ Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
 
 ## 0.20.0
 
-- **PlayerMind plays your game without Studio.** It runs the game's own Luau code in a simulated Roblox, with the official Luau VM inside the plugin. A simulated player joins, presses everything, buys, waits, dies, leaves, comes back, meets a data store failure and cheats. `/playermind:play rehearse`, `playermind_rehearse` and `playermind rehearse` start it.
+- **playermind plays your game without Studio.** It runs the game's own Luau code in a simulated Roblox, with the official Luau VM inside the plugin. A simulated player joins, presses everything, buys, waits, dies, leaves, comes back, meets a data store failure and cheats. `/playermind:play rehearse`, `playermind_rehearse` and `playermind rehearse` start it.
 - It happens by itself around every edit. Claude hears within seconds what the edit broke, with the line, and is asked once about serious problems before it finishes.
 - New findings from running code: script errors, endless waits, unanswered calls, wiped and lost saves, working exploits, unlimited rewards, purchases that pay twice or never, crashes on bad input and leaks. When reading and running agree, it is one finding marked as confirmed.
 - Saved places are read directly: `.rbxl`, `.rbxlx`, `.rbxm` and `.rbxmx`. A place next to a Rojo project adds the map. A game one folder down is found too.
 - What isn't in the project is replaced by a stand-in, and nothing that touched one is called certain.
-- With RoCore 0.9.0 both plugins share one run. PlayerMind says what broke, RoCore says what got heavier.
+- With rocore 0.9.0 both plugins share one run. playermind says what broke, rocore says what got heavier.
 - Game code runs in a sandbox without files, network or processes. Turn it off with `"rehearsal": "off"` in `.playermind/config.json`.
 - 25 of 25 planted mistakes found and no false alarm in a well-made test game. The list was used while building, see BENCHMARKS.md. Not compared with Roblox Studio itself.
 
 ## 0.19.0
 
-- PlayerMind reads what a button does instead of guessing from its name. It follows the click through your scripts and modules, finds the button that opens the edited screen, also two presses away, and never presses one whose code asks for Robux or sends a purchase, trade or reset to the server.
-- Eight new checks for slips that real projects had to fix: a name used before it exists, an assignment that is lost, a fallback that never runs, a comparison that is always the same, the same condition twice, a class that doesn't exist, a layout order that is ignored and a character kept after respawn. See [the benchmark](BENCHMARKS.md#0190-bugs-that-authors-fixed-themselves), including what PlayerMind still misses.
+- playermind reads what a button does instead of guessing from its name. It follows the click through your scripts and modules, finds the button that opens the edited screen, also two presses away, and never presses one whose code asks for Robux or sends a purchase, trade or reset to the server.
+- Eight new checks for slips that real projects had to fix: a name used before it exists, an assignment that is lost, a fallback that never runs, a comparison that is always the same, the same condition twice, a class that doesn't exist, a layout order that is ignored and a character kept after respawn. See [the benchmark](BENCHMARKS.md#0190-bugs-that-authors-fixed-themselves), including what playermind still misses.
 - Eight commands instead of 27. Nothing was removed. The others are now topics of `start`, `verify`, `economy`, `experiment` and `security`, for example `/playermind:verify gate` instead of `/playermind:gate`. MCP tools and terminal commands keep their names.
 - The edit check ran twice when the Autopilot skill was loaded. It runs once now.
 - Update status tells you how your copy gets new versions. Hooks of a standalone copy now run the updated version too.
@@ -82,7 +96,7 @@ Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
 - Each profile looks for other things. A casual player who can't press the shop button is STOPPED, a hard-to-read label only SLOWS them. Each point names the script and line when it can be found.
 - Claude sees the same screenshots, repairs what belongs to the task and looks again. After two repairs without progress it stops.
 - Claude can't quietly finish with an interface nobody has looked at. A hook reminds it once per edit, also for edits made straight in Studio.
-- PlayerMind learns from you. Say that a finding is wrong for your game and it stays hidden until the cited code changes. After three verdicts a rule is listed earlier or later within its severity. The gate still names hidden high findings.
+- playermind learns from you. Say that a finding is wrong for your game and it stays hidden until the cited code changes. After three verdicts a rule is listed earlier or later within its severity. The gate still names hidden high findings.
 - The Autopilot sets up a Roblox project by itself on first use.
 - Safety: a published place needs one yes, stored outside the project. Buttons that look like a purchase, trade or reset are never pressed. A game you started yourself is never stopped. `"view": {"mode": "off"}` in the config turns the look off and `"numbers"` keeps the pictures on your computer.
 - Tested on a simulated game, not in Roblox Studio itself.
@@ -95,7 +109,7 @@ Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
 - Hear more in a WAV: loudness in LUFS, what a small phone speaker loses, whether music covers a cue and whether a loop clicks at its seam. A sound source too far from the listener is reported too.
 - JPEG screenshots work next to PNG.
 - During a live run, a control that can't be pressed becomes a finding, blocks the gate and comes first in Autopilot after failed runs.
-- With RoCore 0.7.0, a stutter that returns at a steady interval becomes a finding that names the loop with that wait.
+- With rocore 0.7.0, a stutter that returns at a steady interval becomes a finding that names the loop with that wait.
 - The Client probe now returns short names of controls and sounds. Player names and long numbers are removed in Studio. Displayed text is still never read.
 - Tested on synthetic screens and sounds, a simulated Studio and the official Luau runtime, not in Roblox Studio itself.
 
@@ -118,14 +132,14 @@ Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
 
 ## 0.15.0
 
-- Added `/playermind:studio`, `playermind_studio` and CLI `studio`. PlayerMind finds the open Roblox Studio place for the project by selection, place ID, identical scripts, name or active window. It stops and lists the places when none clearly fits.
+- Added `/playermind:studio`, `playermind_studio` and CLI `studio`. playermind finds the open Roblox Studio place for the project by selection, place ID, identical scripts, name or active window. It stops and lists the places when none clearly fits.
 - Analyse a game without exporting scripts. A folder without Luau scripts, `--source studio` or `"source": "studio"` reads the open place into memory. Script text is never written to disk.
 - Compare the folder with the code in Studio before a live run. A run on different code can no longer end as a pass.
 - Live runs accept `device` and `players`. Mobile, gamepad and multiplayer runs need an observation that shows that setup, and the gate lists them separately.
 - `playermind_studio` with `observe` records players, device, balances, Tool counts and screen checks for a run.
-- Work with RoCore 0.6.0 during a playtest. Its frame timing joins the same run, and slow frames become a finding tied to the journey.
+- Work with rocore 0.6.0 during a playtest. Its frame timing joins the same run, and slow frames become a finding tied to the journey.
 - Fixed the live plan for current Studio versions, which need a `studio_id` in every call.
-- Fixed RoCore's files being read as project data. Each measurement made earlier live runs stale.
+- Fixed rocore's files being read as project data. Each measurement made earlier live runs stale.
 - The Studio connection was tested against a simulated Studio and the official Luau runtime. It still needs a check in Roblox Studio itself.
 
 ## 0.14.0
@@ -236,7 +250,7 @@ Fixes for safety and stability. Update RoCore to 0.9.1 at the same time.
 - Git revision tracking compares file bytes to HEAD objects without asking Git to process the working tree through clean filters. Git snapshots are bounded and scoped to the current project.
 - MCP handles cancellation by request ID and limits input lines. A notification cannot execute a tool call. Explicit false flags stay false. Approved commands requested for execution cannot be replaced by an old model result.
 - Live observations, notes and sensitive metric fields are redacted. A stopped run without observations does not count as live evidence.
-- `scripts/simulate.mjs` now edits only a temporary fixture copy. The old harness could delete an existing PlayerMind workspace. `scripts/verify-bench.mjs` measures eight offline replays after a source edit.
+- `scripts/simulate.mjs` now edits only a temporary fixture copy. The old harness could delete an existing playermind workspace. `scripts/verify-bench.mjs` measures eight offline replays after a source edit.
 
 See [usage](USAGE.md#10-session-forecast) and [local benchmark results](BENCHMARKS.md).
 
@@ -246,8 +260,8 @@ An audit of 0.5.0 against an outside review, point by point, with a regression t
 
 Security and reliability fixes:
 
-- Test commands no longer outlive PlayerMind. They used to keep running, with no timeout, after Ctrl+C or when Claude Code closed the server. They're now stopped on exit, on SIGINT/SIGTERM/SIGHUP, when the request is cancelled (`notifications/cancelled`), and when the client disconnects. On Windows the whole process tree is stopped (`taskkill /T`).
-- A custom profile in `.playermind/profiles/` that was a link to another file printed the start of that file in an error. Profiles are now read like PlayerMind's other JSON: links refused, errors never quote content.
+- Test commands no longer outlive playermind. They used to keep running, with no timeout, after Ctrl+C or when Claude Code closed the server. They're now stopped on exit, on SIGINT/SIGTERM/SIGHUP, when the request is cancelled (`notifications/cancelled`), and when the client disconnects. On Windows the whole process tree is stopped (`taskkill /T`).
+- A custom profile in `.playermind/profiles/` that was a link to another file printed the start of that file in an error. Profiles are now read like playermind's other JSON: links refused, errors never quote content.
 - `.playermindignore` now also applies when compare or impact read an old git revision. Before, an excluded folder was read back from history.
 - A test command's folder must really be inside the project (a link out of it is refused, and the run is BLOCKED).
 - Files are checked before and after opening on every platform, so a file swapped for a link or junction in between is refused on Windows too (no `O_NOFOLLOW` there). Folders are re-checked before they're listed. Reads stop at the size limit even if a file grows.
@@ -364,7 +378,7 @@ A security pass. It assumes the project being analysed may have been written by 
 - Test commands from `.playermind/config.json` now run only after you approve the exact commands (`/playermind:verify` asks, or `playermind trust-tests`). Approval is stored outside the project and resets when the commands change. Test commands get a minimal environment with no API keys or tokens, and a timeout now also stops their child processes.
 - Git is used in a way a hostile `.git/config` can't hijack: no fsmonitor, hooks, filters, pagers or external diff tools, and the working-tree check no longer uses `git status`.
 - Gitignore matching was rewritten without regular expressions. A crafted `.gitignore` could previously freeze the scanner or crash it with an invalid pattern.
-- `.playermind/` or its sub-folders being a symlink is refused, PlayerMind's JSON files are never read through symlinks, and JSON errors don't echo file contents.
+- `.playermind/` or its sub-folders being a symlink is refused, playermind's JSON files are never read through symlinks, and JSON errors don't echo file contents.
 - The MCP server answers malformed messages with an error instead of getting stuck, and schema checks no longer accept inherited names like `constructor`.
 - HTML reports allow only their own script, by hash. Inline scripts and event handlers are blocked.
 - Redaction is linear-time and works field by field, so it can't corrupt structured observations.

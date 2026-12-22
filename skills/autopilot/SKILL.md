@@ -1,10 +1,10 @@
 ---
 name: autopilot
-description: Use proactively before implementing, fixing or reviewing Roblox Luau or Rojo changes and after edits. Select relevant PlayerMind checks, verify authorized fixes and report remaining risks. Also for Roblox requests in Polish such as dodaj sklep, popraw zapis, sprawdź grę.
+description: Use proactively before implementing, fixing or reviewing Roblox Luau or Rojo changes and after edits. Select relevant playermind checks, verify authorized fixes and report remaining risks. Also for Roblox requests in Polish such as dodaj sklep, popraw zapis, sprawdź grę.
 argument-hint: "[auto|shop|economy|ui|audio|saves|inventory|multiplayer|gameplay|remotes|live|all]"
 ---
 
-# PlayerMind Autopilot
+# playermind Autopilot
 
 Task or focus: $ARGUMENTS
 

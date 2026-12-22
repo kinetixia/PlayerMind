@@ -4,7 +4,7 @@
 import { colorOnly } from "./sight.js";
 function check(ok) {
     if (!ok)
-        throw new Error("Invalid client snapshot. Use the complete JSON object from the PlayerMind Senses probe.");
+        throw new Error("Invalid client snapshot. Use the complete JSON object from the playermind Senses probe.");
 }
 function integer(n, min, max) {
     return typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;

@@ -145,7 +145,7 @@ function runTimeline(spec, model, profile) {
         const pick = spec.choose(left, s);
         if ((!(now > 0) || !Number.isFinite(now)) && !(pick && pick.item.cost <= s.balance)) {
             if (!s.owned.length) {
-                // nothing earns from the start: the config PlayerMind read has no earning rate, which says more
+                // nothing earns from the start: the config playermind read has no earning rate, which says more
                 // about what could be read than about the game
                 log.push({ t: s.t, balance: s.balance, action: "stop", detail: "no earning rate in the model", reason: "no reward per action, passive income or income item was found next to the prices" });
                 end = "no-model";
@@ -258,7 +258,7 @@ function runTimeline(spec, model, profile) {
     let verdict = "";
     if (end === "no-model") {
         const { decisions, omitted } = trimLog(log);
-        return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No earning rate (reward per action, passive income or income item) was found next to the prices, so there is no timeline to play. Earning may be set in Studio or computed in code PlayerMind doesn't read as config.", end, metrics: { itemsTotal: model.items.length }, problems: [], decisions, decisionsOmitted: omitted, assumptions: [...ASSUMPTIONS, multiplierNote(model.multiplierMode)] };
+        return { agent: spec.id, name: spec.name, profileId: profile.id, rule: spec.rule, goal: spec.goal, result: "not-applicable", verdict: "No earning rate (reward per action, passive income or income item) was found next to the prices, so there is no timeline to play. Earning may be set in Studio or computed in code playermind doesn't read as config.", end, metrics: { itemsTotal: model.items.length }, problems: [], decisions, decisionsOmitted: omitted, assumptions: [...ASSUMPTIONS, multiplierNote(model.multiplierMode)] };
     }
     switch (spec.id) {
         case "beginner": {

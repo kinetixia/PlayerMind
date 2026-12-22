@@ -1,4 +1,4 @@
-// Compare text available to a reviewer with and without PlayerMind, offline.
+// Compare text available to a reviewer with and without playermind, offline.
 // No model is called. No source text is saved. The fixture set is fixed.
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -52,7 +52,7 @@ for (const name of ["start"]) {
   discovery[name + "SkillFile"] = size(markdown.length);
 }
 
-// Use independent file enumeration to keep PlayerMind out of the baseline.
+// Use independent file enumeration to keep playermind out of the baseline.
 // Select whole files via a fixed systems vocabulary, never via plugin hits.
 const systems = /leaderstats|datastore|remoteevent|remotefunction|checkpoint|round|upgrade|price|reward|marketplace|inventory|hatch|tycoon|tutorial/i;
 async function readSources(root, rel = "") {
@@ -153,7 +153,7 @@ const output = {
 if (process.argv.includes("--json")) {
   console.log(JSON.stringify(output, null, 2));
 } else {
-  console.log(`\nPlayerMind ${output.version} vs no plugin. Estimated context tokens (characters / 4), no model calls.`);
+  console.log(`\nplayermind ${output.version} vs no plugin. Estimated context tokens (characters / 4), no model calls.`);
   console.log("| Project | Read all | Search then read | MCP analyze | First use, 2 tools | First use, core | First use, Studio | First use, all tools |");
   console.log("|---|---:|---:|---:|---:|---:|---:|---:|");
   for (const { project, overview: o } of cases) {

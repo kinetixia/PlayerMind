@@ -1,4 +1,4 @@
-// Shared data model. Every claim PlayerMind makes carries provenance,
+// Shared data model. Every claim playermind makes carries provenance,
 // a confidence, and an epistemic status so reports never blur
 // "we saw it" with "we guessed it".
 
@@ -338,7 +338,7 @@ export interface ExperimentRun {
 export interface StudioLink {
   name: string;
   placeId?: number;
-  /** fingerprint of every script in the place, shared with RoCore */
+  /** fingerprint of every script in the place, shared with rocore */
   codeRevision: string;
   /** analysed scripts whose text differs in Studio, so the playtest runs other code */
   different: string[];

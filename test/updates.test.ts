@@ -180,12 +180,12 @@ test("the actual CLI and stdio server boot from a verified newer slot and roll b
   assert.equal(JSON.parse(cli("updates", "status", "--json")).version, next);
   cli("init");
   const status = cli("status");
-  assert.ok(status.includes("PlayerMind " + next), status);
+  assert.ok(status.includes("playermind " + next), status);
   const req = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n";
   const response = execFileSync(process.execPath, [path.join(REPO, "dist/mcp/server.js"), "--root", game], { env, input: req, encoding: "utf8", timeout: 5000 });
   assert.equal(JSON.parse(response).result.serverInfo.version, next);
   cli("updates", "rollback");
-  assert.ok(cli("status").includes("PlayerMind " + ENGINE_VERSION));
+  assert.ok(cli("status").includes("playermind " + ENGINE_VERSION));
 });
 
 test("launchers check the fixed HTTPS channel on demand and activate only on the next MCP start", async (t) => {
@@ -203,7 +203,7 @@ test("launchers check the fixed HTTPS channel on demand and activate only on the
     import { appendFileSync } from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
     const files = ${JSON.stringify(replies)};
-    const origin = "https://raw.githubusercontent.com/kinetixia/PlayerMind/main/";
+    const origin = "https://raw.githubusercontent.com/kinetixia/playermind/main/";
     https.get = (url, opts, callback) => {
       if (!url.startsWith(origin) || opts.rejectUnauthorized !== true || !opts.signal) throw Error("unexpected channel");
       const name = url.slice(origin.length);
@@ -224,11 +224,11 @@ test("launchers check the fixed HTTPS channel on demand and activate only on the
   });
   assert.equal(JSON.parse(invoke("mcp/server.js")).result.serverInfo.version, ENGINE_VERSION);
   assert.equal(JSON.parse(invoke("mcp/server.js")).result.serverInfo.version, next);
-  assert.ok(invoke("cli.js", "status").includes("PlayerMind " + next));
+  assert.ok(invoke("cli.js", "status").includes("playermind " + next));
   assert.equal((await fs.readFile(calls, "utf8")).trim().split("\n").length, 5);
   cli("updates", "rollback");
   cli("updates", "enable");
-  assert.ok(invoke("cli.js", "status").includes("PlayerMind " + next));
+  assert.ok(invoke("cli.js", "status").includes("playermind " + next));
   assert.equal((await fs.readFile(calls, "utf8")).trim().split("\n").length, 6);
 });
 

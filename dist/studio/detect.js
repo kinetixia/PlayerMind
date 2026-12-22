@@ -1,4 +1,4 @@
-// Decide which open Studio window holds the current project. Shared by PlayerMind and RoCore.
+// Decide which open Studio window holds the current project. Shared by playermind and rocore.
 import { StudioError } from "./client.js";
 import { sameStamp, splitName, stampOf } from "./session.js";
 export const localScript = (instancePath, file, text) => ({ instancePath, file, stamp: stampOf(text.replace(/\r\n?/g, "\n")) });

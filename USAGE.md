@@ -90,7 +90,7 @@ Compare your uncommitted edits with the last commit:
 /playermind:experiment compare --baseline HEAD --variant WORKTREE --metric actionsToFirstItem --expect decrease
 ```
 
-Or compare a branch you keep in a separate worktree: `--variant dir:../my-game-variant`. That folder must be one of this repository's git worktrees. PlayerMind never checks out, creates or edits branches.
+Or compare a branch you keep in a separate worktree: `--variant dir:../my-game-variant`. That folder must be one of this repository's git worktrees. playermind never checks out, creates or edits branches.
 
 ## 7. Fix and verify
 
@@ -117,7 +117,7 @@ You'll see resolved findings, new findings, metrics before and after, and live r
 
 What each one can and can't tell you:
 
-- **Security** separates three things. *Confirmed in code* means the rule matched the code exactly (for example `InvokeClient` on the server). *Possible* means the pattern is there, but a check somewhere PlayerMind didn't follow could still stop it. *Reproduced live* only appears after a level C run recorded the exploit in Studio. Static analysis never reproduces anything by itself.
+- **Security** separates three things. *Confirmed in code* means the rule matched the code exactly (for example `InvokeClient` on the server). *Possible* means the pattern is there, but a check somewhere playermind didn't follow could still stop it. *Reproduced live* only appears after a level C run recorded the exploit in Studio. Static analysis never reproduces anything by itself.
 - **Economy** shows its formulas and assumptions next to every number (see [EXPERIMENTS.md](EXPERIMENTS.md#economy-intelligence-050)). Numbers come from your config, not from players.
 - **Impact** compares two revisions without running anything: changed files, files that depend on them through `require` or shared remote names, security findings resolved or new, broken requires, and economy values that moved.
 - **Swarm** agents don't play. Every line is tagged *code*, *calculated*, *hypothesis* or *live test needed*.
@@ -257,7 +257,7 @@ Query offsets start at zero. Limits range from 1 to 100. Follow the next offset 
 
 ### One look at the running game
 
-Start a playtest and run `/playermind:senses look`, or `playermind senses look` in a terminal. PlayerMind takes one screenshot through Studio's MCP server and reads the interface and sound state from the Client. It changes nothing and doesn't save the screenshot.
+Start a playtest and run `/playermind:senses look`, or `playermind senses look` in a terminal. playermind takes one screenshot through Studio's MCP server and reads the interface and sound state from the Client. It changes nothing and doesn't save the screenshot.
 
 | Result | How it is measured | Limits |
 |---|---|---|
@@ -271,10 +271,10 @@ Use `--expect BuyButton` to ask whether that control stands out. `playermind sen
 
 ### Live checks
 
-Run `/playermind:senses live` or `/playermind:experiment J-first-upgrade first-time --level C` in a test place. The Claude session needs a Studio MCP connection. PlayerMind provides a plan, `look` and a read-only Client probe. For movement and input Claude uses the capabilities actually available in Studio.
+Run `/playermind:senses live` or `/playermind:experiment J-first-upgrade first-time --level C` in a test place. The Claude session needs a Studio MCP connection. playermind provides a plan, `look` and a read-only Client probe. For movement and input Claude uses the capabilities actually available in Studio.
 
 1. Capture the game viewport and decide what control the player would try. Check occlusion, focus, contrast and whether the next action is discoverable.
-2. Call `playermind_senses` with `{"look":true}`. If PlayerMind can't reach Studio, request `{"probe":true}`. Run the returned code only in the Client datamodel during Play. Send its exact JSON object as `snapshot` and optionally another as `after`. The CLI equivalent `playermind senses probe` prints the code for manual use. Existing inventory and leaderstat probes still run on Server.
+2. Call `playermind_senses` with `{"look":true}`. If playermind can't reach Studio, request `{"probe":true}`. Run the returned code only in the Client datamodel during Play. Send its exact JSON object as `snapshot` and optionally another as `after`. The CLI equivalent `playermind senses probe` prints the code for manual use. Existing inventory and leaderstat probes still run on Server.
 3. Trigger the action through normal player input. Look for actual UI feedback, sound activity and the expected state change. Repeat on each requested device size in Studio. Record the viewport and limitations of each run. A PNG resized on disk cannot test a layout.
 4. Save brief direct observations under their actual Studio tool names. Label judgments as inferred. Stop the playtest. Make authorized changes outside the test and repeat the same action. Record missing evidence explicitly.
 
@@ -355,9 +355,9 @@ Claude gets the same pictures, repairs what belongs to your request and looks ag
 | `"view": {"mode": "numbers"}` or `"off"` | Keeps pictures on your computer, or turns the look off |
 | `playermind autopilot --look` | The same look from a terminal, if you want to be sure |
 
-A published place needs your yes once. If Studio can't say whether the place is published, PlayerMind treats it as published and asks each time. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface.
+A published place needs your yes once. If Studio can't say whether the place is published, playermind treats it as published and asks each time. A game you started yourself is used as it is and never stopped. If it was running before the edit, playermind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface.
 
-PlayerMind reads in the code what each button does, also through your modules, so it knows which button opens the edited screen, even two presses away. It presses a button only when that code can be followed to the end and never calls the server. Everything else is left alone, also with a harmless name, for example when a UI framework hides the code. Claude then tells you which button it was. Start the game, open that screen yourself and ask again.
+playermind reads in the code what each button does, also through your modules, so it knows which button opens the edited screen, even two presses away. It presses a button only when that code can be followed to the end and never calls the server. Everything else is left alone, also with a harmless name, for example when a UI framework hides the code. Claude then tells you which button it was. Start the game, open that screen yourself and ask again.
 
 ### Checks without Studio
 
@@ -379,9 +379,9 @@ playermind studio observe run-...          # record players, device, balances an
 ```
 
 - **No export needed.** A folder without Luau scripts is analysed straight from Studio. Set `"source"` in `.playermind/config.json` to `"studio"` or `"folder"` to always use one of them. Source paths then start with `studio/` and name instances. Commands that compare Git revisions or worktrees still need files.
-- **Same code check.** With scripts on disk, PlayerMind compares each one to its copy in Studio and names the differences. A live run on different code ends as inconclusive, even if it was reported as a pass.
+- **Same code check.** With scripts on disk, playermind compares each one to its copy in Studio and names the differences. A live run on different code ends as inconclusive, even if it was reported as a pass.
 - **Device and players.** A phone, tablet, gamepad or multiplayer run passes only if an observation shows that setup. The gate lists these runs separately from solo desktop runs. Device simulation changes the screen and input, not the hardware.
-- **With RoCore.** During a live run `rocore_studio` with `measure` saves frame timing for that run. PlayerMind adds it when the run is observed or finished. Slow frames show up as a finding with the journey where they happened. A p95 above twice the budget also holds the release gate.
+- **With rocore.** During a live run `rocore_studio` with `measure` saves frame timing for that run. playermind adds it when the run is observed or finished. Slow frames show up as a finding with the journey where they happened. A p95 above twice the budget also holds the release gate.
 
 The connection was tested against a simulated Studio and the official Luau runtime. It still needs a check in Roblox Studio itself. The [test scenarios](docs/STUDIO-TESTS-PL.md) (in Polish) cover solo, multiplayer and mobile.
 
@@ -449,4 +449,4 @@ A profile JSON looks like this. Any field you leave out falls back to defaults, 
 
 ## Excluding files
 
-PlayerMind honours `.gitignore`, plus `exclude` patterns in `.playermind/config.json` and a `.playermindignore` file (same syntax as `.gitignore`). Secret-looking files (`.env`, keys, credentials, cookies) are always skipped and never read.
+playermind honours `.gitignore`, plus `exclude` patterns in `.playermind/config.json` and a `.playermindignore` file (same syntax as `.gitignore`). Secret-looking files (`.env`, keys, credentials, cookies) are always skipped and never read.

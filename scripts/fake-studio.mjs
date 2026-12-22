@@ -1,4 +1,4 @@
-// A stand-in for Roblox Studio's MCP server. Shared by PlayerMind and RoCore tests.
+// A stand-in for Roblox Studio's MCP server. Shared by playermind and rocore tests.
 // It answers the fixed scripts from src/studio/luau.ts from a JSON world file. With
 // path to a Luau binary as the last argument it runs those scripts in that VM against a
 // small mock. The Studio client passes no other environment variables to its child.
@@ -43,8 +43,8 @@ function answer(studio, side, code) {
   if (code.startsWith("-- Read-only session facts | Client")) return seal(studio.client ?? { width: 1280, height: 720, touch: false, keyboard: true, mouse: true, gamepad: false, quality: 0, players: 1 });
   if (code.includes("leaderstats snapshot")) return JSON.stringify(studio.stats ?? [{ Coins: 5 }]);
   if (code.includes("inventory counts")) return JSON.stringify(studio.tools ?? [{ stored: 1, equipped: 0 }]);
-  if (code.startsWith("-- PlayerMind Senses")) return JSON.stringify(studio.screen ?? { v: 1, width: 1280, height: 720, ui: [], sounds: [], partial: false, skipped: 0, samples: 0 });
-  if (code.startsWith("-- RoCore")) return JSON.stringify(studio.timing?.[side.toLowerCase()] ?? { v: 1, side: side.toLowerCase(), ms: Array(60).fill(16.6), ...(side === "Client" ? { width: 1280, height: 720 } : {}) });
+  if (code.startsWith("-- playermind Senses")) return JSON.stringify(studio.screen ?? { v: 1, width: 1280, height: 720, ui: [], sounds: [], partial: false, skipped: 0, samples: 0 });
+  if (code.startsWith("-- rocore")) return JSON.stringify(studio.timing?.[side.toLowerCase()] ?? { v: 1, side: side.toLowerCase(), ms: Array(60).fill(16.6), ...(side === "Client" ? { width: 1280, height: 720 } : {}) });
   throw new Error("Unknown script");
 }
 

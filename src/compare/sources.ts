@@ -26,7 +26,7 @@ export function validateRef(ref: string): string {
 }
 
 // A project's own .git/config can name programs for git to run (fsmonitor,
-// hooks, filters, pagers). PlayerMind only uses plumbing commands that read
+// hooks, filters, pagers). playermind only uses plumbing commands that read
 // objects, turns those hooks off explicitly, and never asks git to refresh
 // the index or apply filters.
 const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"), "-c", "core.pager=cat", "--no-pager"];
@@ -85,7 +85,7 @@ export async function sourcesFromGit(root: string, ref: string, exclude: string[
   const sensitive = new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS);
   const user = new IgnoreMatcher().addPatterns(exclude);
   // the working tree's .playermindignore applies to old revisions too, so a folder the creator
-  // keeps out of PlayerMind isn't read back through git history
+  // keeps out of playermind isn't read back through git history
   const own = await readFileNoFollow(path.join(root, ".playermindignore"), 1_000_000).catch(() => null);
   if (own) user.add(own.toString("utf8"));
   const dataFiles: string[] = [];

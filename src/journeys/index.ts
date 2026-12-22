@@ -2,11 +2,11 @@
 // contains the mechanics it needs, and every step points at that evidence.
 
 import type { ExecutionLevel, Journey, JourneyStep, Mechanic, ProjectIndex, ScenarioType } from "../types.js";
-import type { PlayerMindConfig } from "../workspace.js";
+import type { ProjectConfig } from "../workspace.js";
 
 const ids = (ms: Mechanic[]) => ms.map((m) => m.id);
 
-export function proposeJourneys(index: ProjectIndex, config: PlayerMindConfig): Journey[] {
+export function proposeJourneys(index: ProjectIndex, config: ProjectConfig): Journey[] {
   const by = (k: Mechanic["kind"]) => index.mechanics.filter((m) => m.kind === k);
   const economy = index.economy;
   const testsCover = (s: ScenarioType) => config.tests.some((t) => t.covers?.includes(s));

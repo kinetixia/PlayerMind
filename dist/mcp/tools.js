@@ -29,7 +29,7 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: t
 export const TOOLS = [
     {
         name: "playermind_init",
-        title: "Initialise PlayerMind",
+        title: "Initialise playermind",
         description: "Initialise the local workspace and scan Luau and Rojo.",
         inputSchema: obj(),
         annotations: local,
@@ -228,7 +228,7 @@ export const TOOLS = [
     },
     {
         name: "playermind_autopilot",
-        title: "PlayerMind Autopilot",
+        title: "playermind Autopilot",
         description: "Check a Roblox task before and after edits. After interface edits it looks at the running game by itself as one player, with a screenshot and a comparison to the last look. Then ranks next actions. Focus live for Studio tools, all for every tool.",
         inputSchema: obj({
             focus: s("Extra checks", { enum: [...focuses] }),

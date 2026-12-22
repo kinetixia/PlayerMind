@@ -12,7 +12,7 @@ export interface Finding {
 }
 export interface Box { x: number; y: number; width: number; height: number }
 function check(ok: boolean): asserts ok {
-  if (!ok) throw new Error("Invalid client snapshot. Use the complete JSON object from the PlayerMind Senses probe.");
+  if (!ok) throw new Error("Invalid client snapshot. Use the complete JSON object from the playermind Senses probe.");
 }
 function integer(n: unknown, min: number, max: number): n is number {
   return typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;

@@ -79,6 +79,23 @@ export function writeGuards(body: Token[], player: string | undefined) {
         else if (ends && p.caller) mine.set(t,i);
       }
     }
+    // local profile, item = Data.get(player), Items[id]
+    if (body[i]?.type==="name" && v(i-1)==="," && v(i+1)==="=") {
+      const names=[t];
+      let q=i;
+      while (v(q-1)==="," && body[q-2]?.type==="name") names.unshift(v(q-=2));
+      if (v(q-1)==="local") for (let k=0, at=i+2; k<names.length && body[at]?.type==="name"; k++) {
+        const p=access(at), next=body[p.end], more=v(p.end)===",";
+        lookup.delete(names[k]!);
+        mine.delete(names[k]!);
+        if (more || !next || next.type==="name" || next.type==="keyword" && !["and","or"].includes(next.value) || v(p.end)===";") {
+          if (p.keys.length) lookup.set(names[k]!,{key:p.keys.at(-1)!,at:i,own:p.own,table:p.table});
+          else if (p.caller) mine.set(names[k]!,i);
+        }
+        if (!more) break;
+        at=p.end+1;
+      }
+    }
     if (body[i]?.type==="name" && ![".",":"].includes(v(i-1)) && v(i+1)==="=") {
       if (v(i-1)==="local" && body[i+2]?.type==="name") {
         if (body[i+3]?.line!==body[i+2]!.line || v(i+3)===";" || v(i+3)==="::") inherited.set(t,maskAt(v(i+2)));

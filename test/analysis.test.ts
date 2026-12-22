@@ -130,7 +130,7 @@ test("broken project: references, dead ends, monetisation, privacy exclusions", 
   const stored = await fs.readFile(path.join(root, ".playermind", "index.json"), "utf8");
   const cache = await fs.readFile(path.join(root, ".playermind", "cache", "files.json"), "utf8");
   for (const blob of [stored, cache, JSON.stringify(findings)]) {
-    assert.ok(!blob.includes("fixture-not-a-real"), "secret values never reach PlayerMind storage");
+    assert.ok(!blob.includes("fixture-not-a-real"), "secret values never reach playermind storage");
   }
 });
 

@@ -27,7 +27,7 @@ import type { LevelRequest } from "./engine.js";
 import type { Outcome } from "./types.js";
 import { ENGINE_VERSION } from "./version.js";
 
-const HELP = `PlayerMind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
+const HELP = `playermind ${ENGINE_VERSION}: experiment lab for Roblox games (offline, local-first)
 
 Usage: playermind <command> [options]   (run inside your Roblox project, or pass --root <dir>)
 

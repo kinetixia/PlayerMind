@@ -1,4 +1,4 @@
-// The Studio side of one PlayerMind project. Keeps script text in this process only
+// The Studio side of one playermind project. Keeps script text in this process only
 // and remembers which source and window the current session uses.
 import * as path from "node:path";
 import { classify } from "../scan/scanner.js";
@@ -119,7 +119,7 @@ function toSources(choice, list, config, cache) {
         if (s.names.some((n) => ALWAYS_SKIP_DIRS.has(n)))
             excluded.push({ path: s.path, reason: "package folder (skipped)" });
         else if (denied.ignores(s.path, false))
-            excluded.push({ path: s.path, reason: "excluded by PlayerMind config" });
+            excluded.push({ path: s.path, reason: "excluded by playermind config" });
         else if (s.size < 0)
             excluded.push({ path: s.path, reason: "unreadable in Studio" });
         else if (s.text === undefined || s.size > config.maxFileBytes)

@@ -159,7 +159,7 @@ export async function takeView(e: Engine, state: ViewState, o: ViewOptions): Pro
     // Decided before anything starts. A place that can't be identified counts as published.
     const { identity } = place;
     const allowed = async (x: PlaceIdentity) => !needsConsent(x) || o.allow === true || x.key !== undefined && await playtestAllowed(e.ws.root, x.key);
-    const ask = (x: PlaceIdentity) => none("ask", `${x.published ? `"${place.name}" is a published place.` : `Studio doesn't say whether "${place.name}" is a published place, so it is treated as one.`} Nothing was started. Joining a published place, even alone in Studio, can save data like any join. Ask the creator once whether PlayerMind may start and stop short solo playtests in it by itself. After a yes, call again with allow_playtest: true. ${x.key ? "The answer is remembered on this computer." : "Without a place ID the answer counts for that one call only."}`);
+    const ask = (x: PlaceIdentity) => none("ask", `${x.published ? `"${place.name}" is a published place.` : `Studio doesn't say whether "${place.name}" is a published place, so it is treated as one.`} Nothing was started. Joining a published place, even alone in Studio, can save data like any join. Ask the creator once whether playermind may start and stop short solo playtests in it by itself. After a yes, call again with allow_playtest: true. ${x.key ? "The answer is remembered on this computer." : "Without a place ID the answer counts for that one call only."}`);
     if (o.allow && needsConsent(identity) && identity.key) await allowPlaytest(e.ws.root, identity.key);
     const may = await allowed(identity);
     if (!place.playing && !may) return ask(identity);
@@ -169,7 +169,7 @@ export async function takeView(e: Engine, state: ViewState, o: ViewOptions): Pro
     if (!await game.play(may)) return ask(identity);
     // Second look: the running game has the last word about what it is.
     const first = await game.read([]);
-    if (game.started && first.published && !needsConsent(identity) && !o.allow) return await done(none("ask", `"${place.name}" turned out to be published after the playtest started, so it was stopped again. Ask the creator whether PlayerMind may play in it, then call again with allow_playtest: true.`));
+    if (game.started && first.published && !needsConsent(identity) && !o.allow) return await done(none("ask", `"${place.name}" turned out to be published after the playtest started, so it was stopped again. Ask the creator whether playermind may play in it, then call again with allow_playtest: true.`));
     if (game.started) await game.pause(4000);
 
     const screens: Screen[] = [], images: ViewResult["images"] = [], lines: string[] = [];

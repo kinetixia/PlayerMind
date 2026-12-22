@@ -45,7 +45,7 @@ const label = (n: number | null) => n === null ? "—" : n.toFixed(1) + " s";
 function render(rows: Row[], warnings: string[]) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>PlayerMind · Journey matrix</title><style>
+<title>playermind · Journey matrix</title><style>
 *{box-sizing:border-box}body{background:#f1f5f6;color:#122c3a;font:15px/1.5 system-ui;margin:0}main{width:min(1360px,95%);margin:28px auto}
 header{background:#102e3a;color:white;padding:22px;border-radius:14px}h1{margin:0}header b{color:#7ee9cc}
 div{overflow:auto;background:white;border-radius:12px}table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%}
@@ -53,7 +53,7 @@ th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #d
 th{background:#dfecef}td:last-child{min-width:270px}code{display:block;color:#465a6a;margin-top:8px}
 .risk,.FAIL,.BLOCKED,aside{color:#992911;background:#fff0dd}aside{padding:10px}.PASS{background:#def7ee;color:#006651}
 @media print{body{font-size:10px}div{overflow:visible}td,th,td:last-child{min-width:0;padding:4px}tr{break-inside:avoid}}
-</style></head><body><main><header><b>PlayerMind / Offline review</b><h1>Journey matrix</h1>${note}</header>
+</style></head><body><main><header><b>playermind / Offline review</b><h1>Journey matrix</h1>${note}</header>
 ${warnings.map((w) => `<aside>${esc(w)}</aside>`).join("")}
 <p>${rows.length} pairs · ${rows.filter((r) => r.estimate === "risk").length} risks · ${rows.filter((r) => r.studio === "PASS").length} current Studio passes. Time to first purchase uses the model.</p>
 <div><table><thead><tr>${["Journey","Profile","Estimate","First item","Tests","Studio","Evidence and retest"].map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>

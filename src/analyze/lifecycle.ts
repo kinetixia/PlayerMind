@@ -138,6 +138,12 @@ export function readLifecycle(tokens: Token[]): LifecycleFacts {
                 v(then+6) === "PurchaseGranted") grantsMissingPlayer = tokens[then+6]!.line;
           }
         }
+        // pcall(store.SetAsync, store, key, value)
+        if (writes.has(word) && v(i-1) === "." && v(i-3) === "(" && /^x?pcall$/.test(v(i-4)) && stores.has(name(i-2))) {
+          if (async) detached = true;
+          else writeLine ??= tokens[i]!.line;
+          continue;
+        }
         if (!name(i) || v(i+1) !== "(") continue;
         const member = v(i-1) === "." || v(i-1) === ":";
         if (writes.has(word) && v(i-1) === ":") {

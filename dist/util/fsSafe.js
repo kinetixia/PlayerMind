@@ -142,7 +142,7 @@ export async function writeTextAtomic(file, text) {
     }
 }
 /**
- * Read a JSON file PlayerMind owns. Symlinks are refused (a hostile project
+ * Read a JSON file playermind owns. Symlinks are refused (a hostile project
  * could point .playermind/index.json at a private file), and parse errors
  * never echo file content back to the caller.
  */

@@ -221,7 +221,7 @@ test("a multiplayer or phone run passes only with evidence of that setup", async
 const timing = (runId: string, codeRevision: string, over = {}) => ({ v: 1, runId, side: "client", capture: "studio-client-1.json", codeRevision, measuredAt: new Date().toISOString(),
   conditions: { device: "desktop", players: 1 }, summary: { rate: 38, p50: 22, p95: 41, p99: 60, worst: 80, budget: 16.7, hitches: 3, overPct: 70, count: 300, seconds: 10, within: false }, ...over });
 
-test("RoCore timing joins the same run and slow frames become a finding", async (t) => {
+test("rocore timing joins the same run and slow frames become a finding", async (t) => {
   const { root, e } = await folder(t, "simulator");
   await e.analyze();
   await open(t, [{ id: "a", name: "Sim", playing: true, scripts: await simulator() }]);
@@ -230,7 +230,7 @@ test("RoCore timing joins the same run and slow frames become a finding", async 
   assert.equal(handoff.runId, run.id);
   assert.equal(handoff.codeRevision, run.environment.studio!.codeRevision);
   await write(root, `.rocore/playtests/${run.id}-client.json`, JSON.stringify(timing(run.id, handoff.codeRevision)));
-  assert.match((await opStudio(root, { action: "observe", runId: run.id })).text, /RoCore: 38 FPS, p95 41 ms/);
+  assert.match((await opStudio(root, { action: "observe", runId: run.id })).text, /rocore: 38 FPS, p95 41 ms/);
   const done = await e.finishRun(run.id, "pass");
   assert.equal(done.outcome, "pass");
   assert.equal(done.metrics.clientP95Ms, 41);
@@ -241,7 +241,7 @@ test("RoCore timing joins the same run and slow frames become a finding", async 
   await assert.rejects(fs.access(path.join(root, ".playermind/playtest.json")));
 });
 
-test("a regular spike becomes a finding that names RoCore's loop", async (t) => {
+test("a regular spike becomes a finding that names rocore's loop", async (t) => {
   const { root, e } = await folder(t, "simulator");
   const { index } = await e.analyze();
   await open(t, [{ id: "a", name: "Sim", playing: true, scripts: await simulator() }]);
@@ -362,6 +362,6 @@ test("the launcher has a fixed location and shipped Luau takes only positions", 
   assert.equal(unseal('"RBXDATA[5:aGVsbG8=]RBXEND"')?.toString(), "hello");
   const row = { names: ["Workspace", "A"], className: "Script", side: "server" as const, disabled: false, ...stampOf("print(1)") };
   assert.equal(revisionOf([row, { ...row, names: ["Workspace", "B"] }]), revisionOf([{ ...row, names: ["Workspace", "B"] }, row]));
-  // RoCore's tests hold the same value. Both plugins must agree on it.
+  // rocore's tests hold the same value. Both plugins must agree on it.
   assert.equal(revisionOf([row]).slice(0, 16), "3ce8e9e66d35a01d");
 });

@@ -20,7 +20,7 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js\"", "timeout": 15 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js\"", "timeout": 45 }
         ]
       }
     ]

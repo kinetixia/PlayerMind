@@ -3,7 +3,7 @@
 // structure in Workspace. Short instance names leave the client so that a flag can
 // be found again. Player names in them are replaced. No text, sound IDs or user IDs.
 // Row order is the wire format, see client.ts.
-export const CLIENT_PROBE = `-- PlayerMind Senses v2 | Client datamodel in Play mode | read-only
+export const CLIENT_PROBE = `-- playermind Senses v2 | Client datamodel in Play mode | read-only
 local player = game:GetService("Players").LocalPlayer
 local gui = player and player:FindFirstChildOfClass("PlayerGui")
 local camera = workspace.CurrentCamera

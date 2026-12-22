@@ -15,7 +15,7 @@ const RULE_LIMITS = {
     "integrity/reward-remote-no-cooldown": "Looks for time checks, names like cooldown, debounce, throttle or limiter, and allow(player, ...) helpers inside the handler. Rate limits in a shared networking layer aren't seen.",
     "integrity/client-decides-trusted-value": "Fires on client argument names that say the client makes the decision (price, cost, isAdmin, damage, reward). A parameter with a neutral name that carries the same thing isn't recognised.",
     "integrity/admin-remote-without-permission-check": "Recognises admin remotes by name (admin, kick, ban, give/set cash, command) and looks for UserId, group rank, admin lists or permission calls in the handler. A check done in a wrapper or middleware isn't seen.",
-    "integrity/server-invokes-client": "Every server-side InvokeClient call is reported, one finding per file; a project may already wrap it with a timeout PlayerMind doesn't follow.",
+    "integrity/server-invokes-client": "Every server-side InvokeClient call is reported, one finding per file; a project may already wrap it with a timeout playermind doesn't follow.",
     "logic/handler-first-param-not-player": "Fires only when the first parameter has a name like amount or itemId and isn't used like a Player (UserId, Character, leaderstats, passed on).",
     "logic/fireserver-sends-local-player": "Recognises Players.LocalPlayer and locals assigned from it.",
     "logic/client-writes-leaderstats": "Looks for .Value writes on a path through leaderstats in client scripts, or on a local assigned from one on a single line.",
@@ -387,8 +387,8 @@ export function runStaticChecks(pa, opts = {}) {
                 profiles: ["adversarial"],
                 scenario: "adversarial",
                 evidence: replicated
-                    ? `Line ${s.line} contains a string that looks like a ${s.kind}. This script replicates to clients${ip ? ` (${ip})` : ""}, so exploiters can read it. PlayerMind did not copy the value anywhere.`
-                    : `Line ${s.line} contains a string that looks like a ${s.kind}. Anyone with edit access to the place or this repository can read it. PlayerMind did not copy the value anywhere.`,
+                    ? `Line ${s.line} contains a string that looks like a ${s.kind}. This script replicates to clients${ip ? ` (${ip})` : ""}, so exploiters can read it. playermind did not copy the value anywhere.`
+                    : `Line ${s.line} contains a string that looks like a ${s.kind}. Anyone with edit access to the place or this repository can read it. playermind did not copy the value anywhere.`,
                 sources: [ref(a.path, s.line, s.line, ip)],
                 confidence: s.kind === "hard-coded credential" ? "medium" : "high",
                 status: "confirmed",
@@ -470,7 +470,7 @@ export function runStaticChecks(pa, opts = {}) {
             severity: methods.includes("GetAsync") ? "high" : "medium",
             profiles: ["first-time", "progression", "collector"],
             scenario: "session-flow",
-            evidence: `${methods.join(", ")} ${where} ${calls.length > 1 ? "are" : "is"} called outside pcall. ${store} requests can fail (throttling, outages), and an unhandled error stops this code path.${inNamedFn ? ` No caller was found that wraps ${c.fn}() in pcall, but one could still protect it in a way PlayerMind can't follow.` : ""}`,
+            evidence: `${methods.join(", ")} ${where} ${calls.length > 1 ? "are" : "is"} called outside pcall. ${store} requests can fail (throttling, outages), and an unhandled error stops this code path.${inNamedFn ? ` No caller was found that wraps ${c.fn}() in pcall, but one could still protect it in a way playermind can't follow.` : ""}`,
             sources: [{ ...ref(c.path, Math.min(...lines)), lineEnd: Math.max(...lines) }],
             confidence: inNamedFn ? "medium" : "high",
             status: inNamedFn ? "inferred" : "confirmed",
@@ -697,7 +697,7 @@ export function runStaticChecks(pa, opts = {}) {
         for (const slip of f.slips ?? []) {
             const { also, ...t } = slipText(slip);
             out.push(finding({ ...t, profiles: ["first-time", "casual"], scenario: "session-flow", sources: [ref(path, slip.line), ...(also ? [ref(path, also)] : [])],
-                confidence: ["unknown-class", "stale-character", "layout-order-ignored", "loaded-not-saved", "window-too-big", "player-table", "owner-unchecked", "shared-cooldown"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
+                confidence: ["unknown-class", "stale-character", "layout-order-ignored", "loaded-not-saved", "window-too-big", "player-table", "owner-unchecked", "shared-cooldown", "late-join", "memory-cooldown", "votes-again", "placed-by-client", "saved-as-sent", "touch-pays", "join-unprotected", "trade-unchecked", "timer-cut-short", "past-the-last", "text-too-early", "gui-vanishes", "made-without-limit", "leavers-stay", "no-character", "field-not-saved", "never-marked", "entry-again", "paid-refused", "shared-lists", "stage-goes-back", "in-list-twice", "paid-overwritten", "paid-for-asking", "touch-stacks", "notice-stays", "relay-without-limit", "place-without-prize", "worse-for-more"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
         }
     for (const m of joinHalves(facts.map(({ path, f }) => ({ path, halves: f.halves, strings: f.strings })))) {
         const { also, ...t } = missingText(m);

@@ -1,4 +1,4 @@
-// Decide which open Studio window holds the current project. Shared by PlayerMind and RoCore.
+// Decide which open Studio window holds the current project. Shared by playermind and rocore.
 import { StudioError } from "./client.js";
 import { sameStamp, splitName, stampOf, type ScriptList, type Stamp, type StudioInstance } from "./session.js";
 

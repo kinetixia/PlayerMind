@@ -9,7 +9,7 @@ export interface Cost { steps: number; runs: number; most: number; kind?: string
   /** the line a loop waits on */
   wait?: string }
 export interface Raw {
-  phases: { name: string; seconds: number; wall: number; stopped?: boolean }[];
+  phases: { name: string; seconds: number; wall: number; stopped?: boolean; /** ended before all of it was done, so that later parts got their turn */ cut?: boolean }[];
   timeout?: string;
   broken?: { phase: string; error: string };
   errors: { message: string; frames: Frame[]; side: "client" | "server"; phase: string; action?: string; at: number; count: number; order: number; script?: string; from?: string; hard?: boolean; soft?: boolean; far?: boolean; syntax?: boolean }[];
@@ -32,7 +32,13 @@ export interface Raw {
   slow?: Record<string, Cost>;
   /** numbers of a new player, as long after joining as in back.has */
   fresh?: Record<string, number>;
-  back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; /** saves before the player was back */ leaving?: number; ever: number; stores: boolean };
+  back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; /** saves before the player was back */ leaving?: number; ever: number; stores: boolean;
+    /** amounts that came out of the save */ proof?: Record<string, true>; /** the whole save could be read */ clear?: boolean;
+    /** what the server's own table held at that moment, where the leaderboard shows a copy of it */ behind?: Record<string, number> };
+  /** leaderboard numbers that stayed behind the number they copy */
+  stale?: Record<string, { action: { kind: string; name: string; at?: string }; shown: number; real: number }>;
+  /** texts that show another amount than the player has, seconds after joining */
+  texts?: { stat: string; text: string; real: number; at?: string; name: string }[];
   outage?: { writes: { store: string; key: string; at: string; old?: unknown; value?: unknown; hard?: boolean }[];
     /** the player's saved data after a normal visit and after the same visit with failing data stores */
     kept: { store: string; key: string; at?: string; old?: unknown; value?: unknown }[];
@@ -49,6 +55,8 @@ export interface Raw {
   locked?: string;
   /** controls that never got onto the screen */
   missed: string[];
+  /** controls that nobody tried, because many others are made by the same line */
+  untried?: string[];
   /** things that paid again and again for something the player did once */
   paid: { name: string; kind: string; at: string; stat: string; amount: number; after: string; how: string; /** it paid more after the player did more */ grows: boolean }[];
   /** the server still held the player's object two minutes after the player left */
@@ -87,9 +95,9 @@ export interface RunOptions {
 }
 
 /** An empty Luau table can arrive as a list. */
-const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes"];
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes", "proof"];
 const revive = (key: string, v: unknown) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
-const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed", "paid"] as const;
+const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed", "untried", "paid"] as const;
 
 export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
   const { signal, ...options } = o;

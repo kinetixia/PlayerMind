@@ -1,6 +1,6 @@
 // Hostile-project tests: everything in a scanned project (its .gitignore,
 // .git/config, .playermind folder, scripts) may have been written by someone
-// else, and none of it may run code, hang PlayerMind, or leak data.
+// else, and none of it may run code, hang playermind, or leak data.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -73,7 +73,7 @@ test("a .playermind folder that is a symlink is refused (no writes outside the p
   await assert.rejects(e2.analyze(), PathSafetyError);
 });
 
-test("PlayerMind's JSON files can't be pointed at private files", async (t) => {
+test("playermind's JSON files can't be pointed at private files", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-json-"));
   const secret = path.join(dir, "private.txt");
   await fs.writeFile(secret, "root:x:0:0:SECRET-CONTENT");

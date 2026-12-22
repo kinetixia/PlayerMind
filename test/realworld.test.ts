@@ -1,4 +1,4 @@
-// Regression tests for false alarms found by running PlayerMind on real
+// Regression tests for false alarms found by running playermind on real
 // open-source Roblox games (see BENCHMARKS.md). Each test reproduces one
 // real-world code pattern in a few lines.
 

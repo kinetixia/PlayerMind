@@ -1,4 +1,4 @@
-// The Studio side of one PlayerMind project. Keeps script text in this process only
+// The Studio side of one playermind project. Keeps script text in this process only
 // and remembers which source and window the current session uses.
 import * as path from "node:path";
 import { classify } from "../scan/scanner.js";
@@ -11,7 +11,7 @@ import { launcher, StudioError } from "./client.js";
 import { chooseStudio, localScript, matchProject, rojoIdentity, type Choice, type LocalProject, type Match } from "./detect.js";
 import { Studio, type ScriptList, type StudioScript } from "./session.js";
 import type { AnalysisCache, SourceFile } from "../analyze/project.js";
-import type { PlayerMindConfig } from "../workspace.js";
+import type { ProjectConfig } from "../workspace.js";
 import type { ProjectIndex, StudioLink } from "../types.js";
 
 export type Source = "auto" | "folder" | "studio";
@@ -96,7 +96,7 @@ export interface StudioSources {
 }
 
 /** Scripts of the open place as analyser input, or null when this project reads its folder. */
-export async function studioSources(root: string, config: PlayerMindConfig, hasLocalScripts: boolean, previous: () => Promise<ProjectIndex | null>): Promise<StudioSources | null> {
+export async function studioSources(root: string, config: ProjectConfig, hasLocalScripts: boolean, previous: () => Promise<ProjectIndex | null>): Promise<StudioSources | null> {
   const s = session(root);
   const source = s.source ?? config.source ?? "auto";
   if (source === "folder" || (source === "auto" && (hasLocalScripts || !studioAvailable()))) {
@@ -124,14 +124,14 @@ export async function studioSources(root: string, config: PlayerMindConfig, hasL
   return toSources(s.code.choice, s.code.list, config, s.cache);
 }
 
-function toSources(choice: Choice, list: ScriptList, config: PlayerMindConfig, cache: AnalysisCache): StudioSources {
+function toSources(choice: Choice, list: ScriptList, config: ProjectConfig, cache: AnalysisCache): StudioSources {
   const files: SourceFile[] = [];
   const excluded: StudioSources["excluded"] = [];
   const denied = new IgnoreMatcher().addPatterns(config.exclude);
   let bytes = 0;
   for (const s of list.scripts) {
     if (s.names.some((n) => ALWAYS_SKIP_DIRS.has(n))) excluded.push({ path: s.path, reason: "package folder (skipped)" });
-    else if (denied.ignores(s.path, false)) excluded.push({ path: s.path, reason: "excluded by PlayerMind config" });
+    else if (denied.ignores(s.path, false)) excluded.push({ path: s.path, reason: "excluded by playermind config" });
     else if (s.size < 0) excluded.push({ path: s.path, reason: "unreadable in Studio" });
     else if (s.text === undefined || s.size > config.maxFileBytes) excluded.push({ path: s.path, reason: `larger than ${config.maxFileBytes} bytes` });
     else {

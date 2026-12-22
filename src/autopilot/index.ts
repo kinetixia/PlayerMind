@@ -59,6 +59,7 @@ export async function opAutopilot(root: string, opts: AutoOptions = {}) {
   if (!focuses.includes(focus)) throw new Error("Choose a focus from " + focuses.join(", "));
   if (!["opus", "sonnet"].includes(mode)) throw new Error("Choose opus or sonnet.");
   const e = new Engine(root);
+  if (opts.fromEdit) e.waits = false;
   opts.signal?.throwIfAborted();
   if (opts.setup && !await e.ws.isInitialized() && await looksRoblox(e.ws.root)) await e.ws.init();
   const config = await e.requireInit();

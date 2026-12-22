@@ -25,7 +25,7 @@ export function near(a, b) {
     }
     return row[b.length] <= 2;
 }
-function meant(word, options) {
+export function meant(word, options) {
     if (word.length < 5)
         return undefined;
     // Stylist and stylist, or widgets and widget, are usually two different things.
@@ -57,7 +57,7 @@ function plain(e) {
         default: return null;
     }
 }
-const bare = (e) => e.k === "group" ? bare(e.of) : e;
+export const bare = (e) => e.k === "group" ? bare(e.of) : e;
 const root = (e) => e.k === "index" ? root(e.of) : e.k === "call" ? root(e.of) : e.k === "group" ? root(e.of) : e.k === "two" && e.op === "or" ? root(e.a) : e;
 const STORE_CALL = /^(?:Get|Set|Update|Increment|Remove)Async$/, STORE_WRITE = /^(?:SetAsync|UpdateAsync)$/;
 /** A field that is read from the save and isn't in the only table that is written back. */
@@ -247,7 +247,7 @@ function ownerUnchecked(s) {
     return undefined;
 }
 const CLOCK = (e) => e.k === "call" && !e.method && (e.of.k === "name" ? !e.of.ref && (e.of.name === "tick" || e.of.name === "time") : e.of.k === "index" && e.of.of.k === "name" && e.of.of.name === "os" && ["clock", "time"].includes(e.of.key ?? ""));
-const isClock = (e) => { const x = e && bare(e); return !!x && (CLOCK(x) || (x.k === "name" && !!x.ref?.init && !x.ref.param && CLOCK(bare(x.ref.init)))); };
+export const isClock = (e) => { const x = e && bare(e); return !!x && (CLOCK(x) || (x.k === "name" && !!x.ref?.init && !x.ref.param && CLOCK(bare(x.ref.init)))); };
 /** Functions for one player that use something there is only one of. */
 function sharedByAll(s) {
     const out = [];

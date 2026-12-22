@@ -81,7 +81,7 @@ export async function handle(req, root, signal, session) {
             return ok({
                 protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
                 capabilities: { tools: { listChanged: process.env.PLAYERMIND_TOOLS === "auto" } },
-                serverInfo: { name: "playermind", title: "Roblox PlayerMind", version: ENGINE_VERSION },
+                serverInfo: { name: "playermind", title: "Roblox playermind", version: ENGINE_VERSION },
                 instructions: (process.env.PLAYERMIND_TOOLS === "auto"
                     ? "Use playermind_autopilot for Roblox changes. Refresh tools after list_changed. Use focus live for Studio tools, all for every tool. "
                     : "") + "Roblox. A code, B model, tests or rehearsal, C Studio. Use rehearse to run the game without Studio, query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
@@ -115,7 +115,7 @@ export async function handle(req, root, signal, session) {
                 return ok({ content: [{ type: "text", text: stripControl(res.text) }, ...(res.images ?? [])] });
             }
             catch (e) {
-                return ok({ content: [{ type: "text", text: `PlayerMind error: ${stripControl(e.message)}` }], isError: true });
+                return ok({ content: [{ type: "text", text: `playermind error: ${stripControl(e.message)}` }], isError: true });
             }
         }
         default:

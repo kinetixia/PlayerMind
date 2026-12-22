@@ -1,6 +1,6 @@
 {
   "name": "playermind",
-  "description": "Roblox PlayerMind: a local experiment lab for Roblox creators using Claude Code.",
+  "description": "Roblox playermind: a local experiment lab for Roblox creators using Claude Code.",
   "owner": {
     "name": "Kinetixia",
     "email": "kinetixia@proton.me"
@@ -10,7 +10,7 @@
       "name": "playermind",
       "source": "./",
       "description": "Automatically review Roblox changes, select player journey checks, inspect UI and sound, and verify fixes with local evidence.",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "category": "development"
     }
   ]

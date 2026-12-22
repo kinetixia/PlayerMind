@@ -108,7 +108,7 @@ test("a cancelled request stops its test command", async () => {
   assert.match(r.outputTail, /cancelled/);
 });
 
-test("test commands don't outlive PlayerMind when it is terminated (they used to keep running forever)", async (t) => {
+test("test commands don't outlive playermind when it is terminated (they used to keep running forever)", async (t) => {
   if (!posix) return t.skip("POSIX signals");
   const dir = await tmp("orphan");
   const beat = path.join(dir, "beat.txt");
@@ -127,7 +127,7 @@ test("test commands don't outlive PlayerMind when it is terminated (they used to
   const a = await fs.readFile(beat, "utf8");
   await wait(600);
   const b = await fs.readFile(beat, "utf8");
-  assert.equal(a, b, "the test command is still running after PlayerMind was terminated");
+  assert.equal(a, b, "the test command is still running after playermind was terminated");
 });
 
 test("approval text says where, how long and with what rights a command runs", () => {

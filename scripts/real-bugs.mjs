@@ -1,4 +1,4 @@
-// Does PlayerMind find bugs that real authors had to fix? Reads each bug at the commit before
+// Does playermind find bugs that real authors had to fix? Reads each bug at the commit before
 // its fix and at the fix. The projects are downloaded as data and never run.
 //
 //   npm run build && node scripts/real-bugs.mjs [--dir /tmp/real-bugs]

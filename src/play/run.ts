@@ -182,7 +182,7 @@ export async function runTest(game: Control, spec: Spec, index: ProjectIndex | n
     const missing = goal.remotes.filter((r) => !byPath.has(r));
     const all = goal.remotes.length ? goal.remotes.filter((r) => byPath.has(r)) : [...byPath.keys()].filter((r) => spec.handled.includes(byPath.get(r)!.at(-1)!));
     if (missing.length) out.notes.push(`Not in ReplicatedStorage: ${missing.join(", ")}.`);
-    if (!all.length) throw new End("BLOCKED", goal.remotes.length ? "None of the named remotes exist in the running game." : "No remote in ReplicatedStorage matches a handler PlayerMind found in the code. Name them in goal.remotes.", "test-setup");
+    if (!all.length) throw new End("BLOCKED", goal.remotes.length ? "None of the named remotes exist in the running game." : "No remote in ReplicatedStorage matches a handler playermind found in the code. Name them in goal.remotes.", "test-setup");
     const remotes = all.slice(0, 8);
     out.untried.push(...all.slice(8));
     let sent = 0;

@@ -89,7 +89,7 @@ export function report(s) {
         "",
         `- Session: ${s.id}${s.scenario ? `, scenario ${s.scenario}` : ""}, ${s.at.slice(0, 16).replace("T", " ")} UTC, ${o.seconds} s`,
         `- Agent: ${rule.name}, seed ${s.seed}. Rule: ${rule.rule}.`,
-        `- Environment: Roblox Studio playtest on ${s.environment.platform}, "${s.environment.place}"${o.published === undefined ? "" : o.published ? ", published place" : ", unpublished place"}. ${o.joined ? "Joined a running playtest." : "PlayerMind started and stopped the playtest."}`,
+        `- Environment: Roblox Studio playtest on ${s.environment.platform}, "${s.environment.place}"${o.published === undefined ? "" : o.published ? ", published place" : ", unpublished place"}. ${o.joined ? "Joined a running playtest." : "playermind started and stopped the playtest."}`,
         `- Project: ${s.project.name}${s.project.revision ? ` at ${s.project.revision.slice(0, 12)}` : ""}. Code in Studio: ${s.code.studio.slice(0, 12)}. ${s.code.different.length ? `Differs from the analysed code: ${s.code.different.slice(0, 4).join(", ")}.` : s.code.compared ? `Matches the analysed code (${s.code.compared} scripts).` : "There was no analysed code to compare it with."}`,
         ...(o.deaths ? [`- Deaths: ${o.deaths}`] : []),
         ...list("Checks", o.checks.map((c) => `- ${c.met ? "met" : "not met"}: ${oneLine(c.text)} (${oneLine(c.actual)})`), 12),

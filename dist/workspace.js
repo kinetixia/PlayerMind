@@ -128,7 +128,7 @@ export class Workspace {
     }
     /**
      * Refuse a .playermind/ (or any folder in it) that is a symlink or resolves
-     * outside the project, so a hostile checkout can't make PlayerMind write
+     * outside the project, so a hostile checkout can't make playermind write
      * into, or read from, somewhere else on the machine.
      */
     async assertSafe() {
@@ -155,9 +155,9 @@ export class Workspace {
                 created.push(path.relative(this.root, full) || WORKSPACE_DIR);
             }
         }
-        // Keep everything PlayerMind writes out of the user's git history by default.
+        // Keep everything playermind writes out of the user's git history by default.
         if (!(await exists(this.p(".gitignore")))) {
-            await writeTextAtomic(this.p(".gitignore"), "# PlayerMind local data. Remove this file if you want to commit experiments.\n*\n");
+            await writeTextAtomic(this.p(".gitignore"), "# playermind local data. Remove this file if you want to commit experiments.\n*\n");
             created.push(`${WORKSPACE_DIR}/.gitignore`);
         }
         if (!(await exists(this.p("config.json")))) {

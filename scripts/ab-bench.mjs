@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// A/B benchmark: Claude Code without PlayerMind vs. Claude Code with PlayerMind,
+// A/B benchmark: Claude Code without playermind vs. Claude Code with playermind,
 // on the same projects, the same questions, the same model and the same limits.
 //
 //   ANTHROPIC_API_KEY=... node scripts/ab-bench.mjs --tasks scripts/ab-tasks.example.json \
 //       [--reps 3] [--model <id>] [--budget 0.50] [--seed 1] [--out ab-results.json] [--dry-run]
 //
-// Each run gets a fresh copy of the project, so nothing PlayerMind writes leaks into the
+// Each run gets a fresh copy of the project, so nothing playermind writes leaks into the
 // run without it. Both conditions use `claude --bare` (no hooks, no CLAUDE.md, no other
 // plugins) with the same read-only tools; the only difference is `--plugin-dir`.
 // Runs are interleaved in a seeded random order so drift over time hits both sides.

@@ -84,7 +84,7 @@ test("nothing starts before the confirmation, and it is bound to the test", asyn
   w.world.studios[0]!.scripts[0]!.source += "\n-- edited";
   await w.saveWorld();
   assert.match((await opPlay(w.root, { action: "run", scenario: "P-earn", confirm })).text, /doesn't fit this test/);
-  assert.ok((await w.calls()).every((c) => ["get_studio_state", "list_roblox_studios", "execute_luau"].includes(c.name) && (!c.code || /^-- (?:Read-only|PlayerMind place check)/.test(c.code))));
+  assert.ok((await w.calls()).every((c) => ["get_studio_state", "list_roblox_studios", "execute_luau"].includes(c.name) && (!c.code || /^-- (?:Read-only|playermind place check)/.test(c.code))));
   assert.match((await opPlay(w.root, { action: "list" })).text, /no gameplay sessions/);
 });
 
@@ -264,7 +264,7 @@ test("malformed values never reach a published place without a second yes, and i
   const { o } = await h.run({ scenario: "P-remotes" });
   assert.equal(o.status, "BLOCKED");
   assert.match(o.summary, /published/);
-  assert.ok(!(await h.calls()).some((c) => c.code?.startsWith("-- PlayerMind exploit")));
+  assert.ok(!(await h.calls()).some((c) => c.code?.startsWith("-- playermind exploit")));
 });
 
 test("a yes to join a running game is not a yes to start one", async (t) => {

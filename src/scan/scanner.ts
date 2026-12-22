@@ -34,7 +34,7 @@ export interface ScanResult {
   files: ScannedFile[];
   excluded: { path: string; reason: string }[];
   bytesRead: number;
-  /** files Rojo can sync as instances that PlayerMind doesn't read (Config.json, Map.rbxm) */
+  /** files Rojo can sync as instances that playermind doesn't read (Config.json, Map.rbxm) */
   dataFiles: string[];
 }
 
@@ -65,7 +65,7 @@ export function classify(rel: string, readXml = false): FileRecord["kind"] | nul
 
 /**
  * Walk the project without following symlinks, honouring .gitignore files,
- * PlayerMind exclusions and the built-in sensitive-file deny list.
+ * playermind exclusions and the built-in sensitive-file deny list.
  * Never executes anything.
  */
 const MAX_IGNORE_FILE_BYTES = 1_000_000;
@@ -189,7 +189,7 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
         if (ALWAYS_SKIP_DIRS.has(ent.name) || matcher.ignores(rel.toLowerCase(), true)) continue;
         if (gitignores.ignores(rel, true)) continue;
         if (userExcludes.ignores(rel, true)) {
-          excluded.push({ path: rel + "/", reason: "excluded by PlayerMind config" });
+          excluded.push({ path: rel + "/", reason: "excluded by playermind config" });
           continue;
         }
         await flush();
@@ -203,7 +203,7 @@ export async function scanProject(root: string, opts: ScanOptions): Promise<Scan
       }
       if (gitignores.ignores(rel, false)) continue;
       if (userExcludes.ignores(rel, false)) {
-        excluded.push({ path: rel, reason: "excluded by PlayerMind config" });
+        excluded.push({ path: rel, reason: "excluded by playermind config" });
         continue;
       }
       if (BINARY_PLACE.test(rel)) {

@@ -152,7 +152,7 @@ export async function diffStored(ws, from, to) {
 }
 export class HistoryError extends Error {
 }
-/** Delete every stored snapshot. Only touches files PlayerMind named. */
+/** Delete every stored snapshot. Only touches files playermind named. */
 export async function clearHistory(ws) {
     const all = await names(ws);
     for (const n of all)
@@ -165,7 +165,7 @@ export function diffMarkdown(d) {
     L.push(`# Changes between scans`);
     L.push(`From ${label(d.from)} to ${label(d.to)}.`);
     if (d.engineChanged)
-        L.push(`PlayerMind itself changed in between (${d.engineChanged.from} -> ${d.engineChanged.to}), so some differences come from new or tuned rules, not from the game.`);
+        L.push(`playermind itself changed in between (${d.engineChanged.from} -> ${d.engineChanged.to}), so some differences come from new or tuned rules, not from the game.`);
     L.push("");
     L.push(`Findings: ${d.introduced.length} new (${d.returned.length} of them came back after being fixed), ${d.fixed.length} gone, ${d.persisting} unchanged.`);
     L.push(`Files: ${d.files.added.length} added, ${d.files.removed.length} removed, ${d.files.changed.length} changed. Mechanics ${d.counts.from.mechanics} -> ${d.counts.to.mechanics}, remotes ${d.counts.from.remotes} -> ${d.counts.to.remotes}.`);

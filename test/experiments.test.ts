@@ -262,7 +262,7 @@ for (const format of ["sha1", "sha256"]) {
     await write(root, "src/client/HUD.client.luau", "-- changed\n" + (await fs.readFile(path.join(root, "src/client/HUD.client.luau"), "utf8")));
     const c2 = await compare(e, { baseline: "HEAD", metric: "actionsToFirstItem", expect: "decrease" });
     assert.ok(c2.confounders[0]!.includes("2 files differ"));
-    // PlayerMind did not touch git state beyond the user's own edits
+    // playermind did not touch git state beyond the user's own edits
     assert.equal(git(root, "rev-list", "--count", "HEAD").trim(), "1");
     assert.equal(before, "");
     await assert.rejects(compare(e, { baseline: "--output=/tmp/x", metric: "actionsToFirstItem", expect: "decrease" }), /must not start with|invalid git revision/);

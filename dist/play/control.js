@@ -1,5 +1,5 @@
 // Hands and eyes of a gameplay agent in one Studio playtest. This is the only part of
-// PlayerMind that sends input to Studio. It can start and stop a playtest, walk, press a
+// playermind that sends input to Studio. It can start and stop a playtest, walk, press a
 // key and click. It has no way to edit scripts or instances, save, publish or insert.
 import { setTimeout as wait } from "node:timers/promises";
 import { StudioClient, StudioError, launcher, ENABLE_HELP } from "../studio/client.js";
@@ -18,7 +18,7 @@ export function fit(tool, schema, values) {
     for (const [name, value] of Object.entries(values)) {
         const key = Object.keys(schema.properties).find((k) => plain(k) === plain(name));
         if (!key)
-            throw new StudioError(`${tool} in this Studio version has no ${name}. It has ${Object.keys(schema.properties).slice(0, 12).join(", ") || "no arguments"}. Update PlayerMind or Studio.`);
+            throw new StudioError(`${tool} in this Studio version has no ${name}. It has ${Object.keys(schema.properties).slice(0, 12).join(", ") || "no arguments"}. Update playermind or Studio.`);
         const options = schema.properties[key].enum;
         const option = Array.isArray(options) && typeof value === "string" ? options.find((o) => typeof o === "string" && plain(o) === plain(value)) : value;
         if (option === undefined)
@@ -27,7 +27,7 @@ export function fit(tool, schema, values) {
     }
     const missing = schema.required.filter((k) => !Object.hasOwn(out, k));
     if (missing.length)
-        throw new StudioError(`${tool} in this Studio version also needs ${missing.slice(0, 4).join(", ")}. Update PlayerMind.`);
+        throw new StudioError(`${tool} in this Studio version also needs ${missing.slice(0, 4).join(", ")}. Update playermind.`);
     return out;
 }
 const values = (v) => Object.fromEntries(Object.entries(v && typeof v === "object" && !Array.isArray(v) ? v : {})

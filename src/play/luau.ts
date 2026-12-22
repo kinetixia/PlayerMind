@@ -25,7 +25,7 @@ local function send(v) return game:GetService("HttpService"):JSONEncode(v) end
 `;
 
 /** State of the only test player, plus prompts, click detectors and touch pads in Workspace. */
-export const serverProbe = (targets: string[][]) => `-- PlayerMind play probe | Server datamodel | read-only
+export const serverProbe = (targets: string[][]) => `-- playermind play probe | Server datamodel | read-only
 ${HEAD("Server")}local TARGETS = ${paths(targets)}
 local MAX = 80
 local list = players:GetPlayers()
@@ -94,7 +94,7 @@ end
 return send(out)`;
 
 /** Visible buttons of the test client. */
-export const clientProbe = (targets: string[][]) => `-- PlayerMind play probe | Client datamodel | read-only
+export const clientProbe = (targets: string[][]) => `-- playermind play probe | Client datamodel | read-only
 ${HEAD("Client")}local TARGETS = ${paths(targets)}
 local MAX = 60
 local gui = players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -131,7 +131,7 @@ end
 return send(out)`;
 
 /** Errors in the output of one side since the playtest started. */
-export const errorProbe = (side: "Server" | "Client") => `-- PlayerMind play errors | ${side} datamodel | read-only
+export const errorProbe = (side: "Server" | "Client") => `-- playermind play errors | ${side} datamodel | read-only
 ${HEAD(side)}local out = {}
 for _, line in game:GetService("LogService"):GetLogHistory() do
   if line.messageType == Enum.MessageType.MessageError then
@@ -142,7 +142,7 @@ end
 return send({me = if players.LocalPlayer then players.LocalPlayer.Name elseif players:GetPlayers()[1] then players:GetPlayers()[1].Name else "", errors = out})`;
 
 /** Remotes a client can reach. */
-export const REMOTE_LIST = `-- PlayerMind play remotes | Server datamodel | read-only
+export const REMOTE_LIST = `-- playermind play remotes | Server datamodel | read-only
 ${HEAD("Server")}local out = {}
 for _, item in game:GetService("ReplicatedStorage"):GetDescendants() do
   if #out < 200 and (item:IsA("RemoteEvent") or item:IsA("UnreliableRemoteEvent") or item:IsA("RemoteFunction")) then table.insert(out, names(item)) end
@@ -161,7 +161,7 @@ export const PAYLOADS = {
 } as const;
 export type Payload = keyof typeof PAYLOADS;
 
-export const remoteCall = (remote: string[], payload: Payload) => `-- PlayerMind exploit check | Client datamodel | calls one remote
+export const remoteCall = (remote: string[], payload: Payload) => `-- playermind exploit check | Client datamodel | calls one remote
 ${HEAD("Client")}local PATH = (${paths([remote])})[1]
 local item = game:GetService(PATH[1])
 for k = 2, #PATH do item = item and item:FindFirstChild(PATH[k]) end

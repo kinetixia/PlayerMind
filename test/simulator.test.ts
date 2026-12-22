@@ -170,7 +170,7 @@ test("giving a save lock back after a data store failure is not a wiped save", {
   await Promise.all(Object.entries(cases).map(([name, o]) => t.test(name, async () => assert.deepEqual(await lost(saves(o)), []))));
 });
 
-test("a save that is really wiped is still certain, and one nobody can see is not", { concurrency: 4 }, async (t) => {
+test("a save that is really wiped is certain, also when the screen never shows it", { concurrency: 4 }, async (t) => {
   const lock = { lock: "old.Lock = os.time()", release: "old.Lock = nil" };
   await Promise.all([
     t.test("saved over", async () => {
@@ -186,8 +186,9 @@ test("a save that is really wiped is still certain, and one nobody can see is no
     }),
     t.test("not shown to the player", async () => {
       const [p] = await lost(saves({ ...lock, tries: 3, guard: false, shown: false }));
-      assert.equal(p!.certainty, "likely");
-      assert.match(p!.detail, /check whether this part matters/);
+      // The number is in a table of the server only, and the simulator reads it there.
+      assert.equal(p!.certainty, "sure");
+      assert.match(p!.detail, /At the next visit the player had [\d,]+ Cash/);
     }),
   ]);
 });
@@ -209,14 +210,14 @@ test("one run serves both plugins, and a planted result file is not believed", a
   }
 });
 
-test("the packed simulator is the one in sim/, and RoCore carries the same", async () => {
+test("the packed simulator is the one in sim/, and rocore carries the same", async () => {
   const r = spawnSync(process.execPath, [path.join(REPO, "sim", "embed.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const h = createHash("sha256");
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
-  // Change it together with test/rehearse.test.mjs in RoCore.
-  assert.equal(h.digest("hex").slice(0, 16), "faba2f98e1721c9a");
+  // Change it together with test/rehearse.test.mjs in rocore.
+  assert.equal(h.digest("hex").slice(0, 16), "0654d169e1f2d80f");
 });
 
 /** What a run of these scripts reports. */
@@ -486,4 +487,177 @@ test("a name that is wrong next to something a script made", async () => {
   const found = await played([{ path: "ServerScriptService.Main", side: "server", text: 'local f = Instance.new("Folder") f.Name = "Remotes" f.Parent = game.ReplicatedStorage' },
     { path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client", text: 'game.ReplicatedStorage:WaitForChild("Remote")' }]);
   assert.ok(found.some((p) => p.kind === "misspelled" && /it has Remotes/.test(p.title)));
+});
+
+/** A client that builds buttons with one helper, and a server that listens to one remote. */
+const panel = (server: string, client: string) => looseWorld([
+  { path: "ServerScriptService.Main", side: "server", text: `
+local remote = Instance.new("RemoteEvent")
+remote.Name = "Act"
+remote.Parent = game.ReplicatedStorage
+${server}` },
+  { path: "StarterPlayer.StarterPlayerScripts.Ui", side: "client", text: `
+local remote = game.ReplicatedStorage:WaitForChild("Act")
+local gui = Instance.new("ScreenGui")
+gui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+local function button(name, action)
+	local b = Instance.new("TextButton")
+	b.Name, b.Text, b.Size = name, name, UDim2.fromOffset(100, 40)
+	b.Parent = gui
+	b.Activated:Connect(action)
+	return b
+end
+${client}` },
+]);
+const kinds = async (world: ReturnType<typeof looseWorld>) => { const raw = await runWorld(world); return { raw, found: judge(raw, world) }; };
+
+test("every button of a helper is pressed, also when rows share one name", { concurrency: 2 }, async (t) => {
+  const listen = `remote.OnServerEvent:Connect(function(player, n) if n == 9 then error("nine") end end)`;
+  await Promise.all(["\"B\" .. i", "\"Row\""].map((name) => t.test(name, async () => {
+    const { raw } = await kinds(panel(listen, `for i = 1, 12 do button(${name}, function() remote:FireServer(i) end) end`));
+    assert.match(said(raw), /nine/);
+    assert.deepEqual(raw.untried, []);
+  })));
+});
+
+test("buttons that no run gets to are named in the report", async () => {
+  const { raw } = await kinds(panel("", `for i = 1, 70 do button("B" .. i, function() end) end`));
+  assert.ok(raw.untried!.length >= 20, String(raw.untried!.length));
+});
+
+test("money of one round that no save holds is not lost progress", { concurrency: 4 }, async (t) => {
+  await Promise.all([5, 7, 9, 11, 13, 20].map((n) => t.test(`paid every ${n} seconds`, async () => {
+    const { found } = await kinds(server(`
+local store = game:GetService("DataStoreService"):GetDataStore("Wins")
+local wins = {}
+local function save(player)
+	if wins[player] then pcall(function() store:SetAsync("w" .. player.UserId, wins[player]) end) end
+end
+game.Players.PlayerAdded:Connect(function(player)
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local cash = Instance.new("IntValue", stats)
+	cash.Name, cash.Value = "Cash", 200
+	stats.Parent = player
+	local ok, n = pcall(function() return store:GetAsync("w" .. player.UserId) end)
+	if not ok then player:Kick("Please rejoin") return end
+	wins[player] = n or 0
+end)
+game.Players.PlayerRemoving:Connect(function(player) save(player) wins[player] = nil end)
+game:BindToClose(function() for _, p in game.Players:GetPlayers() do save(p) end end)
+while true do
+	task.wait(${n})
+	for _, p in game.Players:GetPlayers() do
+		p.leaderstats.Cash.Value += 40
+		if wins[p] then wins[p] += 1 end
+	end
+end`));
+    assert.deepEqual(found.map((p) => p.title), []);
+  })));
+});
+
+/** Money lives in a table of the server and reaches the player as text only. */
+const hidden = (o: { sell?: string; load?: string; start?: string } = {}) => panel(`
+local store = game:GetService("DataStoreService"):GetDataStore("Bag")
+local bags, last = {}, {}
+game.Players.PlayerAdded:Connect(function(player)
+	local ok, saved = pcall(function() return store:GetAsync("p" .. player.UserId) end)
+	${o.load ?? 'if not ok then player:Kick("Please rejoin") return end'}
+	bags[player.UserId] = ok and saved or { coins = 0, fish = ${o.start ?? "0"} }
+end)
+local function save(player)
+	local bag = bags[player.UserId]
+	if bag then pcall(function() store:SetAsync("p" .. player.UserId, bag) end) end
+end
+game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player.UserId], last[player] = nil, nil end)
+game:BindToClose(function() for _, p in game.Players:GetPlayers() do save(p) end end)
+remote.OnServerEvent:Connect(function(player, what, weight)
+	local bag = bags[player.UserId]
+	if not bag then return end
+	if what == "catch" then
+		if os.clock() - (last[player] or 0) < 1 then return end
+		last[player] = os.clock()
+		bag.fish += 1
+	elseif what == "sell" and bag.fish > 0 then
+		bag.fish -= 1
+		${o.sell ?? "bag.coins += 5"}
+	end
+	remote:FireClient(player, bag)
+end)`, `
+local label = Instance.new("TextLabel", gui)
+remote.OnClientEvent:Connect(function(bag) label.Text = "Coins " .. bag.coins end)
+button("Catch", function() remote:FireServer("catch") end)
+button("Sell", function() remote:FireServer("sell", 3) end)`);
+
+test("money that only a table of the server knows is watched too", { concurrency: 3 }, async (t) => {
+  await Promise.all([
+    t.test("done right", async () => assert.deepEqual((await kinds(hidden())).found.map((p) => p.title), [])),
+    t.test("the client names the amount, and the last fish was sold", async () => {
+      const [p] = (await kinds(hidden({ sell: "if type(weight) == 'number' then bag.coins += weight * 2 end" }))).found.filter((x) => x.kind === "exploit");
+      assert.deepEqual([p!.severity, p!.certainty], ["critical", "sure"]);
+      assert.match(p!.title, /themselves coins/);
+    }),
+    t.test("a failed load is saved over", async () => {
+      const [p] = (await kinds(hidden({ load: "" }))).found.filter((x) => x.kind === "data-loss");
+      assert.deepEqual([p!.severity, p!.certainty], ["critical", "sure"]);
+    }),
+  ]);
+});
+
+/** A shop with a leaderboard: what the server's table holds, what leaderstats copies and what the screen says. */
+const board = (o: { spend?: string; text?: string; start?: string } = {}) => panel(`
+local store = game:GetService("DataStoreService"):GetDataStore("Board")
+local data, last = {}, {}
+local function show(player)
+	player.leaderstats.Coins.Value = data[player].Coins
+	remote:FireClient(player, data[player].Coins)
+end
+game.Players.PlayerAdded:Connect(function(player)
+	local ok, saved = pcall(function() return store:GetAsync("p" .. player.UserId) end)
+	if not ok then player:Kick("Please rejoin") return end
+	data[player] = saved or { Coins = 0, Hats = 0 }
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	Instance.new("IntValue", stats).Name = "Coins"
+	stats.Parent = player
+	player.leaderstats.Coins.Value = data[player].Coins
+end)
+local function save(player) if data[player] then pcall(function() store:SetAsync("p" .. player.UserId, data[player]) end) end end
+game.Players.PlayerRemoving:Connect(function(player) save(player) data[player], last[player] = nil, nil end)
+game:BindToClose(function() for _, p in game.Players:GetPlayers() do save(p) end end)
+remote.OnServerEvent:Connect(function(player, what)
+	local d = data[player]
+	if not d or os.clock() - (last[player] or 0) < 0.2 then return end
+	last[player] = os.clock()
+	if what == "work" then
+		d.Coins += 10
+		show(player)
+	elseif what == "hat" and d.Coins >= 30 then
+		d.Coins -= 30
+		d.Hats += 1
+		${o.spend ?? "show(player)"}
+	end
+end)`, `
+local label = Instance.new("TextLabel", gui)
+label.Text = "${o.text ?? ""}"
+${o.start ?? ""}
+remote.OnClientEvent:Connect(function(n) label.Text = "Coins: " .. n end)
+button("Work", function() remote:FireServer("work") end)
+button("Hat", function() remote:FireServer("hat") end)`);
+
+test("a leaderboard or a text that shows an old amount", { concurrency: 4 }, async (t) => {
+  await Promise.all([
+    t.test("done right", async () => assert.deepEqual((await kinds(board())).found.map((p) => p.title), [])),
+    t.test("the text is filled at the start", async () => assert.deepEqual((await kinds(board({ text: "Coins: 0", start: 'label.Text = "Coins: " .. game.Players.LocalPlayer:WaitForChild("leaderstats"):WaitForChild("Coins").Value' }))).found.map((p) => p.title), [])),
+    t.test("spending forgets the leaderboard, and that is not a lost save", async () => {
+      const { found } = await kinds(board({ spend: "" }));
+      assert.deepEqual(found.map((p) => p.kind), ["stale-number"]);
+      assert.match(found[0]!.at!.script, /^ServerScriptService/);
+    }),
+    t.test("the text waits for the first change", async () => {
+      const { found } = await kinds(board({ text: "Coins: 0" }));
+      assert.deepEqual(found.map((p) => p.kind), ["stale-text"]);
+      assert.match(found[0]!.title, /"Coins: 0"/);
+    }),
+  ]);
 });

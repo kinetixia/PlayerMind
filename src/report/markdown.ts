@@ -19,7 +19,7 @@ export function where(s: SourceRef | undefined): string {
 export function indexSummary(index: ProjectIndex, journeys?: Journey[]): string {
   const lines: string[] = [];
   const g = index.gameType;
-  lines.push(`# PlayerMind analysis`);
+  lines.push(`# playermind analysis`);
   lines.push(`Game type: ${g.type} (confidence ${g.confidence}${g.score ? `, score ${g.score}` : ""})${index.gameTypeCandidates.length > 1 ? `; also scored: ${index.gameTypeCandidates.filter((c) => c !== g && c.type !== "unknown").map((c) => `${c.type} ${c.score}`).join(", ")}` : ""}`);
   lines.push(`Files: ${index.stats.filesScanned} indexed (${index.stats.luauFiles} Luau), ${index.stats.filesReused} reused from cache, ${index.excluded.length} excluded.${index.revision ? ` Revision ${index.revision}.` : ""}`);
   lines.push("");
@@ -104,7 +104,7 @@ export function frictionMarkdown(findings: Finding[], index: ProjectIndex, runs:
   }
   if (findings.length === 0) lines.push("No friction findings. This only means the static rules and models found nothing; it is not a guarantee.");
   if (index.unknowns.length) {
-    lines.push("## What PlayerMind could not check");
+    lines.push("## What playermind could not check");
     for (const u of index.unknowns) lines.push(`- ${u}`);
   }
   return lines.join("\n");

@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.23.0 i RoCore 0.12.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają playermind 0.24.0 i rocore 0.13.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -13,9 +13,9 @@ Te scenariusze sprawdzają PlayerMind 0.23.0 i RoCore 0.12.0 w Studio. Cały zes
 4. W Claude Code zainstaluj obie wtyczki oraz oficjalną wtyczkę **Roblox Studio** (wpisz `/plugin` i ją wyszukaj).
 
 ```text
-/plugin marketplace add kinetixia/PlayerMind
+/plugin marketplace add kinetixia/playermind
 /plugin install playermind@playermind
-/plugin marketplace add kinetixia/RoCore
+/plugin marketplace add kinetixia/rocore
 /plugin install rocore@rocore
 ```
 
@@ -44,14 +44,14 @@ Jeśli masz projekt Rojo, zmień skrypt tylko w Studio i wpisz `/playermind:star
 ## 3. Test solo na komputerze
 
 1. Wpisz `/playermind:experiment J-first-upgrade first-time --level C`. Jeśli gra nie ma sklepu, wybierz inną ścieżkę z `/playermind:experiment journeys`.
-2. Claude uruchamia test, gra i zapisuje obserwacje. W trakcie RoCore mierzy płynność klienta, a potem serwera.
+2. Claude uruchamia test, gra i zapisuje obserwacje. W trakcie rocore mierzy płynność klienta, a potem serwera.
 
 | Co sprawdzić | Oczekiwany wynik |
 | --- | --- |
 | Liczba graczy i urządzenie | 1 gracz, desktop, prawdziwa rozdzielczość okna |
 | Saldo | Takie samo jak na ekranie gry |
-| Pomiar RoCore | FPS podobne do **Shift+F5** w Studio. Wynik jest w tym samym teście PlayerMind |
-| Skrót kodu w trakcie gry | PlayerMind nie zgłasza, że nie odczytał kodu podczas testu |
+| Pomiar rocore | FPS podobne do **Shift+F5** w Studio. Wynik jest w tym samym teście playermind |
+| Skrót kodu w trakcie gry | playermind nie zgłasza, że nie odczytał kodu podczas testu |
 | Koniec testu | Studio wraca do trybu edycji |
 
 ## 4. Multiplayer
@@ -90,7 +90,7 @@ Symulator zmienia ekran i dotyk, ale gra dalej działa na procesorze komputera. 
 2. Popraw jedną rzecz wskazaną przez `/rocore:scan` i powtórz tę samą trasę oraz pomiar.
 3. Poproś o porównanie obu plików przez `/rocore:profile`.
 
-Oczekiwany wynik to `matched` i różnica p95. Jeśli zmienisz liczbę graczy albo urządzenie, RoCore powinien odmówić porównania.
+Oczekiwany wynik to `matched` i różnica p95. Jeśli zmienisz liczbę graczy albo urządzenie, rocore powinien odmówić porównania.
 
 ## 7. Agenci, którzy sami grają
 
@@ -141,12 +141,12 @@ Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wyg
 | Przycisk, którego kod prosi o Robux albo wysyła zakup na serwer | Wtyczka go nie naciska i podaje powód |
 | Powiedz „to nie jest błąd, bo..." przy zgłoszeniu | Zgłoszenie nie wraca przy następnym sprawdzeniu |
 
-## 10. RoCore bez komend
+## 10. rocore bez komend
 
 | Krok | Oczekiwany wynik |
 | --- | --- |
-| Poproś Claude o skrypt, który co klatkę przegląda cały `Workspace` | Po edycji RoCore zgłasza nowy problem. Przed końcem pracy Claude sprawdza to miejsce |
-| Poproś o zwykłą zmianę tekstu w innym skrypcie | RoCore milczy, także o starych problemach |
+| Poproś Claude o skrypt, który co klatkę przegląda cały `Workspace` | Po edycji rocore zgłasza nowy problem. Przed końcem pracy Claude sprawdza to miejsce |
+| Poproś o zwykłą zmianę tekstu w innym skrypcie | rocore milczy, także o starych problemach |
 | Otwórz drugą sesję Claude w tym samym folderze i zmień w niej inny skrypt | Pierwsza sesja nadal pamięta swoje ostrzeżenia |
 | Poproś o zmianę skryptu z pętlą prosto w Studio, bez plików na dysku | Przed końcem pracy Claude skanuje Studio |
 
@@ -159,7 +159,7 @@ Tu porównujemy symulowany przebieg z prawdziwym Studio.
 3. Przy każdym problemie oznaczonym `certain` zrób w Studio to samo, co sztuczny gracz, i sprawdź okno **Output**.
 4. Zapisz, które błędy się powtórzyły, a których Studio nie pokazuje.
 5. Zagraj w Studio pięć minut. Zapisz czerwone błędy z **Output**, których próba nie znalazła.
-6. Jeśli masz RoCore, wpisz `/rocore:profile rehearse`. Porównaj najbardziej zajęte miejsca z **MicroProfilerem** albo **Script Profilerem**.
+6. Jeśli masz rocore, wpisz `/rocore:profile rehearse`. Porównaj najbardziej zajęte miejsca z **MicroProfilerem** albo **Script Profilerem**.
 
 ## Co odesłać
 
@@ -176,7 +176,7 @@ System i wersja Studio:
 7. Agenci:          OK / problem:   które punkty:
 8. Zmysły i rytm:   OK / problem:   które punkty:
 9. Autopilot:       OK / problem:   które punkty:
-10. RoCore sam:     OK / problem:   które punkty:
+10. rocore sam:     OK / problem:   które punkty:
 Komunikaty błędów (dokładna treść):
 ```
 

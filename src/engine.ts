@@ -1,10 +1,10 @@
-// The PlayerMind engine: one façade used by the CLI and the MCP server.
+// The playermind engine: one façade used by the CLI and the MCP server.
 
 import * as os from "node:os";
 import { applyFeedback, readFeedback } from "./feedback.js";
 import { byImpact } from "./report/verdict.js";
 import { promises as fs } from "node:fs";
-import { Workspace, assertSafeId, PlayerMindConfig } from "./workspace.js";
+import { Workspace, assertSafeId, ProjectConfig } from "./workspace.js";
 import { scanProject, ScannedFile } from "./scan/scanner.js";
 import { analyzeProject, AnalysisCache, ProjectAnalysis, SourceFile } from "./analyze/project.js";
 import type { FileAnalysis } from "./analyze/fileAnalysis.js";
@@ -68,9 +68,9 @@ export class Engine {
     this.ws = new Workspace(root);
   }
 
-  async requireInit(): Promise<PlayerMindConfig> {
+  async requireInit(): Promise<ProjectConfig> {
     await this.ws.assertSafe();
-    if (!(await this.ws.isInitialized())) throw new EngineError("PlayerMind is not initialised in this project. Run /playermind:start (or `playermind init`).");
+    if (!(await this.ws.isInitialized())) throw new EngineError("playermind is not initialised in this project. Run /playermind:start (or `playermind init`).");
     return this.ws.config();
   }
 
@@ -127,7 +127,7 @@ export class Engine {
   }
 
   /** Analyse scripts held in memory. Their text and the analyser cache are never written to disk. */
-  private async analyzeStudio(config: PlayerMindConfig, live: NonNullable<Awaited<ReturnType<typeof studioSources>>>): Promise<AnalyzeResult> {
+  private async analyzeStudio(config: ProjectConfig, live: NonNullable<Awaited<ReturnType<typeof studioSources>>>): Promise<AnalyzeResult> {
     const analysis = await analyzeProject(this.ws.root, live.files, {
       studio: true, cache: live.cache, multiplierMode: config.multiplierMode, economyReview: config.economyReview,
       excluded: live.excluded, bytesRead: live.bytes, revision: `studio+${live.info.codeRevision.slice(0, 12)}`,
@@ -140,7 +140,7 @@ export class Engine {
     return this.conclude(config, analysis);
   }
 
-  private async conclude(config: PlayerMindConfig, analysis: ProjectAnalysis): Promise<AnalyzeResult> {
+  private async conclude(config: ProjectConfig, analysis: ProjectAnalysis): Promise<AnalyzeResult> {
     const findings = runStaticChecks(analysis, config.maxCallDepth ? { maxCallDepth: config.maxCallDepth } : {});
     analysis.index.contracts = codeContracts(analysis);
     const pretty = analysis.index.files.length < 500;
@@ -229,7 +229,7 @@ export class Engine {
   }
 
   private async runExperiment(opts: ExperimentOptions, snapshot?: AnalyzeResult,
-    preview?: { profiles: Profile[]; config: PlayerMindConfig; validity: Validity }): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
+    preview?: { profiles: Profile[]; config: ProjectConfig; validity: Validity }): Promise<{ run: ExperimentRun; reused: boolean; plan?: LivePlan }> {
     const config = preview?.config ?? await this.requireInit();
     assertSafeId(opts.journeyId, "journey id");
     assertSafeId(opts.profileId, "profile id");
@@ -491,7 +491,7 @@ export class Engine {
   private async editLive(id: string, update: (run: ExperimentRun) => Promise<ExperimentRun>) {
     assertSafeId(id, "run id");
     await this.ws.assertSafe();
-    return withLock(this.ws.p("runs", id + ".lock"), "Live run is locked. Check other PlayerMind processes and the run lock before retrying.", async () => update(await this.loadRun(id)))
+    return withLock(this.ws.p("runs", id + ".lock"), "Live run is locked. Check other playermind processes and the run lock before retrying.", async () => update(await this.loadRun(id)))
       .catch((e) => { throw e instanceof LockError ? new EngineError(e.message) : e; });
   }
 
@@ -570,7 +570,7 @@ export class Engine {
     });
   }
 
-  /** Attach frame timing that RoCore measured during this run. */
+  /** Attach frame timing that rocore measured during this run. */
   private async addTiming(run: ExperimentRun): Promise<void> {
     for (const t of await readTiming(this.ws.root, run.id)) {
       const source = `rocore ${t.side} timing`;
@@ -699,9 +699,11 @@ export class Engine {
   // ---------- friction ----------
 
   /** Problems from running the game's code. A place that can't be played never stops the review. */
+  /** False right after an edit: the hook has the game played in the background and nobody waits here. */
+  waits = true;
   private async played(index: ProjectIndex) {
     if ((await this.ws.config()).rehearsal === "off") return [];
-    const r = await rehearsal(this.ws, index, { seconds: 15 }).catch(() => null);
+    const r = await rehearsal(this.ws, index, this.waits ? { seconds: 15 } : { saved: true }).catch(() => null);
     return r?.problems ?? [];
   }
 
@@ -737,7 +739,7 @@ export class Engine {
             severity: Number(data?.p50) + beat.extraMs >= 50 ? "medium" : "low",
             profiles: [r.profileId],
             scenario: r.scenario,
-            evidence: `RoCore measured ${beat.hits} of ${beat.beats} beats, each about ${beat.extraMs} ms longer than a normal ${side === "client" ? "frame" : "step"}.${named ? ` The loop at ${named.file}:${named.line} waits ${named.every} s.` : ""}`,
+            evidence: `rocore measured ${beat.hits} of ${beat.beats} beats, each about ${beat.extraMs} ms longer than a normal ${side === "client" ? "frame" : "step"}.${named ? ` The loop at ${named.file}:${named.line} waits ${named.every} s.` : ""}`,
             provenance: { sources: named ? [{ file: named.file!, lineStart: named.line!, lineEnd: named.line! }] : [], method: "live-run", confidence: "medium", status: "observed", limits: "The spikes were measured. The loop is matched by its interval only, so another one with the same wait can be the cause." },
             level: "C-live",
             suggestedFix: named ? "Change the wait of this loop in a test copy and measure again. If the stutter follows, spread its work over several frames." : "Run /rocore:optimize for this moment and look for a timer with this interval, also in plugins and bought models.",
@@ -753,7 +755,7 @@ export class Engine {
           severity: p95 > budget * 2 ? "high" : "medium",
           profiles: [r.profileId],
           scenario: r.scenario,
-          evidence: `RoCore measured a p95 of ${p95} ms against a ${budget} ms budget, with ${r.metrics[`${side}Hitches`] ?? 0} hitch(es), while this journey was played in Studio.`,
+          evidence: `rocore measured a p95 of ${p95} ms against a ${budget} ms budget, with ${r.metrics[`${side}Hitches`] ?? 0} hitch(es), while this journey was played in Studio.`,
           provenance: { sources: [], method: "live-run", confidence: "medium", status: "observed", limits: "Timing in Studio on the creator's computer. Device simulation changes the screen and input, not the hardware." },
           level: "C-live",
           suggestedFix: "Run /rocore:optimize for this moment of the game and change one cause at a time.",
@@ -840,13 +842,13 @@ function howToResolve(journey: Journey, profile: Profile, index: ProjectIndex, l
   const live = `Run it live in Studio: /playermind:experiment ${journey.id} ${profile.id} --level C (needs Roblox Studio with its MCP server).`;
   const c = index.contracts;
   if (["first-reward", "first-upgrade", "progression"].includes(journey.scenario)) {
-    if (!index.economy?.rewardPerAction && !index.economy?.passiveIncomePerSecond) out.push("PlayerMind found no reward or income constant. Put rewards and prices in a config ModuleScript table (e.g. Reward = 10, Price = 50), or check what it does find with playermind_query --kind currency.");
+    if (!index.economy?.rewardPerAction && !index.economy?.passiveIncomePerSecond) out.push("playermind found no reward or income constant. Put rewards and prices in a config ModuleScript table (e.g. Reward = 10, Price = 50), or check what it does find with playermind_query --kind currency.");
     else if (!index.economy?.items.length) out.push("No prices were found, so time-to-afford can't be computed. Keep prices in a config table with Price/Cost keys.");
   }
   if (journey.scenario === "adversarial" && c) {
     if (c.coverage?.reasons.length) out.push("UNKNOWN · " + c.coverage.reasons.slice(0, 3).join(", "));
     if (c.receipts?.some(rc => rc.durability === "NOT_VERIFIED")) out.push("NOT_VERIFIED. Replay one receipt across test servers and confirm exactly one grant.");
-    if (c.remotes.unfollowed.length) out.push(`These handlers forward to code PlayerMind can't follow, so check their validation by hand: ${c.remotes.unfollowed.slice(0, 5).join(", ")}.`);
+    if (c.remotes.unfollowed.length) out.push(`These handlers forward to code playermind can't follow, so check their validation by hand: ${c.remotes.unfollowed.slice(0, 5).join(", ")}.`);
     if (c.remotes.unchecked.length) out.push(`These handlers use client arguments without a visible type/range check: ${c.remotes.unchecked.slice(0, 5).join(", ")}. Check them, or validate the arguments in the handler.`);
     if (c.remotes.handlers === 0) out.push("No server remote handlers were found (a networking framework may hide them).");
   }

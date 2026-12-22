@@ -1,6 +1,6 @@
 # Notices for the simulator
 
-The simulator in `sim/` is part of PlayerMind and RoCore. It contains or was made from the work of others.
+The simulator in `sim/` is part of playermind and rocore. It contains or was made from the work of others.
 
 - **Luau**, the language and its virtual machine, compiled to WebAssembly without changes. Copyright (c) 2019-2025 Roblox Corporation. Copyright (c) 1994-2019 Lua.org, PUC-Rio. MIT license. Source: the crate `luau0-src` by Aleksandr Orlenko.
 - **Emscripten** runtime with **musl** libc (MIT license, copyright (c) 2005-2020 Rich Felker, et al.) and LLVM's **libc++** and **libc++abi** (Apache License 2.0 with LLVM exceptions), linked into the same module.

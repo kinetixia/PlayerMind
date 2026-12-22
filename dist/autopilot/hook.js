@@ -10,7 +10,8 @@ import { Workspace } from "../workspace.js";
 import { studioAvailable } from "../studio/project.js";
 import { newest } from "../updates/manager.js";
 import { opAutopilot } from "./index.js";
-import { afterPlay, beforePlay, openProblems } from "./play.js";
+import { afterPlay, afterPlaySoon, baseline, beforePlay, beforePlaySoon, catchUp, openProblems } from "./play.js";
+import { work } from "../sim/background.js";
 import { INTERFACE, markDue, saveView, viewState } from "./view.js";
 /** Studio's own edit tool. Its input only tells whether the interface was touched. */
 const STUDIO_EDIT = /^mcp__.{1,100}__multi_edit$/;
@@ -19,7 +20,7 @@ async function ready(project) {
     await ws.assertSafe();
     return await ws.isInitialized() ? ws : null;
 }
-/** The project path of an edited file that belongs to the game, and whether it is a PlayerMind setting. */
+/** The project path of an edited file that belongs to the game, and whether it is a playermind setting. */
 function subject(event, project) {
     const e = event;
     const file = e.tool_input?.file_path;
@@ -38,15 +39,18 @@ function subject(event, project) {
     return { rel, settings };
 }
 const sessionOf = (event) => { const s = event.session_id; return typeof s === "string" ? s.slice(0, 200) : ""; };
-/** Before the first edit of a session, play the game once to know what was already broken. */
-export async function beforeEdit(event, project) {
+/**
+ * Before the first edit of a session, play the game once to know what was already broken. With
+ * `entry`, the file of this hook, a process of its own does that and the edit doesn't wait.
+ */
+export async function beforeEdit(event, project, entry) {
     if (!project || !path.isAbsolute(project) || event?.hook_event_name !== "PreToolUse" || !subject(event, project))
         return;
     const ws = await ready(project);
     if (ws)
-        await beforePlay(ws, sessionOf(event));
+        await (entry ? beforePlaySoon(ws, sessionOf(event), entry) : beforePlay(ws, sessionOf(event)));
 }
-export async function afterEdit(event, project) {
+export async function afterEdit(event, project, entry) {
     if (!project || !path.isAbsolute(project) || !event || typeof event !== "object")
         return;
     const other = event;
@@ -66,14 +70,15 @@ export async function afterEdit(event, project) {
     const root = ws.root;
     if (!settings && INTERFACE.test(await readTextInside(root, rel, 1_000_000).catch(() => "")))
         await markDue(ws, rel);
+    // First the run, because the gate counts what it found.
+    const played = settings ? undefined : await (entry ? afterPlaySoon(ws, sessionOf(event), rel, entry) : afterPlay(ws, sessionOf(event), rel).then((text) => ({ text, waiting: false }))).catch(() => undefined);
     const result = await opAutopilot(root, { fromEdit: true });
     const d = result.data;
-    const played = settings ? undefined : await afterPlay(ws, sessionOf(event), rel).catch(() => undefined);
-    if (!played && !d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed)
+    if (!played?.text && !d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed)
         return;
     // Send only fixed labels and counts. Keep user-controlled filenames, labels,
     // code and free-form finding text out of automatically injected context.
-    return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: [played, result.summary].filter(Boolean).join("\n") } };
+    return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: [played?.text, result.summary, played?.waiting ? "This gate doesn't count the run yet that is still going." : ""].filter(Boolean).join("\n") } };
 }
 /** Claude is about to finish. Say once what these edits broke, or that nobody looked at a changed interface. */
 export async function beforeStop(event, project) {
@@ -84,6 +89,9 @@ export async function beforeStop(event, project) {
     if (!ws)
         return;
     const reasons = [];
+    const late = await catchUp(ws, sessionOf(event)).catch(() => undefined);
+    if (late)
+        reasons.push(late);
     const broken = await openProblems(ws, sessionOf(event)).catch(() => undefined);
     if (broken)
         reasons.push(broken);
@@ -102,6 +110,15 @@ export async function main() {
     if (process.env.PLAYERMIND_AUTOPILOT === "off")
         return;
     const chunks = [];
+    if (process.argv[2] === "--background") {
+        for await (const chunk of process.stdin)
+            chunks.push(chunk);
+        return work(Buffer.concat(chunks).toString("utf8"), ".playermind", ".rocore", async (job, signal) => {
+            const ws = await ready(job.root);
+            if (ws)
+                await baseline(ws, job, signal);
+        }).catch(() => { });
+    }
     let size = 0;
     for await (const chunk of process.stdin) {
         size += chunk.length;
@@ -110,10 +127,10 @@ export async function main() {
     }
     if (size > 4_000_000)
         throw new Error("Oversized event");
-    const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const input = JSON.parse(Buffer.concat(chunks).toString("utf8")), entry = fileURLToPath(import.meta.url);
     if (input?.hook_event_name === "PreToolUse") {
         // Knowing the state before the edit helps. It must never hold an edit up by failing.
-        await beforeEdit(input, process.env.CLAUDE_PROJECT_DIR).catch(() => { });
+        await beforeEdit(input, process.env.CLAUDE_PROJECT_DIR, entry).catch(() => { });
         return;
     }
     if (input?.hook_event_name === "Stop") {
@@ -122,14 +139,14 @@ export async function main() {
             process.stdout.write(JSON.stringify(stop) + "\n");
         return;
     }
-    const result = await afterEdit(input, process.env.CLAUDE_PROJECT_DIR);
+    const result = await afterEdit(input, process.env.CLAUDE_PROJECT_DIR, entry);
     if (result)
         process.stdout.write(JSON.stringify(result) + "\n");
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const run = (await newest(process.env.CLAUDE_PROJECT_DIR ?? "", "autopilot/hook").catch(() => null))?.main ?? main;
     run().catch(() => {
-        const additionalContext = "PlayerMind could not verify the edit. Run autopilot again before drawing conclusions.";
+        const additionalContext = "playermind could not verify the edit. Run autopilot again before drawing conclusions.";
         process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
     });
 }

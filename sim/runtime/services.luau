@@ -115,6 +115,9 @@ local function traffic(self, way, args, times)
 		end
 		t.bytes += n * (times or 1)
 	end
+	if way == "up" and R.sent then
+		table.insert(R.sent, { name = name, first = args[1], args = args, x = self })
+	end
 	if way == "up" and not R.attacking then
 		-- Real arguments, kept as the starting point for checking what the server accepts.
 		local s = R.seenArgs[self]
@@ -129,9 +132,21 @@ local function traffic(self, way, args, times)
 				same += 1
 			end
 		end
-		if #s < (if name == "" then 6 else 24) and same < 6 then
-			args.by = self and R.side.player
+		args.by = self and R.side.player
+		local room = #s < (if name == "" then 6 else 24) and same < 6
+		if room then
 			table.insert(s, args)
+		else
+			-- A message that did something shows more than one that was refused.
+			for i, a in s do
+				if a.did == false and (if type(a[1]) == "string" then a[1] else "") == name then
+					s[i], room = args, true
+					break
+				end
+			end
+		end
+		if room and R.remember and args.by then
+			args.before = R.remember(args.by)
 		end
 	end
 end
@@ -2354,6 +2369,7 @@ base.debug = { traceback = debug.traceback, info = debug.info, profilebegin = fu
 	return ""
 end, dumpcodesize = function() end }
 local shares = setmetatable({}, { __mode = "k" })
+R.shares = shares
 local function environment(script, side)
 	local env = table.clone(base)
 	shares[side] = shares[side] or { {}, {} }
@@ -2401,6 +2417,7 @@ local function load(script, side)
 	return f, err, name
 end
 local modules = setmetatable({}, { __mode = "k" })
+R.modules = modules
 local LOADING = {}
 function R.require(x)
 	if type(x) == "string" then
@@ -2781,9 +2798,30 @@ local function step(name, side, ...)
 		R.flush()
 	end
 end
+-- A game that does much in every frame would use up all the time of a run, and the later parts
+-- would never happen. So once its frames took their share, frame events come up to half a second
+-- apart. Waits, messages and timers stay exact. `saving` starts after the work was measured.
+local spent, passed = 0, 0
+R.saving = nil
+local function skips(dt)
+	passed += dt
+	local s = R.saving
+	if s and spent > s.free and spent > 0.35 * (host.now() - s.since) and passed < 0.5 then
+		return true
+	end
+	return false
+end
 function R.frame(dt)
 	R.time += dt
-	for _, c in R.clients do
+	local hidden = skips(dt)
+	local began, whole = host.now(), passed
+	if hidden then
+		R.thinned = true
+	else
+		passed = 0
+	end
+	for _, c in if hidden then {} else R.clients do
+		local dt = whole
 		if not c.left then
 			step("PreRender", c, dt)
 			step("RenderStepped", c, dt)
@@ -2792,9 +2830,12 @@ function R.frame(dt)
 			end
 		end
 	end
-	step("PreAnimation", nil, dt)
-	step("Stepped", nil, R.time, dt)
-	step("PreSimulation", nil, dt)
+	if not hidden then
+		step("PreAnimation", nil, whole)
+		step("Stepped", nil, R.time, whole)
+		step("PreSimulation", nil, whole)
+		spent += host.now() - began
+	end
 	-- In a hurry the per-frame events come less often, but every wait still ends on time.
 	local late = R.time
 	local parts = math.max(1, math.floor(dt * 30 + 0.5))
@@ -2804,8 +2845,12 @@ function R.frame(dt)
 		R.flush()
 	end
 	R.time = late
-	step("Heartbeat", nil, dt)
-	step("PostSimulation", nil, dt)
+	if not hidden then
+		began = host.now()
+		step("Heartbeat", nil, whole)
+		step("PostSimulation", nil, whole)
+		spent += host.now() - began
+	end
 end
 function R.advance(seconds, dt)
 	dt = dt or 1 / 60

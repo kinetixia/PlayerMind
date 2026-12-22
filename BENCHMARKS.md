@@ -1,5 +1,25 @@
 # Benchmarks
 
+## 0.24.0 mistakes in games it has never seen
+
+Measured on 22 December 2026. Four small games were written for this, each with mistakes that were listed before the first run and some code that only looks wrong. Each game was measured once before anything was tuned on it, 0.23.0 on the same code. The games are used up and not kept.
+
+| New game | Mistakes | 0.23.0 | 0.24.0 as it was then |
+|---|---:|---:|---:|
+| Pizza shop and arena | 40 | 11 | 18 |
+| Pets and an obstacle course | 22 | 3 | 5 |
+| Racing | 22 | 6 | 7 |
+| **Together** | **84** | **20** | **30** |
+
+So about two of three mistakes in a new game still go unnoticed. After each game the rules that could be written safely were added, which is why later games were measured with more rules than earlier ones, and why the finished version has no fair number of its own. Most of what was missed had to do with what the author meant.
+
+Waiting time around one edit with both plugins, before and after, on 4 cores:
+
+| | 0.23.0 | 0.24.0 |
+|---|---:|---:|
+| 6 scripts | about 9 s | 0.7 to 2.2 s |
+| 600 scripts | about 16 s | about 3 s |
+
 ## 0.20.0 rehearsal without Studio
 
 Measured on 22 December 2026, Node 22, 4 cores. The game behind the first table was removed after 0.23.0, because the simulator had been improved on it for too long. The next measurement needs a new game with new mistakes.
@@ -38,7 +58,7 @@ Eight new rules look for such slips. They run on 8 real bugs, each read at the c
 | Used to write the rules | 6 of 6 |
 | Found by the finished rules on their own | 2 of 2 |
 
-These 8 bugs are a selection of what the rules can see, not a hit rate. Measured against all 158 commits, PlayerMind still misses most real bugs. A playtest remains the way to find them. On the current code of 59 public projects (1,460 files) the rules also found slips that nobody has fixed yet, for example a function called before its `local function` line.
+These 8 bugs are a selection of what the rules can see, not a hit rate. Measured against all 158 commits, playermind still misses most real bugs. A playtest remains the way to find them. On the current code of 59 public projects (1,460 files) the rules also found slips that nobody has fixed yet, for example a function called before its `local function` line.
 
 Repeat it with `node scripts/real-bugs.mjs`. It downloads the listed commits from GitLab and compares the findings.
 
@@ -131,8 +151,8 @@ Across five alternating rounds of seven simulator reviews, 0.12.0 Autopilot refr
 
 | Five small projects, independent sessions | Estimated text tokens |
 |---|---:|
-| Read all sources without PlayerMind | 3,654 |
-| Read selected files without PlayerMind | 3,493 |
+| Read all sources without playermind | 3,654 |
+| Read selected files without playermind | 3,493 |
 | Concise analysis only | 1,568 |
 | First use with two tool schemas | 2,694 |
 | First use with full catalog each time | 21,151 |
@@ -159,7 +179,7 @@ On the simulator fixture, seven successive reviews refreshed 67 of 133 possible 
 
 Times are medians from five alternating rounds on Linux x64 and Node v24.22.3. The summaries totaled about 877 tokens compared with 4,096 for the more detailed matrix and gate replies. Hook startup, separate schema lists, skill text, model output and client overhead are excluded. [Raw measurements](bench/autopilot-0110.json)
 
-### With and without PlayerMind
+### With and without playermind
 
 | Context estimate across five small projects | No plugin | 0.10.0 | 0.11.0 |
 |---|---:|---:|---:|
@@ -176,7 +196,7 @@ Run `npm test` and `npm run bench`. Use `node scripts/autopilot-bench.mjs /path/
 
 ## 0.10.0 local benchmarks (20 December 2026)
 
-### Context with and without PlayerMind
+### Context with and without playermind
 
 These are estimates of text entering context. We measured UTF-16 code units divided by four and rounded after aggregation. No model calls, image token estimates, repeated context reads, billing data or answer-quality measurements are included.
 
@@ -228,7 +248,7 @@ All 219 local tests passed. A copy of the 0.9.0 launcher installed the 0.10.0 ru
 
 ## 0.9.0 local benchmarks (20 December 2026)
 
-### PlayerMind versus direct reads
+### playermind versus direct reads
 
 For the five small projects, the short MCP analysis replies used an estimated **1,521 tokens** in total. Reading the selected files took 3,492 and reading all files took 3,653. A first session that loads every tool definition can still use substantially more context. The two large cases are synthetic and are excluded from the five-project total.
 
@@ -299,7 +319,7 @@ node scripts/simulate.mjs test/fixtures/simulator test/fixtures/tycoon test/fixt
 
 Compared with 0.7.0 (`7bf95de`) on Linux x64, Node v24.22.3 and an Intel Xeon Platinum 8573C. The container could see three logical CPUs and had a two-CPU quota. Both versions ran locally on bundled fixtures and synthetic data. See [measurements for each run](bench/local-080.json).
 
-### With and without PlayerMind
+### With and without playermind
 
 **The smallest projects can be cheaper to read directly.** On five small fixtures the rendered `analyze` replies used about 3,691 tokens in total, versus 3,653 for reading every source file and 3,492 for selective reads. The result changes when a project contains many relevant files. On the synthetic simulator with 150 upgrade modules the overview used about 998 tokens versus 5,925 for either reading strategy. This is a systems overview. It does not enumerate every individual price.
 
@@ -317,7 +337,7 @@ These numbers estimate context from text lengths, rounded once per measurement a
 | Simulator + 150 upgrade modules (synthetic) | 5,925 | 5,925 | 998 | 1,450 | 5,640 |
 
 - **No plugin.** The script independently reads the bundled Lua, Luau and Rojo project files, including their relative paths. The selective strategy reads the Rojo project plus files whose contents match a fixed vocabulary of game systems. It charges for each path and file once. It may miss relevant code. Neither strategy uses the plugin index to choose files.
-- **PlayerMind.** The benchmark uses the actual MCP handler, including the static findings in `analyze`. It checks all five game types and 26 expected mechanic names in the returned text. Older fixture tables measured only the shorter internal index summary. The overview and raw source contain different levels of detail.
+- **playermind.** The benchmark uses the actual MCP handler, including the static findings in `analyze`. It checks all five game types and 26 expected mechanic names in the returned text. Older fixture tables measured only the shorter internal index summary. The overview and raw source contain different levels of detail.
 - **First use.** Both scenarios count `init`, `analyze`, server instructions and a serialised tool list once per project. Two selected schemas use about 246 tokens. All 26 use about 4,436. The client decides which tools to load and how to represent them. If both slash command files are also included verbatim, allow about 607 more tokens. An already-loaded server can reuse its context.
 - **Excluded.** Model prompts, common built-in tools, command arguments, protocol wrappers, model output, repeated context and cache pricing are outside this comparison. The simulator with extra helpers shows why a full-source baseline alone overstates the advantage. A targeted search skips every generated helper.
 
@@ -418,7 +438,7 @@ npm test
 npm run bench
 node scripts/scale.mjs test/fixtures/simulator 1000 5000
 node scripts/verify-bench.mjs
-node scripts/verify-bench.mjs ../PlayerMind-0.6.0
+node scripts/verify-bench.mjs ../playermind-0.6.0
 node scripts/simulate.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
 node scripts/inject.mjs test/fixtures/simulator test/fixtures/tycoon test/fixtures/obby test/fixtures/rounds test/fixtures/broken
 ```
@@ -457,7 +477,7 @@ Before shipping, the agents ran on the 25 held-out games. 13 games had an econom
 
 So problems are only shown when the economy was read with high confidence in a simulator or tycoon; otherwise they're kept as leads in the JSON output and the report says why. With that gate: **2 problems in 1 game** (kanbara brainrot: the same catalogue-as-shop misreading as 0.5.0's wrong `content-runs-out`), both wrong. On the simulator fixture, where the economy is known, the agents' timelines were checked by hand against the config.
 
-The agents are a tool for reasoning about your own config (what happens to a player who always buys the cheapest thing, or one who optimises), not a detector of problems in games PlayerMind reads with low confidence. The economy reading is the part to improve.
+The agents are a tool for reasoning about your own config (what happens to a player who always buys the cheapest thing, or one who optimises), not a detector of problems in games playermind reads with low confidence. The economy reading is the part to improve.
 
 A check for "one item with several prices" was tried in the exploit tester and removed: 23 hits on 4 games, all wrong (level numbers, crafting recipes).
 
@@ -468,7 +488,7 @@ A check for "one item with several prices" was tried in the exploit tester and r
 | group | games | scripts | role |
 |---|---|---|---|
 | known | 36 | 2,310 | sets 3 and 4 above: already used to tune 0.4.0 |
-| set 5 | 28 | 1,916 | new to PlayerMind. Scored on first contact, then **used to tune 0.5.0** |
+| set 5 | 28 | 1,916 | new to playermind. Scored on first contact, then **used to tune 0.5.0** |
 | set 6 | 25 | 1,069 | held out: cloned and analysed only after the 0.5.0 code was frozen |
 
 Every finding that 0.5.0 adds or removes compared with 0.4.x (commit d42875d) was checked by hand against the code. The findings that both versions report, from rules older than 0.5.0, weren't re-scored in this round.
@@ -575,14 +595,14 @@ The next clean test needs games that appear in none of these lists or the tables
 ## What the columns mean
 
 - **source tokens**: what Claude would read if it opened every scanned file.
-- **summary tokens**: the size of PlayerMind's `analyze` output, which is what Claude reads instead.
+- **summary tokens**: the size of playermind's `analyze` output, which is what Claude reads instead.
 - **expected mechanics / rules**: checked against hand-written ground truth in `scripts/bench-expected.json`. **other findings** are findings outside that list. They're not automatically wrong, but they're counted so noise stays visible.
 - **cold / warm ms**: the first analysis, then a second one with nothing changed. **files reused** counts files served from the cache. The Rojo project file is always re-read on purpose.
 - **repeatable**: two runs give the same mechanics and findings.
 
 ## Honest reading
 
-- On the small fixtures PlayerMind **does not save tokens**. The summary is about as big as the code, and for `broken` it's bigger. Tiny projects are cheaper to read directly.
+- On the small fixtures playermind **does not save tokens**. The summary is about as big as the code, and for `broken` it's bigger. Tiny projects are cheaper to read directly.
 - The savings show up with size. On the synthetic 159-file project, the summary stays around 930 tokens against about 21,000 for the source. That's because the summary grows with the number of mechanics and findings, not the number of files.
 - The synthetic case is generated filler (copies of plain modules) next to the simulator fixture. Real games have more varied code, so expect a smaller ratio than this.
 - Detection on the fixtures was checked against fixtures we wrote with these detectors in mind. For real games, see the next section.
@@ -635,7 +655,7 @@ Every finding on sets 2, 3 and 4 was checked by hand against the code.
 | Journeys settled (pass or fail) without playing | **116 of 432 (27%)**, up from 21% in 0.3.0 |
 | Journeys about the economy settled | **69 of 93 (74%)** |
 | Pass verdicts from code contracts confirmed by hand | **12 of 12** checked |
-| Games with an economy model PlayerMind could compute | **33 of 61 (54%)** |
+| Games with an economy model playermind could compute | **33 of 61 (54%)** |
 | Analysis time, median / slowest game | **0.25 s / 1.8 s** |
 | Re-analysis with nothing changed, median | **0.07 s** |
 | Summary size vs. reading every script, median | **95× smaller** (1,369 tokens) |
@@ -701,7 +721,7 @@ The harder variants copy shapes from real games, but they were written in the sa
 | adversarial (can a client cheat) | 17 / 57 (30%) | code contract, or an integrity rule failing it |
 | onboarding, shop, inventory, multiplayer | 4 / 223 (2%) | needs a live Studio test (level C) |
 
-A code-contract pass needs the whole contract in the code: every handler followed, every client argument checked, data loaded, saved on leave and on shutdown. 12 of the 37 contract passes were read by hand (8 on sets 1 to 3, 4 on set 4), and all 12 match the code. Routers like `function(player, ...)` that forward to code PlayerMind can't follow stay inconclusive on purpose.
+A code-contract pass needs the whole contract in the code: every handler followed, every client argument checked, data loaded, saved on leave and on shutdown. 12 of the 37 contract passes were read by hand (8 on sets 1 to 3, 4 on set 4), and all 12 match the code. Routers like `function(player, ...)` that forward to code playermind can't follow stay inconclusive on purpose.
 
 ### Speed, memory and tokens
 
@@ -819,7 +839,7 @@ All three print JSON and delete what they create.
 
 ## Not executed: the Claude-in-the-loop benchmark
 
-The comparison that matters is end to end: give Claude the same question about the same game twice, once with PlayerMind and once without, and measure tokens used, answer correctness against ground truth, and time. It hasn't been run yet: it needs paid model API calls. The protocol:
+The comparison that matters is end to end: give Claude the same question about the same game twice, once with playermind and once without, and measure tokens used, answer correctness against ground truth, and time. It hasn't been run yet: it needs paid model API calls. The protocol:
 
 1. Pick 5 or more real Rojo projects of different genres, with a ground-truth list of mechanics and known issues written by someone who knows the game.
 2. Ask a fixed set of questions (e.g. "what's the first upgrade and how long does it take a new player to afford it?", "which remotes trust the client?").

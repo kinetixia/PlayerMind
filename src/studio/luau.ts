@@ -1,5 +1,5 @@
 // Fixed, read-only Luau. No text from a project, a tool argument or a model is
-// inserted here except the bounded integers below. Shared by PlayerMind and RoCore.
+// inserted here except the bounded integers below. Shared by playermind and rocore.
 
 /** Services that hold a game's own scripts. Plugins, CoreGui and settings are never visited. */
 export const SERVICES = ["Workspace", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage",

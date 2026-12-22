@@ -162,7 +162,8 @@ static int h_compile(lua_State* L)
     const char* name = luaL_checkstring(L, 2);
     lua_CompileOptions o = {};
     o.optimizationLevel = 1;
-    o.debugLevel = 1;
+    // Level 2 keeps the names of locals, so that a report can say which number changed.
+    o.debugLevel = 2;
     o.coverageLevel = lua_toboolean(L, 4) ? 1 : 0;
     // Constant folding of vectors has to match the runtime's own Vector3.
     o.vectorLib = "Vector3";
@@ -178,6 +179,25 @@ static int h_compile(lua_State* L)
     lua_pushnil(L);
     lua_insert(L, -2);
     return 2;
+}
+
+/** What a function of the game holds on to: the names, the values and how many there are. */
+static int h_upvalues(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    lua_newtable(L);
+    lua_newtable(L);
+    int n = 0;
+    if (!lua_iscfunction(L, 1))
+        while (const char* name = lua_getupvalue(L, 1, n + 1))
+        {
+            n++;
+            lua_rawseti(L, -2, n);
+            lua_pushstring(L, name);
+            lua_rawseti(L, -3, n);
+        }
+    lua_pushinteger(L, n);
+    return 3;
 }
 
 static int h_steps(lua_State* L)
@@ -552,7 +572,7 @@ static int h_encode(lua_State* L)
 }
 
 static const luaL_Reg natives[] = {{"typeof", h_typeof}, {"type", h_type}, {"kind", h_kind}, {"getmeta", h_getmeta}, {"vectormeta", h_vectormeta},
-    {"stringmeta", h_stringmeta}, {"fail", h_fail}, {"where", h_where}, {"compile", h_compile}, {"steps", h_steps}, {"budget", h_budget},
+    {"stringmeta", h_stringmeta}, {"fail", h_fail}, {"where", h_where}, {"compile", h_compile}, {"upvalues", h_upvalues}, {"steps", h_steps}, {"budget", h_budget},
     {"sample", h_sample}, {"samples", h_samples}, {"collect", h_collect}, {"now", h_now}, {"coverage", h_coverage}, {"decode", h_decode},
     {"encode", h_encode}, {nullptr, nullptr}};
 

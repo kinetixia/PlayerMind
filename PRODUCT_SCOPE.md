@@ -6,7 +6,7 @@ Solo Roblox creators and small teams who use Claude Code, including people who d
 
 ## The question it answers
 
-Most AI tools help write game code. PlayerMind helps with a different question: will different kinds of players understand, enjoy and get through what I built? And when I change something, did that help?
+Most AI tools help write game code. playermind helps with a different question: will different kinds of players understand, enjoy and get through what I built? And when I change something, did that help?
 
 ## Current features
 

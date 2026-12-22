@@ -1,5 +1,5 @@
-// The hand-off between PlayerMind and RoCore during a live run. PlayerMind names the
-// run in .playermind/playtest.json. RoCore answers in .rocore/playtests/. Both files
+// The hand-off between playermind and rocore during a live run. playermind names the
+// run in .playermind/playtest.json. rocore answers in .rocore/playtests/. Both files
 // hold ids, conditions and numbers, never script text or player data. Everything read
 // here comes from another program, so it is checked field by field.
 import { promises as fs } from "node:fs";
@@ -48,7 +48,7 @@ export function parseTiming(value, runId, side) {
         summary: { ...Object.fromEntries(NUMBERS.map((k) => [k, s[k]])), within: s.within },
     };
 }
-/** Timing that RoCore saved for this run. Missing, linked or malformed files count as no evidence. */
+/** Timing that rocore saved for this run. Missing, linked or malformed files count as no evidence. */
 export async function readTiming(root, runId) {
     let dir = await fs.realpath(root);
     const base = dir;

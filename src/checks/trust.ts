@@ -1,7 +1,7 @@
 // Approval for running the creator's own test commands.
 //
 // .playermind/config.json lives inside the project, so a cloned or downloaded
-// project can ship its own "tests". PlayerMind therefore never runs them on
+// project can ship its own "tests". playermind therefore never runs them on
 // the strength of the config alone: the exact argv list is hashed, shown to
 // the creator, and only runs once that hash is recorded in a trust file kept
 // OUTSIDE the project (the user's config directory). If the commands change,
@@ -85,7 +85,7 @@ export async function revokePlaytest(root: string) { return changeApproval(root,
 async function changeApproval(root: string, value: string | null, kind = "") {
   const { file } = await store(root);
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  return withLock(file + ".lock", "Cannot lock local approvals file. Check other PlayerMind processes.", async () => {
+  return withLock(file + ".lock", "Cannot lock local approvals file. Check other playermind processes.", async () => {
     const { data, key: folder } = await store(root);
     const key = folder + kind;
     const existed = Object.hasOwn(data, key);

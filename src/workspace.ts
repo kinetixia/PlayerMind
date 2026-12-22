@@ -15,7 +15,7 @@ export interface TestCommand {
   covers?: string[];
 }
 
-export interface PlayerMindConfig {
+export interface ProjectConfig {
   version: 1;
   exclude: string[];
   maxFileBytes: number;
@@ -34,7 +34,7 @@ export interface PlayerMindConfig {
   view?: { mode?: "auto" | "numbers" | "off"; profile?: string };
 }
 
-export const DEFAULT_CONFIG: PlayerMindConfig = {
+export const DEFAULT_CONFIG: ProjectConfig = {
   version: 1,
   exclude: [],
   maxFileBytes: 1_000_000,
@@ -43,10 +43,10 @@ export const DEFAULT_CONFIG: PlayerMindConfig = {
 
 export class ConfigError extends Error {}
 
-export function validateConfig(raw: unknown): PlayerMindConfig {
+export function validateConfig(raw: unknown): ProjectConfig {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new ConfigError("config must be a JSON object");
   const r = raw as Record<string, unknown>;
-  const cfg: PlayerMindConfig = { ...DEFAULT_CONFIG, exclude: [], tests: [] };
+  const cfg: ProjectConfig = { ...DEFAULT_CONFIG, exclude: [], tests: [] };
   if (r.exclude !== undefined) {
     if (!Array.isArray(r.exclude) || !r.exclude.every((x) => typeof x === "string")) throw new ConfigError("exclude must be an array of strings");
     cfg.exclude = r.exclude as string[];
@@ -92,7 +92,7 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
       throw new ConfigError('view accepts mode "auto", "numbers" or "off" and a profile id');
     }
     if (v.profile !== undefined) assertSafeId(String(v.profile), "view profile");
-    cfg.view = v as PlayerMindConfig["view"];
+    cfg.view = v as ProjectConfig["view"];
   }
   if (r.multiplierMode !== undefined) {
     if (r.multiplierMode !== "auto" && r.multiplierMode !== "highest" && r.multiplierMode !== "stack") {
@@ -150,7 +150,7 @@ export class Workspace {
 
   /**
    * Refuse a .playermind/ (or any folder in it) that is a symlink or resolves
-   * outside the project, so a hostile checkout can't make PlayerMind write
+   * outside the project, so a hostile checkout can't make playermind write
    * into, or read from, somewhere else on the machine.
    */
   async assertSafe(): Promise<void> {
@@ -175,9 +175,9 @@ export class Workspace {
         created.push(path.relative(this.root, full) || WORKSPACE_DIR);
       }
     }
-    // Keep everything PlayerMind writes out of the user's git history by default.
+    // Keep everything playermind writes out of the user's git history by default.
     if (!(await exists(this.p(".gitignore")))) {
-      await writeTextAtomic(this.p(".gitignore"), "# PlayerMind local data. Remove this file if you want to commit experiments.\n*\n");
+      await writeTextAtomic(this.p(".gitignore"), "# playermind local data. Remove this file if you want to commit experiments.\n*\n");
       created.push(`${WORKSPACE_DIR}/.gitignore`);
     }
     if (!(await exists(this.p("config.json")))) {
@@ -187,7 +187,7 @@ export class Workspace {
     return { created };
   }
 
-  async config(): Promise<PlayerMindConfig> {
+  async config(): Promise<ProjectConfig> {
     const raw = await readJson<unknown>(this.p("config.json"));
     return raw === null ? { ...DEFAULT_CONFIG } : validateConfig(raw);
   }

@@ -25,7 +25,7 @@ interface Options {
   report?: boolean;
   mode?: string;
   region?: string;
-  /** Read the running playtest through PlayerMind's own Studio connection. */
+  /** Read the running playtest through playermind's own Studio connection. */
   look?: boolean;
   studio?: string;
   /** Client JSON of the same moment as an image file. */

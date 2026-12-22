@@ -6,7 +6,7 @@ Options: `--metric M --expect increase|decrease|change|no-change [--baseline REV
 2. Pick the variant source, preferring the least invasive:
    - parameter what-if: `set` overrides only (no files change);
    - uncommitted edits: baseline `HEAD`, variant `WORKTREE`;
-   - a branch or commit: pass the revision; PlayerMind reads it with git and never checks it out;
+   - a branch or commit: pass the revision; playermind reads it with git and never checks it out;
    - a separate worktree: `dir:<path>`.
    Never create, switch or modify branches or files to make a variant without the creator's approval.
 3. Call `playermind_compare`.

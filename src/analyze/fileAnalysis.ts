@@ -10,6 +10,7 @@ import { tokenize, Token, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten, LuauValue } from "../luau/table.js";
 import { parseLuau } from "../luau/ast.js";
 import { readHalves, type Halves } from "./halves.js";
+import { findHabits } from "./habits.js";
 import { findSlips, type Slip } from "./slips.js";
 import { readLifecycle, type LifecycleFacts } from "./lifecycle.js";
 import type { ReceiptEvidence, Mechanic, MechanicKind, Confidence, EpistemicStatus, SourceRef } from "../types.js";
@@ -799,6 +800,11 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     // DataStore
     if (t.type === "string" && t.value === "DataStoreService") facts.usesDataStoreService = true;
     if (t.type === "string" && t.value === "MemoryStoreService") facts.usesMemoryStore = true;
+    // pcall(store.SetAsync, store, key, value)
+    if (isOp(t, ".") && isName(toks[i + 1]) && /^(GetAsync|SetAsync|UpdateAsync|RemoveAsync|IncrementAsync)$/.test(toks[i + 1]!.value) && isName(toks[i - 1]) && isOp(toks[i - 2], "(") && isName(toks[i - 3]) && /^x?pcall$/.test(toks[i - 3]!.value) && !receiverIsHttp(toks, i, aliases)) {
+      const fn = enclosingFunctionName(toks, i);
+      facts.dataStoreCalls.push({ method: toks[i + 1]!.value, line: t.line, protected: true, ...(fn ? { fn } : {}) });
+    }
     if (isOp(t, ":") && isName(toks[i + 1]) && isOp(toks[i + 2], "(")) {
       const m = toks[i + 1]!.value;
       if (/^(GetAsync|SetAsync|UpdateAsync|RemoveAsync|IncrementAsync)$/.test(m) && !isMethodDefinition(toks, i) && !receiverIsHttp(toks, i, aliases)) {
@@ -975,7 +981,8 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     const script = parseLuau(text, raw);
     // Scripts under StarterGui, StarterPack and StarterCharacterScripts start again with every character.
     const persistent = /^(?:StarterPlayer\.StarterPlayerScripts|ReplicatedFirst|ReplicatedStorage)\b/.test(instancePath ?? "");
-    const slips = script ? findSlips(script, { client: scriptType !== "server", server: scriptType === "server" || /^Server/.test(instancePath ?? ""), persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) }) : [];
+    const kind = { client: scriptType !== "server", server: scriptType === "server" || /^Server/.test(instancePath ?? ""), persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) };
+    const slips = script ? [...findSlips(script, kind), ...findHabits(script, kind)] : [];
     if (slips.length) facts.slips = slips;
     const halves = readHalves(script, toks);
     if (halves) facts.halves = halves;
@@ -1668,6 +1675,31 @@ function paysFirst(body: Token[]): boolean {
     if (isName(next, body[b - 1]!.value) && isOp(body[b + 6], "-")) return true;
     if (isOp(body[b + 4], ".") && isName(body[b + 5], body[b - 1]!.value) && isOp(body[b + 8], "-")) return true;
   }
+  return usesUp(body);
+}
+/** if bag[fish] < 1 then return end ... bag[fish] -= 1: the reward costs something that runs out */
+function usesUp(body: Token[]): boolean {
+  const seen: string[] = [];
+  let conditions = 0, text = "";
+  for (let b = 0; b < body.length; b++) {
+    const t = body[b]!;
+    if (t.type === "keyword" && (t.value === "if" || t.value === "elseif")) conditions++;
+    if (isName(t, "table") && isOp(body[b + 1], ".") && isName(body[b + 2], "remove") && isName(body[b + 4]) && conditions && seen.some((x) => x.startsWith(body[b + 4]!.value + "["))) return true;
+    if (!isOp(t, "]")) continue;
+    // back to the name in front of the brackets: bags[player][fish]
+    let i = b;
+    while (i >= 0 && isOp(body[i], "]")) {
+      let deep = 1;
+      for (i--; i >= 0 && deep; i--) deep += isOp(body[i], "]") ? 1 : isOp(body[i], "[") ? -1 : 0;
+    }
+    if (i < 0 || !isName(body[i])) continue;
+    while (isOp(body[i - 1], ".") && isName(body[i - 2])) i -= 2;
+    text = body.slice(i, b + 1).map((x) => x.value).join("");
+    const op = body[b + 1], next = body[b + 2];
+    const less = isOp(op, "-=") || isOp(op, "=") && (next?.value === "nil" || body.slice(b + 2, b + 2 + (b + 1 - i)).map((x) => x.value).join("") === text && isOp(body[b + 2 + (b + 1 - i)], "-"));
+    if (less && conditions && seen.includes(text)) return true;
+    if (!less) seen.push(text);
+  }
   return false;
 }
 
@@ -1791,7 +1823,9 @@ export function economyFromTable(t: LuauValue, basePath = "", paidFile = false):
     if (START_KEY.test(key)) out.push({ role: "start", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "high", method: "config:starting-key" });
     else if (SELL_KEY.test(key)) {
       const cost = siblings.find((x) => COST_KEY.test(x.key) && !SELL_KEY.test(x.key) && !ROBUX_KEY.test(x.key));
-      out.push({ role: "sell", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:sell-key", ...(cost ? { pairedCost: cost.value } : {}) });
+      // Something that takes time to make earns its price. That is the game, not a loop.
+      const made = siblings.some((x) => /(?:time|duration|seconds|cooldown)$/i.test(x.key) && x.value > 0);
+      out.push({ role: "sell", path: leaf.path, name: itemName || key, value: num, line: leaf.value.line, confidence: "high", method: "config:sell-key", ...(cost && !made ? { pairedCost: cost.value } : {}) });
     } else if (/^(chances|odds|weights|probabilities|rates|droprates|rarities)$/i.test(own ?? "") && !COST_KEY.test(key)) {
       out.push({ role: "odds", path: leaf.path, name: key, value: num, line: leaf.value.line, confidence: "medium", method: "config:odds-table", group: parentPath });
     } else if (ODDS_KEY.test(key)) {

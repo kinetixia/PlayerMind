@@ -26,8 +26,8 @@ export function childEnv(parent = process.env) {
 //
 // Test commands run in their own process group (POSIX) so a timeout can stop grandchildren too.
 // The flip side: Ctrl+C or Claude Code closing the MCP server doesn't reach that group, and the
-// timeout timer dies with PlayerMind. So every running test is tracked here and killed when
-// PlayerMind exits, is interrupted, or the caller cancels the request.
+// timeout timer dies with playermind. So every running test is tracked here and killed when
+// playermind exits, is interrupted, or the caller cancels the request.
 const running = new Set();
 let hooked = false;
 function killTree(child) {
@@ -54,7 +54,7 @@ function killTree(child) {
         }
     }
 }
-/** Stop every test command PlayerMind started. Returns how many were running. */
+/** Stop every test command playermind started. Returns how many were running. */
 export function stopAllTests() {
     const n = running.size;
     for (const c of running)

@@ -202,7 +202,7 @@ test("MCP rejects invalid ids and excessive argument nesting before dispatch", a
   for (let i = 0; i < 40; i++) value = { value };
   assert.equal((await mcp(e, "profiles", { add: { value } })).error?.code, -32602);
   assert.equal((await mcp(e, "query", { values: Array(8200).fill(1) })).error?.code, -32602);
-  assert.ok((await reply(e, "status")).includes("PlayerMind"));
+  assert.ok((await reply(e, "status")).includes("playermind"));
 });
 
 test("malformed MCP input consumes bounded queue slots and a later ping works", async (t) => {

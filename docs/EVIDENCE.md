@@ -18,7 +18,7 @@ The analysis handles common early returns, negation, conjunction and disjunction
 
 ## Payments and saves
 
-Use `/playermind:security` to review `contracts.receipts`. Reading a purchase ID, marking it in memory and referencing it in `UpdateAsync` have different implications. An ID in a log alone cannot prevent duplicate rewards. PlayerMind follows direct calls up to six levels within a file. Dynamic dispatch, cross-module handlers and synchronization may need manual review.
+Use `/playermind:security` to review `contracts.receipts`. Reading a purchase ID, marking it in memory and referencing it in `UpdateAsync` have different implications. An ID in a log alone cannot prevent duplicate rewards. playermind follows direct calls up to six levels within a file. Dynamic dispatch, cross-module handlers and synchronization may need manual review.
 
 `contracts.persistence.shutdown` distinguishes a missing handler, a handler without a recognized write, detached work, a visible write and unknown code. In an isolated test place with a separate store, shut down a server while a player is connected. Rejoin and inspect the saved fields. Replay a test receipt after an interrupted save and check that the balance changed exactly once.
 

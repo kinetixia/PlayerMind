@@ -1,6 +1,6 @@
 // A small stdio client for the MCP server built into Roblox Studio.
 // Only the launcher that Studio installs is started. A project, a config file or
-// a tool argument can never choose the program. Shared by PlayerMind and RoCore.
+// a tool argument can never choose the program. Shared by playermind and rocore.
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";

@@ -3,7 +3,7 @@ import { StudioError } from "../studio/client.js";
 import type { Studio } from "../studio/session.js";
 
 /** Runs in the Edit datamodel, so nothing has to be started for it. */
-export const PLACE_CHECK = `-- PlayerMind place check | Edit datamodel | read-only
+export const PLACE_CHECK = `-- playermind place check | Edit datamodel | read-only
 return game:GetService("HttpService"):JSONEncode({v = 1, place = string.format("%.0f", game.PlaceId), game = string.format("%.0f", game.GameId)})`;
 
 export interface PlaceIdentity {

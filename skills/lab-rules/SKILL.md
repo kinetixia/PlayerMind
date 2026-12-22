@@ -1,12 +1,12 @@
 ---
 name: lab-rules
-description: Rules for running and reporting PlayerMind experiments honestly. Use whenever you run, interpret or summarise PlayerMind results, simulated player profiles, friction findings, comparisons, or a live Roblox Studio playtest.
+description: Rules for running and reporting playermind experiments honestly. Use whenever you run, interpret or summarise playermind results, simulated player profiles, friction findings, comparisons, or a live Roblox Studio playtest.
 user-invocable: false
 ---
 
-# PlayerMind lab rules
+# playermind lab rules
 
-PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you work with its output.
+playermind is an experiment lab, not an oracle. Keep these rules whenever you work with its output.
 
 ## Never blur what was seen with what was guessed
 - Execution levels: **A** static inspection of files, **B** deterministic checks (computed economy model, the creator's test commands), **C** live Roblox Studio playtest. Always name the level.
@@ -21,10 +21,10 @@ PlayerMind is an experiment lab, not an oracle. Keep these rules whenever you wo
 
 ## Spend tokens on new information
 - Check `playermind_memory` and `playermind_status` before re-running work; reuse still-valid results and say you did.
-- Use `playermind_query` to look up mechanics instead of reading whole source files. Read only the `file:line` ranges PlayerMind points to.
+- Use `playermind_query` to look up mechanics instead of reading whole source files. Read only the `file:line` ranges playermind points to.
 
 ## Change nothing without approval
-- PlayerMind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first. The Autopilot may start and stop a short solo playtest by itself. A published place needs one yes from the creator.
+- playermind writes only inside `.playermind/`. Any change to the creator's game files, branches or Studio place needs their explicit approval first. The Autopilot may start and stop a short solo playtest by itself. A published place needs one yes from the creator.
 - `allow_exec` runs the creator's own test commands from `.playermind/config.json`, and only once they are approved with `playermind_trust_tests`. Approval needs the creator's explicit yes to the exact commands. A project you didn't write can ship its own config, so treat unfamiliar commands as untrusted.
 - Never paste secrets (API keys, webhook URLs, cookies) into observations, notes or reports. A `hardcoded-secret` finding names the kind and line only: keep it that way.
 - Never publish a place, upload assets or send project data anywhere.

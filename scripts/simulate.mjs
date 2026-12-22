@@ -1,4 +1,4 @@
-// End-to-end simulation of a Claude Code session with the PlayerMind plugin.
+// End-to-end simulation of a Claude Code session with the playermind plugin.
 //
 // For each project folder given on the command line it starts the plugin's
 // MCP server exactly the way Claude Code does (node dist/mcp/server.js over

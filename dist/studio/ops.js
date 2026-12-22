@@ -78,7 +78,7 @@ async function detect(root, o) {
             for (const file of match.different.slice(0, 8))
                 lines.push(`- differs: ${file}`);
             if (match.different.length)
-                lines.push("Sync before a playtest. Otherwise Studio runs other code than PlayerMind reviewed.");
+                lines.push("Sync before a playtest. Otherwise Studio runs other code than playermind reviewed.");
         }
         else
             lines.push(ready ? "No folder script could be matched to this place. Use action analyze to review it straight from Studio." : "Run playermind_init, then use action analyze to review this place without exporting scripts.");
@@ -159,7 +159,7 @@ async function observe(root, o) {
     }
     const after = await e.syncTiming(run.id);
     for (const t of after.observations.filter((x) => x.source.startsWith("rocore ")))
-        lines.push(`RoCore: ${t.summary}`);
+        lines.push(`rocore: ${t.summary}`);
     if (got.link?.different.length)
         lines.push(`Studio runs other code than the analysis: ${got.link.different.slice(0, 5).join(", ")}. Sync and observe again before finishing.`);
     for (const m of missed)

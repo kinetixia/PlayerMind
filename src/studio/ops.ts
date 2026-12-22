@@ -72,7 +72,7 @@ async function detect(root: string, o: StudioOptions): Promise<OpResult> {
     else if (match?.compared) {
       lines.push(`Folder vs Studio: ${match.same} of ${match.compared} shared scripts identical, ${match.different.length} different, ${match.onlyLocal} only in the folder, ${match.onlyStudio} only in Studio.`);
       for (const file of match.different.slice(0, 8)) lines.push(`- differs: ${file}`);
-      if (match.different.length) lines.push("Sync before a playtest. Otherwise Studio runs other code than PlayerMind reviewed.");
+      if (match.different.length) lines.push("Sync before a playtest. Otherwise Studio runs other code than playermind reviewed.");
     } else lines.push(ready ? "No folder script could be matched to this place. Use action analyze to review it straight from Studio." : "Run playermind_init, then use action analyze to review this place without exporting scripts.");
     return { text: lines.join("\n"), data: { studioId: id, name, placeId: placeId ?? null, reason: choice.reason, open: choice.open, playing: state.playing, datamodels: state.datamodels, scripts: list.scripts.length, codeRevision: list.revision, match } };
   }, o.signal);
@@ -137,7 +137,7 @@ async function observe(root: string, o: StudioOptions): Promise<OpResult> {
     } catch { missed.push("screen: unreadable result"); }
   }
   const after = await e.syncTiming(run.id);
-  for (const t of after.observations.filter((x) => x.source.startsWith("rocore "))) lines.push(`RoCore: ${t.summary}`);
+  for (const t of after.observations.filter((x) => x.source.startsWith("rocore "))) lines.push(`rocore: ${t.summary}`);
   if (got.link?.different.length) lines.push(`Studio runs other code than the analysis: ${got.link.different.slice(0, 5).join(", ")}. Sync and observe again before finishing.`);
   for (const m of missed) lines.push(`Not read. ${m}`);
   return { text: `Recorded from "${got.choice.studio.name}" on ${run.id}:\n${lines.map((l) => "- " + l).join("\n")}`, data: { runId: run.id, players: f.players, device: device ?? null, link: got.link ?? null, missed, observations: after.observations.length } };

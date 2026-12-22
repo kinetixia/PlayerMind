@@ -1,5 +1,5 @@
 // Reproduce a full offline verify after a source edit on an isolated fixture.
-// Optional argument: an existing, trusted local PlayerMind build to measure.
+// Optional argument: an existing, trusted local playermind build to measure.
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";

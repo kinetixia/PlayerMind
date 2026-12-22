@@ -73,7 +73,7 @@ if (update) {
   manifest.expectedFrom = ENGINE_VERSION;
   await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 }
-console.log(`PlayerMind ${ENGINE_VERSION}, ${manifest.name}: expected findings from ${manifest.expectedFrom}\n`);
+console.log(`playermind ${ENGINE_VERSION}, ${manifest.name}: expected findings from ${manifest.expectedFrom}\n`);
 console.log("| game | commit | expected | got | |\n|---|---|---|---|---|");
 console.log(rows.join("\n"));
 console.log(`\n${manifest.games.length - bad} of ${manifest.games.length} games match.`);

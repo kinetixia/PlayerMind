@@ -7,7 +7,7 @@ import { isInside, readFileNoFollow, readJson, resolveInside, writeJsonAtomic } 
 import { sha256 } from "../util/hash.js";
 import { ENGINE_VERSION } from "../version.js";
 import { manifestLimit, newer, parseManifest, releaseId, stableVersion, verifyRelease } from "./manifest.js";
-const origin = "https://raw.githubusercontent.com/kinetixia/PlayerMind/main/";
+const origin = "https://raw.githubusercontent.com/kinetixia/playermind/main/";
 const manifestName = "updates/runtime.json";
 const DAY = 86_400_000;
 const download = (file, limit, signal) => new Promise((resolve, reject) => {
@@ -233,7 +233,7 @@ export async function updater(project) {
     const base = path.join(home, ".playermind-updates");
     // The original launcher owns the state, including rollback to its bundled engine.
     if (isInside(base, root))
-        throw new Error("Run update commands from the original PlayerMind installation.");
+        throw new Error("Run update commands from the original playermind installation.");
     const directory = path.join(base, sha256(root));
     const game = await fs.realpath(project).catch(() => path.resolve(project));
     if ((game !== home && isInside(game, base)) || isInside(base, game))
@@ -252,7 +252,7 @@ export async function updateCommand(project, command) {
         throw new Error(marketplaceHelp);
     const state = await (await updater(project)).run(command);
     const lines = [
-        `PlayerMind ${state.version} (bundled ${state.bundled}). Automatic updates ${state.enabled ? "on, daily at launch" : "off"}.${state.offline ? " Network disabled." : ""}`,
+        `playermind ${state.version} (bundled ${state.bundled}). Automatic updates ${state.enabled ? "on, daily at launch" : "off"}.${state.offline ? " Network disabled." : ""}`,
         `Last check: ${state.checked ?? "never"}. Latest known: ${state.latest ?? "unknown"}.${state.failed ? " Last attempt failed." : ""}`,
         ...(market ? [marketplaceHelp]
             : state.available ? ["A newer version is available. Run playermind updates apply."]

@@ -1,4 +1,4 @@
-// Fault-injection benchmark: how often does PlayerMind catch a known bug?
+// Fault-injection benchmark: how often does playermind catch a known bug?
 //
 // For every project given on the command line, it makes a fresh copy per
 // fault, adds ONE realistic bug (or one correct "control" version of the same
@@ -146,7 +146,7 @@ async function runFault(original, dirs, fault) {
     const rule = fault.expect ?? fault.control;
     // require() checks need Roblox instance paths: a folder whose files Rojo maps one by one doesn't sync new files
     if (rule === "reference/unresolved-require" && !index.files.some((f) => f.kind === "rojo-project")) {
-      return { fault: fault.id, result: "n/a", reason: "no Rojo project file: without real instance paths PlayerMind doesn't call any require broken (by design)" };
+      return { fault: fault.id, result: "n/a", reason: "no Rojo project file: without real instance paths playermind doesn't call any require broken (by design)" };
     }
     if (rule === "reference/unresolved-require" && !index.files.find((f) => f.path === rel)?.instancePath) {
       return { fault: fault.id, result: "n/a", reason: "folder is not synced by Rojo as a whole, so a new script there isn't part of the game" };

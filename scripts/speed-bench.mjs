@@ -11,7 +11,7 @@ for (const path of process.argv.slice(2)) {
   const { ENGINE_VERSION:version } = await import(pathToFileURL(join(base,"dist/version.js")));
   pair.push({base,Engine,version,cold:[],warm:[]});
 }
-assert.equal(pair.length,2,"Pass two built PlayerMind directories, old and new");
+assert.equal(pair.length,2,"Pass two built playermind directories, old and new");
 const fixture = join(pair[1].base,"test/fixtures/simulator");
 const parent = await fs.mkdtemp(join(tmpdir(),"pm-speed-"));
 const rounds = Number(process.env.PLAYERMIND_BENCH_ROUNDS ?? 5);

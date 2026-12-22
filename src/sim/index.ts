@@ -16,7 +16,7 @@ let engine: string | undefined;
 export const simulator = () => engine ??= sha([vm, runtime, api].join("|")).slice(0, 16);
 
 export interface Known { key: string; kind: Problem["kind"]; certainty: Problem["certainty"]; severity: Problem["severity"] }
-interface Saved { version: 1; simulator: string; code: string; at: string; raw: Raw; known: Known[] }
+interface Saved { version: 1; simulator: string; code: string; at: string; raw: Raw; /** real seconds it was allowed */ seconds?: number; /** when it began */ from?: number; known: Known[] }
 export interface Rehearsal {
   world: World;
   raw: Raw;
@@ -47,18 +47,20 @@ function valid(v: unknown): v is Saved {
   const text = (x: unknown, most = 4000) => typeof x === "string" && x.length <= most;
   return !!s && typeof s === "object" && s.version === 1 && text(s.simulator) && text(s.code) && text(s.at) && Number.isFinite(Date.parse(s.at)) &&
     !!s.raw && typeof s.raw === "object" && Array.isArray(s.raw.errors) && Array.isArray(s.raw.phases) && Array.isArray(s.raw.snapshots) && !!s.raw.lines && typeof s.raw.lines === "object" &&
-    Array.isArray(s.known) && s.known.length <= 2000 && s.known.every((k) => k && text(k.key, 5000) && text(k.kind, 40) && text(k.certainty, 20) && text(k.severity, 20));
+    (s.seconds === undefined || Number.isFinite(s.seconds)) && (s.from === undefined || Number.isFinite(s.from)) && Array.isArray(s.known) && s.known.length <= 2000 && s.known.every((k) => k && text(k.key, 5000) && text(k.kind, 40) && text(k.certainty, 20) && text(k.severity, 20));
 }
 async function load(file: string): Promise<Saved | null> {
   const v = await readJson<unknown>(file, LIMIT).catch(() => null);
   return valid(v) ? v : null;
 }
 
+export const codeOf = (world: World) => sha(JSON.stringify([world.tree, world.open]));
+
 /** Play the game of a folder. `own` and `other` are the data folders of this plugin and its partner. */
 export async function rehearse(root: string, own: string, other: string, o: RehearseOptions = {}): Promise<Rehearsal | null> {
   const world = o.world ?? await readWorld(root, o.place);
   if (!world.scripts) return null;
-  const code = sha(JSON.stringify([world.tree, world.open]));
+  const code = codeOf(world), began = Date.now();
   const file = path.join(root, own, NAME);
   const mine = await load(file);
   const same = (s: Saved | null) => s && s.simulator === simulator() && s.code === code ? s : null;
@@ -66,6 +68,8 @@ export async function rehearse(root: string, own: string, other: string, o: Rehe
   const finished = async (): Promise<Rehearsal | null> => {
     const own = same(await load(file)), known = own ?? same(await load(path.join(root, other, NAME)));
     if (!known) return null;
+    // Whoever has more time than a run that was cut short gets a whole one.
+    if (cutAt(known.raw) && !o.saved && (o.seconds ?? 20) > (known.seconds ?? 0)) return null;
     try {
       const problems = judge(known.raw, world);
       if (!own) await writeJsonAtomic(file, { ...known, known: problems.map(brief) }, false);
@@ -82,7 +86,9 @@ export async function rehearse(root: string, own: string, other: string, o: Rehe
     if (theirs) return theirs;
     const raw = await runWorld(world, { seconds: o.seconds ?? 20, ...(o.signal ? { signal: o.signal } : {}) });
     const problems = judge(raw, world), at = new Date().toISOString();
-    await writeJsonAtomic(file, { version: 1, simulator: simulator(), code, at, raw, known: problems.map(brief) } satisfies Saved, false);
+    // A slow run of older code must not replace the result of newer code.
+    const newer = await load(file).then((s) => !!s && s.code !== code && (s.from ?? 0) > began && s.from! <= Date.now());
+    if (!newer) await writeJsonAtomic(file, { version: 1, simulator: simulator(), code, at, raw, seconds: o.seconds ?? 20, from: began, known: problems.map(brief) } satisfies Saved, false);
     return { world, raw, problems, code, at, reused: false, ...before };
   } finally { if (turn.mine) await fs.unlink(lock).catch(() => {}); }
 }
@@ -99,9 +105,12 @@ async function claim(lock: string, signal?: AbortSignal): Promise<{ mine: boolea
   }
   return { mine: false, waited: true };
 }
-function alive(pid: number): boolean {
+export function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
 }
+
+/** The first part that wasn't finished. Trying things out has an end of its own, so it doesn't count. */
+export const cutAt = (raw: Raw): string | undefined => raw.phases.find((p) => p.cut && ["second", "respawn", "return", "outage", "cycles", "early", "attack"].includes(p.name))?.name ?? raw.timeout;
 
 /** How much of the code ran, in percent. */
 export function coverage(raw: Raw): { percent: number; hit: number; total: number; dark: string[] } {
@@ -111,11 +120,12 @@ export function coverage(raw: Raw): { percent: number; hit: number; total: numbe
   return { percent: total ? Math.round(hit / total * 100) : 0, hit, total, dark: [...new Set([...dark, ...raw.never])] };
 }
 
+const LONG: Record<string, string> = { second: "the second player", respawn: "dying", return: "leaving and coming back", outage: "the data store failure", cycles: "players who come and go", early: "a purchase while loading", attack: "the changed remote messages" };
 const said: Record<string, string> = { join: "joined", play: "tried everything in reach", wait: "waited", again: "kept playing", second: "met a second player", respawn: "died and came back", return: "left and returned", outage: "lived through a data store failure", early: "bought something while still loading", attack: "sent changed remote messages", close: "saw the server close" };
 export const tried = (raw: Raw) => raw.actions.filter((a) => !a.round).length;
 /** What the simulated player did, in one sentence. */
 export function story(raw: Raw): string {
-  const did = raw.phases.filter((p) => !p.stopped && said[p.name]).map((p) => p.name === "play" ? tried(raw) ? `tried ${tried(raw)} thing${tried(raw) === 1 ? "" : "s"}` : "found nothing to press or touch" : said[p.name]!);
+  const did = raw.phases.filter((p) => !p.stopped && !p.cut && said[p.name]).map((p) => p.name === "play" ? tried(raw) ? `tried ${tried(raw)} thing${tried(raw) === 1 ? "" : "s"}` : "found nothing to press or touch" : said[p.name]!);
   const minutes = Math.round(raw.time / 60 * 10) / 10;
   return `A simulated player ${did.length > 1 ? did.slice(0, -1).join(", ") + " and " + did.at(-1) : did[0] ?? "never got into the game"}. ${minutes} minutes of play in ${(raw.wall / 1000).toFixed(1)} s.${raw.timeout ? ` Stopped during "${raw.timeout}", because the time was up.` : ""}`;
 }
@@ -130,6 +140,10 @@ export function limits(raw: Raw, world: World): string[] {
   const own = raw.errors.filter((e) => !e.frames.length && !e.from).length;
   if (own) out.push(`The simulator had ${own} error${own === 1 ? "" : "s"} of its own.`);
   if (raw.missed.length) out.push(`Never pressed, because it never got onto the screen: ${raw.missed.slice(0, 6).map((n) => n.replace(/^Players\.[^.]+\.PlayerGui\./, "")).join(", ")}${raw.missed.length > 6 ? ` and ${raw.missed.length - 6} more` : ""}.`);
-  if (raw.moreToTry) out.push("There was more to try than one run allows.");
+  const rest = raw.untried ?? [];
+  if (rest.length) out.push(`Not tried, because the same line makes many of them: ${rest.slice(0, 6).map((n) => n.replace(/^Players\.[^.]+\.PlayerGui\./, "")).join(", ")}${rest.length > 6 ? ` and ${rest.length - 6} more` : ""}.`);
+  const cut = raw.phases.filter((p) => p.cut && LONG[p.name]).map((p) => LONG[p.name]!);
+  if (cut.length) out.push(`The game is heavy, so these parts were cut short and not fully checked: ${cut.join(", ")}.`);
+  else if (raw.moreToTry) out.push("There was more to try than one run allows.");
   return [...out, ...world.notes.slice(0, 5)];
 }

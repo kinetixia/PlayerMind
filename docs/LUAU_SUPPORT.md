@@ -1,6 +1,6 @@
-# What PlayerMind reads in Luau
+# What playermind reads in Luau
 
-The findings on this page come from reading Luau, not from running it. Only the [rehearsal](../USAGE.md#22-rehearsal-without-studio) runs code, in a sandbox. PlayerMind has two readers, both written for this project:
+The findings on this page come from reading Luau, not from running it. Only the [rehearsal](../USAGE.md#22-rehearsal-without-studio) runs code, in a sandbox. playermind has two readers, both written for this project:
 
 - a **tokenizer** (`src/luau/lexer.ts`) that turns source into names, keywords, numbers, strings and operators with line numbers, so comments and strings never leak into pattern matching;
 - a **constant reader** (`src/luau/table.ts`) that evaluates literal tables and simple arithmetic in config modules (prices, rewards, drop weights) without executing anything.

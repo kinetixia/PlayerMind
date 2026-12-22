@@ -424,6 +424,7 @@ function R.report(message, co, ctx)
 	end
 	local key = ctx.side.name .. (if frames[1] then frames[1][1] .. ":" .. frames[1][2] else "?") .. string.gsub(message, "%d+", "#")
 	local e = R.log.errors[key]
+	ctx.failed = true
 	if e then
 		e.count += 1
 		return
@@ -659,7 +660,16 @@ local function fire(sig, side, ...)
 				end
 			end
 			if c.fn then
-				start(c.fn, c.ctx, ...)
+				-- A frame event that failed 200 times in a row stops at the same line again. Once the work
+				-- was measured, every twentieth try is enough to notice when that changes.
+				local bad = c.bad or 0
+				if bad >= 200 and R.saving and bad % 20 ~= 0 then
+					c.bad = bad + 1
+				else
+					c.ctx.failed = nil
+					start(c.fn, c.ctx, ...)
+					c.bad = if c.ctx.failed then bad + 1 else 0
+				end
 			elseif coroutine.status(c.co) == "suspended" then
 				resume(c.co, c.ctx, ...)
 			end

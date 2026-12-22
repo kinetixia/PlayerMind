@@ -5,12 +5,12 @@
 | Need | For | Notes |
 |---|---|---|
 | Claude Code | slash commands | CLI, desktop app or IDE extension |
-| Node.js 20 or newer | everything | PlayerMind's MCP server is plain Node with no runtime dependencies |
+| Node.js 20 or newer | everything | playermind's MCP server is plain Node with no runtime dependencies |
 | A Roblox project with scripts on disk | analysis | Rojo projects work best. Studio-only places can be [read straight from Studio](#connect-roblox-studio) |
 | Git | `/playermind:experiment compare` against revisions | optional |
 | Roblox Studio on Windows or macOS, with its MCP server turned on | live (level C) experiments only | optional |
 
-PlayerMind needs no API keys, accounts or secrets.
+playermind needs no API keys, accounts or secrets.
 
 ## Install the plugin
 
@@ -40,7 +40,7 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 ### Check it loaded
 
-- `/plugin` lists **Roblox PlayerMind**.
+- `/plugin` lists **Roblox playermind**.
 - `/mcp` lists the `playermind` server as connected.
 - `/playermind:start doctor` runs a setup check.
 
@@ -54,7 +54,7 @@ PLAYERMIND_TOOLS=core node "$PLUGIN/dist/mcp/server.js"
 
 Core mode includes `init`, `analyze`, `query`, `journeys`, `matrix`, `gate` and `status`. The optional `PLAYERMIND_TOOLS=studio` catalog includes those seven plus `profiles`, `doctor`, `experiment`, `memory`, `record_observation`, `finish_run`, `senses`, `friction` and `studio`. Both limited catalogs reject calls outside their list. Unset the variable and restart for all tools, including command approvals. Claude Code may still show skills requiring other tools. The CLI always exposes the full command set.
 
-`PLAYERMIND_MODEL=sonnet` selects the compact Senses budget when a request omits `mode`. The default is `opus`. These settings control output only. Choose the active model in Claude Code. Live PlayerMind Senses checks rely on the connected Studio integration for game viewport captures and Client Luau. If either is missing, Claude can still inspect the data that is available. See [Player senses](USAGE.md#18-player-senses).
+`PLAYERMIND_MODEL=sonnet` selects the compact Senses budget when a request omits `mode`. The default is `opus`. These settings control output only. Choose the active model in Claude Code. Live playermind Senses checks rely on the connected Studio integration for game viewport captures and Client Luau. If either is missing, Claude can still inspect the data that is available. See [Player senses](USAGE.md#18-player-senses).
 
 ### Adaptive selection
 
@@ -71,7 +71,7 @@ Claude Code turns auto-update off for marketplaces that Anthropic doesn't run, s
 1. Type `/plugin` and open **Marketplaces**.
 2. Choose **playermind**, then **Enable auto-update**.
 
-From then on Claude Code fetches new versions when it starts. They work after a restart or `/reload-plugins`. A plugin can't flip this switch for you. This keeps the plugin cache, slash commands and engine together. The Marketplace owns its own schedule. PlayerMind never edits Claude settings or a Marketplace checkout.
+From then on Claude Code fetches new versions when it starts. They work after a restart or `/reload-plugins`. A plugin can't flip this switch for you. This keeps the plugin cache, slash commands and engine together. The Marketplace owns its own schedule. playermind never edits Claude settings or a Marketplace checkout.
 
 ### Standalone Node CLI and MCP
 
@@ -93,7 +93,7 @@ Enabling is local. On the next project command the CLI checks for a newer stable
 | `updates rollback` | Return to the previous verified version or the original installation and pause checks |
 | `updates path` | Perform a due automatic check and print the verified plugin folder for local loading |
 
-Keep the original CLI or server as your launcher. The 0.8.0 CLI parses switches before it selects an updated engine. With that launcher, write new boolean switches as `--brief=true` or `--require-all-profiles=true`. For help on the selected runtime in a POSIX shell, run `node "$(node dist/cli.js updates path)/dist/cli.js" --help` from the original directory. For a full local plugin including updated skills, resolve the folder on every launch. In a POSIX shell, run this from your game directory after setting `PLUGIN` to the absolute path of the original PlayerMind folder.
+Keep the original CLI or server as your launcher. The 0.8.0 CLI parses switches before it selects an updated engine. With that launcher, write new boolean switches as `--brief=true` or `--require-all-profiles=true`. For help on the selected runtime in a POSIX shell, run `node "$(node dist/cli.js updates path)/dist/cli.js" --help` from the original directory. For a full local plugin including updated skills, resolve the folder on every launch. In a POSIX shell, run this from your game directory after setting `PLUGIN` to the absolute path of the original playermind folder.
 
 ```sh
 claude --plugin-dir "$(node "$PLUGIN/dist/cli.js" updates path)"
@@ -103,11 +103,11 @@ A folder loaded this way has the newest skills but no edit hooks. With the origi
 
 In PowerShell use `claude --plugin-dir (node "$PLUGIN/dist/cli.js" updates path)`. If you use a fixed `--plugin-dir` instead, that folder still supplies the skill text. The standalone engine can update independently. Use `/playermind:start updates` to see which version is running.
 
-Set `PLAYERMIND_OFFLINE=1` to prevent all standalone update requests, including manual checks, while keeping the verified runtime. A failed transfer leaves the prior version selected. If validation of a stored copy fails, the launcher tries the previous copy then the original. If the current stable copy was damaged, `updates apply` can reinstall it. A successful repair moves the damaged copy into a `.damaged-` directory for inspection. You can remove these backups after checking them. If local state itself is damaged, close PlayerMind, move the affected directory under `~/.playermind-updates/` aside and restart the original installation.
+Set `PLAYERMIND_OFFLINE=1` to prevent all standalone update requests, including manual checks, while keeping the verified runtime. A failed transfer leaves the prior version selected. If validation of a stored copy fails, the launcher tries the previous copy then the original. If the current stable copy was damaged, `updates apply` can reinstall it. A successful repair moves the damaged copy into a `.damaged-` directory for inspection. You can remove these backups after checking them. If local state itself is damaged, close playermind, move the affected directory under `~/.playermind-updates/` aside and restart the original installation.
 
 ### Release channel and trust
 
-The client only reads the official `kinetixia/PlayerMind` repository on `raw.githubusercontent.com` over HTTPS. The manifest `updates/runtime.json` is generated locally by `npm run build`. It covers the compiled runtime, skills, plugin manifests, package metadata and licence. The compatibility index `updates/stable.json` lets launchers through 0.11.0 reuse the icon already present in those installations. If that local file was removed or altered, install a fresh copy from `main`. Current installations use no bundled images. The client verifies SHA-256 digests, sizes, required paths, static imports and version consistency before activating a staged copy. No package manager, Git operation or install script is run on the client.
+The client only reads the official `kinetixia/playermind` repository on `raw.githubusercontent.com` over HTTPS. The manifest `updates/runtime.json` is generated locally by `npm run build`. It covers the compiled runtime, skills, plugin manifests, package metadata and licence. The compatibility index `updates/stable.json` lets launchers through 0.11.0 reuse the icon already present in those installations. If that local file was removed or altered, install a fresh copy from `main`. Current installations use no bundled images. The client verifies SHA-256 digests, sizes, required paths, static imports and version consistency before activating a staged copy. No package manager, Git operation or install script is run on the client.
 
 This design trusts the official repository and the HTTPS connection. Checksums cannot protect against an attacker who controls both the manifest and the code. There is no separate publisher signature. Keep the channel disabled in environments requiring independent signatures. See [privacy](PRIVACY.md#optional-update-checks).
 
@@ -115,7 +115,7 @@ This design trusts the official repository and the HTTPS connection. Checksums c
 
 ## Connect Roblox Studio
 
-PlayerMind uses Roblox's official Studio MCP server. You need it for places without exported scripts and for live runs.
+playermind uses Roblox's official Studio MCP server. You need it for places without exported scripts and for live runs.
 
 1. Install Roblox Studio and open your place.
 2. In Studio, open **Assistant**, then **... > Settings > MCP Servers** (**Manage MCP Servers** in older versions), and turn on **Enable Studio as MCP server**.
@@ -123,7 +123,7 @@ PlayerMind uses Roblox's official Studio MCP server. You need it for places with
 4. For live runs connect the server to Claude Code too. The easiest route is Roblox's own Claude Code plugin: run `/plugin`, search for **Roblox Studio** and install it.
 5. Ask Claude to "list my open Roblox Studio windows". If it names your place, live runs will work.
 
-PlayerMind opens its own read-only connection only while a tool needs it. It starts Roblox's launcher from its standard location and runs fixed scripts that ship with the plugin. Set `PLAYERMIND_STUDIO=off` to turn this connection off.
+playermind opens its own read-only connection only while a tool needs it. It starts Roblox's launcher from its standard location and runs fixed scripts that ship with the plugin. Set `PLAYERMIND_STUDIO=off` to turn this connection off.
 
 Studio's MCP server runs on your own computer, so none of this works from Claude on the web. Roblox Studio needs Windows or macOS.
 

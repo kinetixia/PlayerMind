@@ -1,7 +1,7 @@
 // Which place is open, asked before a playtest starts. The window title doesn't always show the place ID.
 import { StudioError } from "../studio/client.js";
 /** Runs in the Edit datamodel, so nothing has to be started for it. */
-export const PLACE_CHECK = `-- PlayerMind place check | Edit datamodel | read-only
+export const PLACE_CHECK = `-- playermind place check | Edit datamodel | read-only
 return game:GetService("HttpService"):JSONEncode({v = 1, place = string.format("%.0f", game.PlaceId), game = string.format("%.0f", game.GameId)})`;
 const id = (v) => typeof v === "string" && /^\d{1,19}$/.test(v) ? v.replace(/^0+(?=\d)/, "") : undefined;
 /** `shown` is the place ID from the window title. */

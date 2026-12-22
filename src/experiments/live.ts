@@ -1,5 +1,5 @@
 // Live (level C) experiments are executed by Claude through an existing
-// Roblox Studio MCP connection (Roblox's official server). PlayerMind does
+// Roblox Studio MCP connection (Roblox's official server). playermind does
 // not drive Studio itself; it supplies the protocol, read-only probes and a
 // place to record what was actually observed.
 
@@ -27,7 +27,7 @@ export interface LivePlan {
 }
 
 /** Read-only probe: returns leaderstat values for each player in the session (no names or ids). */
-export const PROBE_LEADERSTATS = `-- PlayerMind read-only probe: leaderstats snapshot (no player names or ids)
+export const PROBE_LEADERSTATS = `-- playermind read-only probe: leaderstats snapshot (no player names or ids)
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local out = {}
@@ -46,7 +46,7 @@ end
 return HttpService:JSONEncode(out)`;
 
 /** Counts only Tools in the standard Roblox containers, without inventory or player identifiers. */
-export const PROBE_INVENTORY = `-- PlayerMind read-only probe: inventory counts
+export const PROBE_INVENTORY = `-- playermind read-only probe: inventory counts
 local function countTools(container)
   if not container then return nil end
   local count = 0
@@ -62,7 +62,7 @@ end
 return game:GetService("HttpService"):JSONEncode(out)`;
 
 /** Read-only probe: lists RemoteEvents/RemoteFunctions by path. */
-export const PROBE_REMOTES = `-- PlayerMind read-only probe: list remotes
+export const PROBE_REMOTES = `-- playermind read-only probe: list remotes
 local found = {}
 for _, inst in ipairs(game:GetDescendants()) do
   if inst:IsA("RemoteEvent") or inst:IsA("RemoteFunction") or inst:IsA("UnreliableRemoteEvent") then
@@ -115,7 +115,7 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
   });
   push({
     intent: "Check the session and record the starting state",
-    capability: "PlayerMind's own Studio connection",
+    capability: "playermind's own Studio connection",
     suggestedTools: ["playermind_studio"],
     observe: `Call playermind_studio with action observe and this run ID. It records the player count, device, screen, currency and Tool counts and checks that Studio runs the analysed code.${players > 1 || device !== "desktop" ? ` This run needs ${[players > 1 ? `${players} players` : "", device !== "desktop" ? `a ${device} client` : ""].filter(Boolean).join(" and ")} in that record.` : ""}`,
   });
@@ -170,9 +170,9 @@ export function buildLivePlan(journey: Journey, profile: Profile, index: Project
   });
   push({
     intent: "Measure frame timing while the main action repeats",
-    capability: "RoCore, if it is installed",
+    capability: "rocore, if it is installed",
     suggestedTools: ["rocore_studio"],
-    observe: "Call rocore_studio with action measure and side client, then side server. It finds this run by itself and PlayerMind adds the result when the run finishes. Without RoCore record this step as not run.",
+    observe: "Call rocore_studio with action measure and side client, then side server. It finds this run by itself and playermind adds the result when the run finishes. Without rocore record this step as not run.",
   });
   sense("after the last action");
   if (index.mechanics.some((m) => m.kind === "currency" || m.kind === "leaderstat")) {

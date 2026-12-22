@@ -1,5 +1,5 @@
 {
-  "_comment": "Not needed when installed as a plugin (plugin.json declares the server). Use this only to run the PlayerMind MCP server without the plugin.",
+  "_comment": "Not needed when installed as a plugin (plugin.json declares the server). Use this only to run the playermind MCP server without the plugin.",
   "playermind": {
     "command": "node",
     "args": ["/absolute/path/to/playermind/dist/mcp/server.js"]

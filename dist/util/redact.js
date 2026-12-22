@@ -97,7 +97,7 @@ export function looksSecretBearing(text) {
 /**
  * Remove terminal control sequences from text that came from a project
  * (file names, strings in scripts). Keeps newlines and tabs. Used at every
- * place text leaves PlayerMind: CLI output, MCP text and Markdown reports.
+ * place text leaves playermind: CLI output, MCP text and Markdown reports.
  */
 export function stripControl(s) {
     // ESC/CSI/OSC sequences first, then any remaining C0/C1 control characters

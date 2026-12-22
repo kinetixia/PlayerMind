@@ -23,7 +23,7 @@ export async function opInit(root, brief = false) {
     const r = await e.analyze();
     return {
         text: brief ? `${created.length ? "Initialised" : "Refreshed"} .playermind/ · Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}) · ${r.index.stats.luauFiles} Luau · ${r.findings.length} findings${r.index.unknowns.some((u) => u.startsWith("Partial analysis:")) ? " · INCOMPLETE" : ""}` : [
-            created.length ? `Created: ${created.join(", ")}` : "PlayerMind was already initialised; refreshed the index.",
+            created.length ? `Created: ${created.join(", ")}` : "playermind was already initialised; refreshed the index.",
             "Analysis data stays in .playermind/. No telemetry. Automatic release checks are optional and separate from project analysis.",
             `Indexed ${r.index.stats.filesScanned} files (${r.index.stats.luauFiles} Luau), excluded ${r.index.excluded.length}.`,
             `Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}). Mechanics: ${r.index.mechanics.length}. Findings: ${r.findings.length}. Journeys: ${r.journeys.length}.`,
@@ -227,7 +227,7 @@ export async function opMemory(root) {
 export async function opStatus(root) {
     const e = new Engine(root);
     if (!(await e.ws.isInitialized()))
-        return { text: "PlayerMind is not initialised here. Run /playermind:start.", data: { initialized: false } };
+        return { text: "playermind is not initialised here. Run /playermind:start.", data: { initialized: false } };
     await e.ws.assertSafe();
     const prevIndex = await e.loadIndex();
     const { index, findings, journeys } = await e.current();
@@ -249,7 +249,7 @@ export async function opStatus(root) {
     const awaiting = runs.filter((r) => r.status === "awaiting-observations");
     const comparisons = (await e.ws.listJson("comparisons")).length;
     const lines = [
-        `PlayerMind ${ENGINE_VERSION} | project ${path.basename(e.ws.root)}${index.revision ? ` @ ${index.revision}` : ""}`,
+        `playermind ${ENGINE_VERSION} | project ${path.basename(e.ws.root)}${index.revision ? ` @ ${index.revision}` : ""}`,
         `Index: ${index.stats.filesScanned} files, ${changed} changed since the previous index, game type ${index.gameType.type} (${index.gameType.confidence}).`,
         `Findings: ${findings.length} (${findings.filter((f) => f.severity === "high" || f.severity === "critical").length} high+). Journeys: ${journeys.length}.`,
         `Runs: ${runs.length} (A ${byLevel("A-static")}, B ${byLevel("B-deterministic")}, C ${byLevel("C-live")}); ${stale} stale; ${awaiting.length} live run(s) awaiting observations${awaiting.length ? `: ${awaiting.map((r) => r.id).join(", ")}` : ""}.`,
@@ -306,7 +306,7 @@ export async function opDoctor(root) {
     }
     checks.push({ ok: studioAvailable() ? true : null, name: "Roblox Studio", detail: process.env.PLAYERMIND_STUDIO === "off" ? "turned off by PLAYERMIND_STUDIO=off" : studioAvailable()
             ? "launcher found. Use playermind_studio to find the open place. Its MCP server must be enabled in Studio." : "MCP launcher not found on this computer. Reading from Studio and live runs need Roblox Studio on Windows or macOS." });
-    checks.push({ ok: null, name: "Studio tools for Claude", detail: "PlayerMind only reads from Studio. To play, Claude also needs its own Studio connection. Look for list_roblox_studios in its tool list." });
+    checks.push({ ok: null, name: "Studio tools for Claude", detail: "playermind only reads from Studio. To play, Claude also needs its own Studio connection. Look for list_roblox_studios in its tool list." });
     const icon = (ok) => (ok === true ? "ok  " : ok === false ? "FAIL" : "note");
     return { text: checks.map((c) => `${icon(c.ok)} ${c.name}: ${c.detail}`).join("\n"), data: checks };
 }

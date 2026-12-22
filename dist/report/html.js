@@ -330,7 +330,7 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
 <main class="wrap">
   <section class="hero" aria-labelledby="title">
     <h1 id="title">${esc(input.projectName)}</h1>
-    <p class="sub">Player friction map. PlayerMind thinks this is <strong>${esc(index.gameType.type === "unknown" ? "a game it can't classify yet" : `a ${index.gameType.type} game`)}</strong> (${esc(index.gameType.confidence)} confidence) and placed <strong>${findings.length} part${findings.length === 1 ? "" : "s"}</strong> on the plate: ${count("critical") + count("high")} high or critical, ${count("medium")} medium, ${count("low") + count("info")} low.</p>
+    <p class="sub">Player friction map. playermind thinks this is <strong>${esc(index.gameType.type === "unknown" ? "a game it can't classify yet" : `a ${index.gameType.type} game`)}</strong> (${esc(index.gameType.confidence)} confidence) and placed <strong>${findings.length} part${findings.length === 1 ? "" : "s"}</strong> on the plate: ${count("critical") + count("high")} high or critical, ${count("medium")} medium, ${count("low") + count("info")} low.</p>
     ${plate(groups.flatMap((s) => findings.filter((f) => f.severity === s)))}
     <p class="honesty">${esc(honesty)}</p>
     <ul class="key" aria-label="How to read the parts">
@@ -374,9 +374,9 @@ footer{margin-top:40px;font-size:13px;color:var(--ink);background:var(--sheet);p
   ${journeysHtml(journeys, runs, stale)}
   ${comparisonsHtml(comparisons)}
 
-  ${index.unknowns.length ? `<section class="sheet" id="unknowns"><h2>What PlayerMind couldn't check</h2><ul class="unknowns">${index.unknowns.map((u) => `<li>${esc(u)}</li>`).join("")}</ul></section>` : ""}
+  ${index.unknowns.length ? `<section class="sheet" id="unknowns"><h2>What playermind couldn't check</h2><ul class="unknowns">${index.unknowns.map((u) => `<li>${esc(u)}</li>`).join("")}</ul></section>` : ""}
 
-  <footer>Made by PlayerMind ${esc(input.engineVersion)} on ${esc(input.generatedAt.slice(0, 16).replace("T", " "))} UTC from ${index.stats.filesScanned} files${index.revision ? ` at ${esc(index.revision)}` : ""}. Profiles are test configurations, not real players, and nothing here predicts how real people will behave. This file makes no network requests.</footer>
+  <footer>Made by playermind ${esc(input.engineVersion)} on ${esc(input.generatedAt.slice(0, 16).replace("T", " "))} UTC from ${index.stats.filesScanned} files${index.revision ? ` at ${esc(index.revision)}` : ""}. Profiles are test configurations, not real players, and nothing here predicts how real people will behave. This file makes no network requests.</footer>
 </main>
 <script>${FILTER_JS}</script>
 </body>

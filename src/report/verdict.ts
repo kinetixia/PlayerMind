@@ -45,7 +45,7 @@ export function byImpact(a: Finding, b: Finding): number {
 // Two fixed vocabularies, so a report never makes a hypothesis look like a bug
 // or a calculation look like a test that ran.
 
-/** How sure PlayerMind is that a finding is a real problem. */
+/** How sure playermind is that a finding is a real problem. */
 export type Certainty = "CONFIRMED" | "LIKELY" | "POTENTIAL" | "NOT_VERIFIED";
 
 export const CERTAINTY_MEANING: Record<Certainty, string> = {

@@ -3,7 +3,11 @@
 import { visit, type Expr, type Fn, type Script, type Stat, type Variable } from "../luau/ast.js";
 import { CLASSES } from "../luau/classes.js";
 
-export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name" | "owner-unchecked" | "shared-template" | "after-destroy" | "shared-cooldown";
+export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name" | "owner-unchecked" | "shared-template" | "after-destroy" | "shared-cooldown"
+  | "late-join" | "memory-cooldown" | "votes-again" | "placed-by-client" | "saved-as-sent" | "touch-pays" | "granted-anyway" | "join-unprotected" | "trade-unchecked" | "paid-first" | "timer-cut-short" | "past-the-last" | "text-too-early"
+  | "exact-price" | "record-not-kept" | "gui-vanishes" | "made-without-limit" | "leavers-stay" | "no-character" | "field-not-saved"
+  | "never-marked" | "same-one-twice" | "entry-again" | "paid-refused" | "saved-anyway" | "shared-lists" | "stage-goes-back"
+  | "in-list-twice" | "paid-overwritten" | "day-too-short" | "paid-for-asking" | "touch-stacks" | "notice-stays" | "never-cleared" | "relay-without-limit" | "place-without-prize" | "worse-for-more";
 export interface Slip { kind: SlipKind; name: string; line: number; /** the line this one conflicts with */ other?: number; hint?: string }
 
 const BUILTIN = new Set(`_G _VERSION assert buffer bit32 collectgarbage coroutine debug error gcinfo getfenv getmetatable ipairs loadstring math newproxy next os pairs pcall
@@ -28,7 +32,7 @@ export function near(a: string, b: string): boolean {
   }
   return row[b.length]! <= 2;
 }
-function meant(word: string, options: Iterable<string>): string | undefined {
+export function meant(word: string, options: Iterable<string>): string | undefined {
   if (word.length < 5) return undefined;
   // Stylist and stylist, or widgets and widget, are usually two different things.
   const stem = (s: string) => s.toLowerCase().replace(/s$/, "");
@@ -48,7 +52,7 @@ function plain(e: Expr): string | null {
     default: return null;
   }
 }
-const bare = (e: Expr): Expr => e.k === "group" ? bare(e.of) : e;
+export const bare = (e: Expr): Expr => e.k === "group" ? bare(e.of) : e;
 const root = (e: Expr): Expr => e.k === "index" ? root(e.of) : e.k === "call" ? root(e.of) : e.k === "group" ? root(e.of) : e.k === "two" && e.op === "or" ? root(e.a) : e;
 
 const STORE_CALL = /^(?:Get|Set|Update|Increment|Remove)Async$/, STORE_WRITE = /^(?:SetAsync|UpdateAsync)$/;
@@ -175,7 +179,7 @@ function ownerUnchecked(s: Script): Slip | undefined {
 }
 
 const CLOCK = (e: Expr): boolean => e.k === "call" && !e.method && (e.of.k === "name" ? !e.of.ref && (e.of.name === "tick" || e.of.name === "time") : e.of.k === "index" && e.of.of.k === "name" && e.of.of.name === "os" && ["clock", "time"].includes(e.of.key ?? ""));
-const isClock = (e: Expr | undefined): boolean => { const x = e && bare(e); return !!x && (CLOCK(x) || (x.k === "name" && !!x.ref?.init && !x.ref.param && CLOCK(bare(x.ref.init)))); };
+export const isClock = (e: Expr | undefined): boolean => { const x = e && bare(e); return !!x && (CLOCK(x) || (x.k === "name" && !!x.ref?.init && !x.ref.param && CLOCK(bare(x.ref.init)))); };
 /** Functions for one player that use something there is only one of. */
 function sharedByAll(s: Script): Slip[] {
   const out: Slip[] = [];

@@ -158,7 +158,7 @@ test("a session tidies up files of sessions from long ago and touches nothing el
   assert.equal(left.length, 3);
 });
 
-test("leaks are left to RoCore when it watches the same session", async (t) => {
+test("leaks are left to rocore when it watches the same session", async (t) => {
   const { root, ws } = await game(t);
   const leak = 'game:GetService("Players").PlayerAdded:Connect(function(player)\n\tlocal part = Instance.new("Part")\n\tpart.Name = player.Name\n\tpart.Parent = workspace\nend)\n';
   const watched = createHash("sha256").update("one").digest("hex").slice(0, 16);
@@ -168,5 +168,5 @@ test("leaks are left to RoCore when it watches the same session", async (t) => {
   await write(root, `.rocore/guard/work-${watched}.json`, "{}");
   const both = [await afterPlay(ws, "one", FILE), await afterPlay(ws, "two", FILE)];
   assert.doesNotMatch(both[0] ?? "", /leak/);
-  assert.match(both[1] ?? "", /leak/, "The other session has no RoCore record");
+  assert.match(both[1] ?? "", /leak/, "The other session has no rocore record");
 });

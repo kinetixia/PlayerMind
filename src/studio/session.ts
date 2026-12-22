@@ -1,5 +1,5 @@
 // Read-only operations on an open Studio. Script text stays in the memory of this
-// process. Shared by PlayerMind and RoCore.
+// process. Shared by playermind and rocore.
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { StudioClient, StudioError, ENABLE_HELP, launcher, type RemoteTool } from "./client.js";
@@ -123,7 +123,7 @@ export function stampOf(text: string | Buffer): Stamp {
 }
 export const sameStamp = (x: Stamp, y: Stamp) => x.size === y.size && x.a === y.a && x.b === y.b;
 
-/** One fingerprint of the code in an open place. PlayerMind and RoCore compute it the same way. */
+/** One fingerprint of the code in an open place. playermind and rocore compute it the same way. */
 export function revisionOf(scripts: Pick<StudioScript, "names" | "className" | "side" | "disabled" | "size" | "a" | "b">[]): string {
   const rows = scripts.map((s) => JSON.stringify([s.names, s.className, s.side, s.disabled, s.size, s.a, s.b])).sort();
   return createHash("sha256").update("roblox-code-1\n" + rows.join("\n")).digest("hex");

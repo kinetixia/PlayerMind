@@ -151,8 +151,15 @@ export function judge(raw, world) {
             continue;
         add({ kind: "stuck", id: s.name, side: side(s.side), at: place(s.place), title: `Waits forever for ${s.name}`, detail: `${where} never gets a child called ${s.name}. Nothing after this line runs.`, fix: `Check the name and the place. If ${s.name} is optional, give WaitForChild a time limit and handle nil.`, severity: "high", certainty: s.hard ? "possible" : world.partial ? "likely" : "sure" });
     }
+    // One hole is one report, however many buttons send the message.
+    const holes = new Map(), holeOf = (x) => [x.remote.split("(")[0], /argument \d+/.exec(x.change)?.[0] ?? x.change, !!x.other].join("|");
+    for (const x of raw.exploits)
+        holes.set(holeOf(x), (holes.get(holeOf(x)) ?? 0) + 1);
     for (const x of raw.exploits) {
-        const remote = short(x.remote);
+        const remote = short(x.remote), ways = holes.get(holeOf(x)) ?? 0;
+        if (!ways)
+            continue;
+        holes.set(holeOf(x), 0);
         if (x.other) {
             const [stat, change] = Object.entries(x.other)[0] ?? ["", [0, 0]];
             add({ kind: "other-player", id: remote, side: "server", at: place(x.at), title: `A player can change ${label(stat)} of another player through ${remote}`, detail: `A message that named another player changed that player's ${label(stat)} from ${quote(change[0])} to ${quote(change[1])}.`, fix: "Use the player that Roblox passes to the handler. Take another player as a value only where the game means it, and check it.", severity: "medium", certainty: "likely" });
@@ -161,7 +168,7 @@ export function judge(raw, world) {
         add({
             kind: "exploit", id: `${remote} ${x.stat}`, side: "server", at: place(x.at),
             title: `Any player can give themselves ${label(x.stat)} through ${remote}`,
-            detail: `${x.real ? "The game's own message" : "A message"} with ${x.change} changed ${label(x.stat)} from ${quote(x.from)} to ${quote(x.to)}.${x.usual ? ` The honest message changes it by ${quote(x.usual)}.` : ""}`,
+            detail: `${x.real ? "The game's own message" : "A message"} with ${x.change} changed ${label(x.stat)} from ${quote(x.from)} to ${quote(x.to)}.${x.usual ? ` The honest message changes it by ${quote(x.usual)}.` : ""}${ways > 1 ? ` The same value works in ${ways - 1} more way${ways === 2 ? "" : "s"}.` : ""}`,
             fix: "Work the amount out on the server. Treat what the client sends only as a wish, and check its type, range and price.",
             severity: "critical", certainty: "sure",
         });
@@ -178,8 +185,12 @@ export function judge(raw, world) {
     for (const a of raw.actions)
         if (a.kind !== "receipt")
             for (const [stat, [from, to]] of Object.entries(a.changed ?? {}))
-                if (from >= 0 && to < 0 && stat.startsWith("leaderstats.") && !out.some((p) => p.kind === "below-zero"))
+                if (from >= 0 && to < 0 && owned(stat) && !out.some((p) => p.kind === "below-zero"))
                     add({ kind: "below-zero", id: stat, side: "server", at: place(a.at), title: `${label(stat)} falls below zero, so the player gets something without paying`, detail: `The player had ${quote(from)} ${label(stat)}, used ${short(a.name)}, and had ${quote(to)} afterwards. Nothing was cheated.`, fix: "On the server, compare the balance with the price first and stop when it isn't enough.", severity: "high", certainty: "likely" });
+    for (const [stat, x] of Object.entries(raw.stale ?? {}))
+        add({ kind: "stale-number", id: stat, side: "server", at: place(x.action.at), title: stat.startsWith("@") ? `The attribute ${stat.slice(1)} keeps an old amount` : `The leaderboard shows an old amount of ${label(stat)}`, detail: `After the player used ${short(x.action.name)}, the server had ${quote(x.real)} ${label(stat)} for the player and ${stat.startsWith("@") ? "the attribute" : "the leaderboard"} still showed ${quote(x.shown)}. It stayed wrong for more than ten seconds.`, fix: `Set ${stat.startsWith("@") ? "the attribute" : "leaderstats"} in the function that changes the amount, so that no place can forget it.`, severity: "medium", certainty: "likely" });
+    for (const x of raw.texts ?? [])
+        add({ kind: "stale-text", id: x.stat, side: "client", at: place(x.at), title: `The screen says "${x.text}", but the player has ${quote(x.real)}`, detail: `The player came back, and seconds later ${short(x.name)} still showed "${x.text}". The text is probably set only when the amount changes.`, fix: "Set the text once when the script starts, with the amount the player has then, and after that at every change.", severity: "medium", certainty: "likely" });
     for (const a of raw.actions)
         if (a.kind === "receipt") {
             const granted = /PurchaseGranted/.test(a.answer ?? "");
@@ -228,18 +239,24 @@ export function judge(raw, world) {
                 severity: p || !l.shown ? "critical" : "high", certainty: p && !l.hard ? "sure" : "likely",
             });
         }
-    const b = raw.back;
+    const whole = raw.back;
+    // A leaderboard that was behind the real number says nothing about what was saved.
+    const known = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => whole?.behind?.[k] === undefined || whole.behind[k] === whole.before[k]));
+    const b = whole && { ...whole, before: known(whole.before), had: known(whole.had) };
     if (b?.stores) {
         const late = !(b.leaving ?? b.saved), fix = "Save in Players.PlayerRemoving and in game:BindToClose.", missing = Object.keys(raw.missing).length;
         // What the player really earned counts more than what the simulator put there. An older amount that
         // comes back is proof. A number that starts at zero again can also belong to one round only.
-        const fell = Object.keys(b.before).filter((k) => k.startsWith("leaderstats.") && b.has[k] !== undefined && b.before[k] > b.has[k]);
-        const saved = (k) => b.has[k] > 0 && b.has[k] !== raw.fresh?.[k];
-        const older = fell.find(saved), k = older ?? (late && !b.saved ? fell[0] : undefined);
+        // Money of one round starts over too, and a timer that pays right after joining makes it look like an
+        // old amount. So the amount has to be in the save, unless the save is packed and can't be read.
+        const fell = Object.keys(b.before).filter((k) => owned(k) && b.has[k] !== undefined && b.before[k] > b.has[k]);
+        const proof = (k) => b.proof?.[k] === true;
+        const saved = (k) => proof(k) || b.clear === false && k.startsWith("leaderstats.") && b.has[k] > 0 && b.has[k] !== raw.fresh?.[k];
+        const older = fell.find(proof) ?? fell.find(saved), k = older ?? (late && !b.saved ? fell.find((x) => x.startsWith("leaderstats.")) : undefined);
         // Money that was spent since the last save comes back too: the amount is an old one, only higher.
         const stale = late && !k ? Object.keys(b.before).find((x) => x.startsWith("leaderstats.") && b.has[x] !== b.before[x] && saved(x) && b.had[x] - b.has[x] >= 4000) : undefined;
         if (k)
-            add({ kind: "not-saved", id: "", side: "server", title: `${label(k)} earned since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[k])} ${label(k)} and came back with ${quote(b.has[k])}. ${late ? "Nothing was saved when the player left." : "The save at leaving didn't hold the newest amount."}`, fix, severity: "critical", certainty: missing ? "possible" : older ? "sure" : "likely" });
+            add({ kind: "not-saved", id: "", side: "server", title: `${label(k)} earned since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[k])} ${label(k)} and came back with ${quote(b.has[k])}. ${late ? "Nothing was saved when the player left." : "The save at leaving didn't hold the newest amount."}`, fix, severity: "critical", certainty: missing ? "possible" : older && proof(older) ? "sure" : "likely" });
         else if (stale)
             add({ kind: "not-saved", id: "", side: "server", title: `What happened to ${label(stale)} since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[stale])} ${label(stale)} and came back with ${quote(b.has[stale])}, an amount from an earlier save. Nothing was saved when the player left.`, fix, severity: "critical", certainty: missing ? "possible" : "likely" });
         // A save of the minute that comes later belongs to somebody else: this player is gone.
@@ -274,6 +291,8 @@ export function judge(raw, world) {
     // What stays after every single round of playing. A game may build on purpose, so this is never certain.
     // Something with a pause of its own happens in every second or third round only.
     const rounds = raw.snapshots.filter((x) => x.name.startsWith("round "));
+    // A model has many parts, made on many lines. The first line stands for all of them.
+    const grown = new Set();
     if (rounds.length >= 5)
         for (const what of ["connections", "waiting", "instances"])
             for (const key of Object.keys(rounds.at(-1)[what])) {
@@ -284,6 +303,10 @@ export function judge(raw, world) {
                 const noun = { connections: "event connections", waiting: "running loops or waiting threads", instances: "instances" }[what], bar = key.indexOf("|"), spot = place(key.slice(bar + 1));
                 if (out.some((p) => p.kind === "leak" && p.at?.file === spot.file && p.at.line === spot.line))
                     continue;
+                const same = [what, spot.file, ...n].join("|");
+                if (what === "instances" && grown.has(same))
+                    continue;
+                grown.add(same);
                 add({ kind: "leak", id: what + " round", side: side(key.slice(0, bar)), at: spot, title: `${more} more ${noun} stay behind each time the player does the same things again`, detail: `${n.join(", ")} after ${n.length} rounds of playing. ${key.startsWith("client") ? "The player's game" : "The server"} gets slower the longer it runs.`,
                     fix: what === "instances" ? "Destroy what is no longer needed, for example with Debris:AddItem, or use the old ones again. If the game builds these on purpose, set a limit." : what === "waiting" ? "Let the loop end when its job is done." : "Disconnect the connection when its job is done, or connect once outside this function.", severity: more >= 20 || what !== "instances" ? "medium" : "low", certainty: "likely" });
             }
@@ -308,7 +331,9 @@ function close(a, b) {
     return row.at(-1) <= 2;
 }
 const side = (s) => s === "client" ? "client" : "server";
-const label = (stat) => stat.replace(/^leaderstats\./, "").replace(/^@/, "the attribute ");
+const label = (stat) => stat.startsWith("~") ? stat.slice(1).split(".").reverse().find((x) => /[a-z]/i.test(x)) ?? stat.slice(1) : stat.replace(/^leaderstats\./, "").replace(/^@/, "the attribute ");
+/** What the player collects: shown in the list of players, or a number that the server keeps for the player. */
+const owned = (stat) => /^(?:leaderstats\.|~)/.test(stat);
 const cache = new WeakMap();
 /** The lines of every script, by its path in the game. */
 export function sources(world) {

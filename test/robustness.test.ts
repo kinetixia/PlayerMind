@@ -54,7 +54,7 @@ test("lexer: \\z escapes, numeric escapes, nested interpolation and unterminated
   assert.equal(deep.at(-1)?.type, "eof");
 });
 
-test("control sequences are stripped from text that leaves PlayerMind", () => {
+test("control sequences are stripped from text that leaves playermind", () => {
   assert.equal(stripControl("a\u001b[31mred\u001b[0m\u001b]0;title\u0007b\u0000c\n\td"), "aredbc\n\td");
 });
 

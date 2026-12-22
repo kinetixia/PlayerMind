@@ -2,6 +2,7 @@
 // can be refused must have its answer read. Each half can live in its own file, so every file
 // only writes down what it saw and joinHalves puts the project together.
 import { visit } from "../luau/ast.js";
+import { meant } from "./slips.js";
 /** A list that the creator fills by hand can be empty. */
 const LIST = /ban|block|black|white|allow|admin|ignore|skip|exclu|except|vip|tester|debug/i;
 const COMPARE = new Set(["<", ">", "<=", ">="]);
@@ -26,6 +27,22 @@ function isClock(e) {
     if (f.k === "name")
         return !f.ref && (f.name === "tick" || f.name === "time");
     return f.k === "index" && f.of.k === "name" && !f.of.ref && f.of.name === "os" && (f.key === "time" || f.key === "clock");
+}
+/** local n = math.random(1, 100), then sum += chance and n <= sum */
+function rolls(fn) {
+    let hundred = false, grows = false, compares = false;
+    const is = (e, v) => !!e && isWord(inner(e), v);
+    visit(fn.body, {
+        stat(x) { if (x.k === "assign" && (x.op === "+=" || x.op === "-="))
+            grows = true; },
+        expr(e) {
+            if (e.k === "two" && COMPARE.has(e.op))
+                compares = true;
+            if (e.k === "call" && (e.method === "NextInteger" || !e.method && e.of.k === "index" && e.of.key === "random") && (is(e.args[0], "1") && is(e.args[1], "100") || e.args.length === 1 && is(e.args[0], "100")))
+                hundred = true;
+        },
+    });
+    return hundred && grows && compares;
 }
 /** The parts of a sum or a comparison. A local that is never changed stands for its value. */
 function terms(e, depth = 0) {
@@ -104,6 +121,16 @@ export function readHalves(s, tokens) {
     const compared = [];
     const names = [];
     const off = new Set(), on = new Map(), reads = new Set(), targets = new Set();
+    const odds = [];
+    const oddsOf = (name, e) => {
+        const t = inner(e);
+        if (t.k !== "table" || t.items.length < 2 || !t.items.every((i) => i.key && inner(i.value).k === "value"))
+            return;
+        const sum = t.items.reduce((n, i) => n + Number(inner(i.value).value), 0);
+        if (Number.isFinite(sum))
+            odds.push({ name, line: t.line, sum: Math.round(sum * 1000) / 1000 });
+    };
+    const sent = [], items = new Set();
     const once = [], into = [];
     const moduleOf = (e) => {
         const x = e && inner(e);
@@ -220,6 +247,21 @@ export function readHalves(s, tokens) {
         expr(e) {
             if (e.k === "index" && e.key && !targets.has(e))
                 reads.add(e.key);
+            if (e.k === "table")
+                for (const i of e.items)
+                    if (i.key && /odds|chances?$|probab|rates$/i.test(i.key))
+                        oddsOf(i.key, i.value);
+            if (e.k === "call" && /^(?:FireServer|InvokeServer)$/.test(e.method ?? ""))
+                for (const a of e.args)
+                    if (a.k === "text" && !a.mixed && /^\w{5,40}$/.test(a.value) && sent.length < 200)
+                        sent.push({ text: a.value, line: a.line });
+            if (e.k === "table")
+                for (const i of e.items)
+                    if (inner(i.value).k === "table") {
+                        const k = i.key ?? (i.by?.k === "text" ? i.by.value : "");
+                        if (k && items.size < 5000)
+                            items.add(k);
+                    }
             if (e.k === "call" && !e.args.length)
                 blank.push({ of: e.of, ...(e.method ? { method: e.method } : {}), line: e.line });
             if (e.k === "index")
@@ -352,6 +394,14 @@ export function readHalves(s, tokens) {
         out.flags = flags;
     if (once.length)
         out.once = once;
+    if (odds.length)
+        out.odds = odds;
+    if (s.fns.some(rolls))
+        out.roll = true;
+    if (sent.length)
+        out.sent = sent;
+    if (items.size)
+        out.items = [...items];
     if (off.size)
         out.off = [...off];
     if (into.length)
@@ -398,13 +448,28 @@ export function joinHalves(files) {
                 words.add(w);
     }
     const reads = new Set(files.flatMap((f) => f.halves?.reads ?? []));
+    const rolled = files.some((f) => f.halves?.roll);
     const off = new Set(files.flatMap((f) => f.halves?.off ?? []));
     const homeOf = (path, module) => {
         const homes = files.filter((x) => module ? moduleName(x.path) === module : x.path === path);
         return homes.length === 1 ? homes[0] : undefined;
     };
     const out = [];
+    const items = new Set(files.flatMap((f) => f.halves?.items ?? []));
     for (const f of files) {
+        // Far from 100 they are weights, and the roll belongs to another table.
+        if (rolled)
+            for (const x of f.halves?.odds ?? [])
+                if (x.sum !== 100 && Math.abs(x.sum - 100) > 0.05 && x.sum >= 80 && x.sum <= 125)
+                    out.push({ file: f.path, line: x.line, kind: "odds", name: x.name, param: String(x.sum) });
+        // "Diver" is sent, only "Driver" exists, and nobody else knows the word
+        for (const x of f.halves?.sent ?? []) {
+            if (items.has(x.text) || reads.has(x.text) || files.some((y) => y !== f && [...y.strings ?? [], ...y.halves?.words ?? []].includes(x.text)))
+                continue;
+            const hint = meant(x.text, items);
+            if (hint)
+                out.push({ file: f.path, line: x.line, kind: "sent", name: x.text, param: hint });
+        }
         for (const g of f.halves?.flags ?? [])
             if (!reads.has(g.key) && !words.has(g.key))
                 out.push({ file: f.path, line: g.line, kind: "flag", name: g.key });

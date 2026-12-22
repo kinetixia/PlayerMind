@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="images/banner-still.webp">
-    <img src="images/banner.webp" width="100%" alt="Napis PlayerMind z białych klocków na różowej płycie. Mały gracz skacze po literach, utyka w literze L i wychodzi, gdy pojawia się zielony stopień">
+    <img src="images/banner.webp" width="100%" alt="Napis playermind z białych klocków na różowej płycie. Mały gracz skacze po literach, utyka w literze L i wychodzi, gdy pojawia się zielony stopień">
   </picture>
 </p>
 
 <h1 align="center">Sprawdź, gdzie gracze utykają w Twojej grze Roblox</h1>
 
-Gracz na obrazku nie wyjdzie z litery L, dopóki ktoś nie doda stopnia. PlayerMind to wtyczka do Claude Code, która szuka takich miejsc w Twojej grze: ceny nie do uzbierania, przycisku, którego nikt nie widzi, samouczka, który nagle milknie. Pokazuje plik i linię, proponuje poprawkę i sprawdza, czy zadziałała.
+Gracz na obrazku nie wyjdzie z litery L, dopóki ktoś nie doda stopnia. playermind to wtyczka do Claude Code, która szuka takich miejsc w Twojej grze: ceny nie do uzbierania, przycisku, którego nikt nie widzi, samouczka, który nagle milknie. Pokazuje plik i linię, proponuje poprawkę i sprawdza, czy zadziałała.
 
 <p align="center">
   <a href="#instalacja"><strong>Instalacja</strong></a> &nbsp;&nbsp;
@@ -21,7 +21,7 @@ Gracz na obrazku nie wyjdzie z litery L, dopóki ktoś nie doda stopnia. PlayerM
 Potrzebujesz **Node.js 20 lub nowszego** i **Claude Code**. Otwórz w nim folder projektu Roblox i wpisz po kolei te dwie komendy.
 
 ```text
-/plugin marketplace add kinetixia/PlayerMind
+/plugin marketplace add kinetixia/playermind
 ```
 
 ```text
@@ -30,13 +30,13 @@ Potrzebujesz **Node.js 20 lub nowszego** i **Claude Code**. Otwórz w nim folder
 
 Uruchom Claude Code ponownie i wpisz **`/playermind:start`**. Zobaczysz do trzech najważniejszych problemów, każdy z miejscem w kodzie i propozycją poprawki. Pełny raport znajdziesz w pliku `.playermind/reports/latest.html`. Działa bez internetu.
 
-Skrypty masz tylko w Studio? Nie musisz ich eksportować. Otwórz grę, wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**. PlayerMind przeczyta je prosto stamtąd.
+Skrypty masz tylko w Studio? Nie musisz ich eksportować. Otwórz grę, wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**. playermind przeczyta je prosto stamtąd.
 
 Jeśli wtyczka się nie uruchamia, wpisz `/playermind:start doctor`.
 
 ## Co dostajesz
 
-PlayerMind znalazł to w małej grze testowej, czytając sam kod.
+playermind znalazł to w małej grze testowej, czytając sam kod.
 
 <p>
 <picture>
@@ -73,7 +73,7 @@ W przykładowej grze gracz zaczyna z pustym portfelem i dostaje jedną monetę z
 
 ## Działa samo
 
-Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep”. Przy każdej edycji PlayerMind uruchamia kod gry w symulowanym Robloksie, bez Studio. Sztuczny gracz dołącza, klika wszystko, ginie, wychodzi, wraca i próbuje oszukiwać, a Claude od razu dowiaduje się, co zepsuła zmiana. Po edycji interfejsu PlayerMind włącza też grę w Studio, robi zrzuty jako gracz casual i ogląda poprawkę.
+Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep”. Przy każdej edycji playermind uruchamia kod gry w symulowanym Robloksie, bez Studio. Sztuczny gracz dołącza, klika wszystko, ginie, wychodzi, wraca i próbuje oszukiwać, a Claude od razu dowiaduje się, co zepsuła zmiana. Po edycji interfejsu playermind włącza też grę w Studio, robi zrzuty jako gracz casual i ogląda poprawkę.
 
 ## Polecenia
 
@@ -107,22 +107,22 @@ Możesz też opisać cel własnymi słowami.
 
 </details>
 
-## Razem z RoCore
+## Razem z rocore
 
 <p>
-<a href="https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md">
+<a href="https://github.com/kinetixia/rocore/blob/main/docs/START-PL.md">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="images/together-still.webp">
-  <img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty PlayerMind, przeskakuje na żółtą płytę RoCore i staje przy słupkach klatek, z których jeden jest dużo wyższy">
+  <img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty playermind, przeskakuje na żółtą płytę rocore i staje przy słupkach klatek, z których jeden jest dużo wyższy">
 </picture>
 </a>
 </p>
 
-Gdy masz obie wtyczki, w czasie testu na żywo RoCore mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Bez Studio obie korzystają z jednego symulowanego przebiegu po każdej edycji: PlayerMind mówi, co się zepsuło, a RoCore, co zaczęło bardziej obciążać grę. Każda wtyczka działa też osobno.
+Gdy masz obie wtyczki, w czasie testu na żywo rocore mierzy płynność, a playermind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Bez Studio obie korzystają z jednego symulowanego przebiegu po każdej edycji: playermind mówi, co się zepsuło, a rocore, co zaczęło bardziej obciążać grę. Każda wtyczka działa też osobno.
 
 Połączenie ze Studio było na razie sprawdzane tylko na symulacji.
 
-**[Otwórz RoCore](https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md)** · [Scenariusze testów w Studio](STUDIO-TESTS-PL.md)
+**[Otwórz rocore](https://github.com/kinetixia/rocore/blob/main/docs/START-PL.md)** · [Scenariusze testów w Studio](STUDIO-TESTS-PL.md)
 
 ## Dalej
 

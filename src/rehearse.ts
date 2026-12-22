@@ -1,11 +1,11 @@
-// Rehearsal in PlayerMind: what a run of the real code showed becomes findings, next to what
+// Rehearsal in playermind: what a run of the real code showed becomes findings, next to what
 // reading the code showed. It needs no Studio and starts by itself wherever findings are used.
 import { Engine, EngineError } from "./engine.js";
 import type { OpResult } from "./ops.js";
 import { SIMULATED } from "./report/verdict.js";
 import { coverage, limits, rehearse, story, tried, type Rehearsal } from "./sim/index.js";
 import type { Problem, ProblemKind } from "./sim/judge.js";
-import { looseWorld, PlaceError } from "./sim/place.js";
+import { looseWorld, PlaceError, type World } from "./sim/place.js";
 import { session } from "./studio/project.js";
 import type { Finding, FrictionCategory, ProjectIndex, SourceRef } from "./types.js";
 import { shortId } from "./util/hash.js";
@@ -19,6 +19,8 @@ const KINDS: Record<ProblemKind, { rule: string; category: FrictionCategory; sce
   "store-error": { rule: "run/data-store-error", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/unprotected-datastore-call"] },
   "data-loss": { rule: "run/data-wiped", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: [] },
   misspelled: { rule: "run/name-not-found", category: "broken-reference", scenario: "session-flow", profiles: ["first-time", "casual"], twins: ["reference/remote-never-handled"] },
+  "stale-number": { rule: "run/leaderboard-behind", category: "missing-feedback", scenario: "session-flow", profiles: ["first-time", "casual"], twins: ["ui/text-set-too-early"] },
+  "stale-text": { rule: "run/text-shows-old-amount", category: "missing-feedback", scenario: "session-flow", profiles: ["first-time", "casual"], twins: ["ui/text-set-too-early"] },
   "below-zero": { rule: "run/balance-below-zero", category: "integrity", scenario: "session-flow", profiles: ["optimizer", "casual"], twins: ["logic/refusal-ignored"] },
   "not-saved": { rule: "run/progress-not-saved", category: "data-loss-risk", scenario: "session-flow", profiles: ["progression", "collector"], twins: ["data/no-save-on-leave", "data/loaded-never-saved", "data/loaded-not-saved"] },
   exploit: { rule: "run/exploit", category: "integrity", scenario: "adversarial", profiles: ["adversarial"], twins: ["integrity/client-decides-trusted-value", "integrity/client-number-out-of-range", "integrity/unvalidated-remote-write", "integrity/nan-passes-guard"] },
@@ -40,9 +42,10 @@ const KINDS: Record<ProblemKind, { rule: string; category: FrictionCategory; sce
 export const LABELS: Record<ProblemKind, string> = {
   syntax: "script that doesn't compile", error: "script error", stuck: "endless wait", "no-handler": "unanswered call", "store-error": "unprotected data store call",
   "data-loss": "wiped save", "not-saved": "lost progress", exploit: "working exploit", "other-player": "change to another player", spam: "unlimited reward",
+  "stale-number": "old amount on the leaderboard", "stale-text": "old amount on the screen",
   "receipt-twice": "purchase paid twice", "receipt-refused": "repeating purchase", "no-receipt": "purchase without item", unsavable: "save that always fails", "receipt-lost": "purchase that gets lost", "locked-out": "locked-out player", "unknown-tag": "tag that nothing has", misspelled: "misspelled name", "below-zero": "purchase without money", "bad-input": "crash on bad input", leak: "leak", "paid-again": "reward paid for nothing new", "left-behind": "things left behind", "not-saved-close": "progress lost at shutdown",
 };
-const LIMITS = "The game's own code ran in PlayerMind's simulated Roblox, not in Studio. Physics, animation and rendering are only roughly there.";
+const LIMITS = "The game's own code ran in playermind's simulated Roblox, not in Studio. Physics, animation and rendering are only roughly there.";
 const RETEST = "/playermind:play rehearse";
 
 const ref = (p: { file: string; line: number; script: string }): SourceRef => ({ file: p.file, instancePath: p.script, lineStart: p.line, lineEnd: p.line });
@@ -86,12 +89,12 @@ function named(f: Finding, p: Problem): boolean {
 }
 
 export type Mode = "auto" | "off";
-interface Ask { fresh?: boolean; place?: string; seconds?: number; signal?: AbortSignal; saved?: boolean }
+interface Ask { world?: World; fresh?: boolean; place?: string; seconds?: number; signal?: AbortSignal; saved?: boolean }
 /** Play the project as it is now, or null when there is nothing to play. */
 export async function rehearsal(ws: Workspace, index: ProjectIndex | null, o: Ask = {}): Promise<Rehearsal | null> {
   await ws.assertSafe();
-  let world;
-  if (index?.studio && !o.place) {
+  let world = o.world;
+  if (!world && index?.studio && !o.place) {
     const list = session(ws.root).code?.list.scripts;
     if (!list?.length) return null;
     world = looseWorld(list.flatMap((s) => s.text === undefined ? [] : [{ path: s.instancePath, side: s.side as "client" | "server" | "module", text: s.text, file: s.path }]));

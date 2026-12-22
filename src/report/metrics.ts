@@ -50,7 +50,7 @@ export function metricReport(a: Cohorts, b?: Cohorts, delta?: ReturnType<typeof 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>PlayerMind · Cohort report</title>
+<title>playermind · Cohort report</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#122c3a;background:#f2f5f6;font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{width:min(1120px,93%);margin:36px auto}header{background:#102e3a;color:white;padding:28px 32px;border-radius:16px}
@@ -67,7 +67,7 @@ aside{padding:10px 16px;background:#fff2ce;color:#764622;margin:10px 0;border-ra
 footer{padding:20px 2px}h3+p{margin-bottom:12px}strong{font-weight:650}article p+p{margin-top:12px}
 @media print{body{background:white}main{margin:0;width:100%}*{print-color-adjust:exact}header{padding:12px 20px}}
 </style></head>
-<body><main><header><span>PlayerMind / Local analytics</span><h1>Cohort ${b ? "comparison" : "report"}</h1>
+<body><main><header><span>playermind / Local analytics</span><h1>Cohort ${b ? "comparison" : "report"}</h1>
 ${b ? "All changes show the variant minus the baseline." : "Aggregate daily cohorts from the supplied export."}</header>
 ${delta?.warnings.map((w) => `<aside>${esc(w)}</aside>`).join("") ?? ""}
 <h3>Population and sessions</h3><section class="grid">${header(a, "Baseline")}${b ? header(b, "Variant") : ""}</section>

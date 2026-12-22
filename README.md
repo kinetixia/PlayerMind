@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/banner-still.webp">
-    <img src="docs/images/banner.webp" width="100%" alt="PlayerMind spelled in white bricks on a pink plate. A small player hops across the letters, gets stuck inside the L, and gets out once a green step appears">
+    <img src="docs/images/banner.webp" width="100%" alt="playermind spelled in white bricks on a pink plate. A small player hops across the letters, gets stuck inside the L, and gets out once a green step appears">
   </picture>
 </p>
 
 <h1 align="center">Find out where players get stuck in your Roblox game</h1>
 
-The player in the picture can't get out of the L until someone adds a step. PlayerMind is a Claude Code plugin that looks for places like that in your game: a price nobody can reach, a button nobody sees, a tutorial that goes quiet. It shows you the file and line, suggests a fix and checks whether the fix worked.
+The player in the picture can't get out of the L until someone adds a step. playermind is a Claude Code plugin that looks for places like that in your game: a price nobody can reach, a button nobody sees, a tutorial that goes quiet. It shows you the file and line, suggests a fix and checks whether the fix worked.
 
 <p align="center">
   <a href="#install"><strong>Install</strong></a> &nbsp;&nbsp;
@@ -23,7 +23,7 @@ The player in the picture can't get out of the L until someone adds a step. Play
 You need **Node.js 20+** and **Claude Code**. Open your Roblox project in Claude Code and run these two commands, one at a time.
 
 ```text
-/plugin marketplace add kinetixia/PlayerMind
+/plugin marketplace add kinetixia/playermind
 ```
 
 ```text
@@ -32,13 +32,13 @@ You need **Node.js 20+** and **Claude Code**. Open your Roblox project in Claude
 
 Restart Claude Code and run **`/playermind:start`**. It shows up to three problems, each with a place in the code and a fix. The full report is saved to `.playermind/reports/latest.html` and works offline.
 
-Scripts only in Roblox Studio? Turn on Studio's MCP server and PlayerMind reads them straight from the open place.
+Scripts only in Roblox Studio? Turn on Studio's MCP server and playermind reads them straight from the open place.
 
 [Studio setup](INSTALLATION.md#connect-roblox-studio) · [Local installation](INSTALLATION.md#from-a-local-folder) · [Automatic updates](INSTALLATION.md#automatic-updates)
 
 ## What you get
 
-PlayerMind found this in a small test game, just by reading its code.
+playermind found this in a small test game, just by reading its code.
 
 <p>
 <picture>
@@ -73,7 +73,7 @@ As a command in Claude Code:
 /playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
-Or without Claude. From the PlayerMind directory, use a temporary copy of the sample in a POSIX shell. The CLI runs directly from the repository.
+Or without Claude. From the playermind directory, use a temporary copy of the sample in a POSIX shell. The CLI runs directly from the repository.
 
 ```sh
 game=$(mktemp -d)
@@ -95,7 +95,7 @@ node dist/cli.js compare --root "$game" --set 'Upgrades[1].Price=30' \
 
 ## It works by itself
 
-You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". Around every edit PlayerMind runs your game's code in a simulated Roblox, with a player who presses everything, dies, leaves and cheats, and tells Claude what the edit broke. After an interface edit the Autopilot starts the game in Studio, looks at the screen as a casual player and checks the repair with its own screenshot.
+You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". Around every edit playermind runs your game's code in a simulated Roblox, with a player who presses what is in reach, dies, leaves and cheats, and tells Claude what the edit broke. The run goes on in the background, so an edit waits two or three seconds at most. The result comes with a later edit, or before Claude finishes. After an interface edit the Autopilot starts the game in Studio, looks at the screen as a casual player and checks the repair with its own screenshot.
 
 ## Commands
 
@@ -131,25 +131,25 @@ Add a word after the command, or just ask about it.
 
 ## Reading a result
 
-- **Source** findings point to files and lines. Follow the evidence to see which paths PlayerMind could trace.
+- **Source** findings point to files and lines. Follow the evidence to see which paths playermind could trace.
 - **Model** estimates use your configuration and an editable player profile. They cannot predict retention or how real people will behave.
 - **Simulated run** results come from your own code, which really ran, in a simulated Roblox. Physics, animation and rendering are only roughly there, so a clean run is no proof for the real game.
 - **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a gameplay agent drive the test in a separate test place. So far this connection has only been tested against a simulated Studio.
 
-## Together with RoCore
+## Together with rocore
 
 <p>
-<a href="https://github.com/kinetixia/RoCore">
+<a href="https://github.com/kinetixia/rocore">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/together-still.webp">
-  <img src="docs/images/together.webp" width="100%" alt="A blocky player walks from the pink PlayerMind plate, hops over the seam and stops at the frame bars on the yellow RoCore plate, where one bar is much taller than the rest">
+  <img src="docs/images/together.webp" width="100%" alt="A blocky player walks from the pink playermind plate, hops over the seam and stops at the frame bars on the yellow rocore plate, where one bar is much taller than the rest">
 </picture>
 </a>
 </p>
 
-RoCore checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. Without Studio they share one simulated run after each edit: PlayerMind says what broke, RoCore says what got heavier. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
+rocore checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. Without Studio they share one simulated run after each edit: playermind says what broke, rocore says what got heavier. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
 
-**[Open RoCore](https://github.com/kinetixia/RoCore)**
+**[Open rocore](https://github.com/kinetixia/rocore)**
 
 ## Documentation
 

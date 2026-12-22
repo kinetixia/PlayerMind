@@ -146,7 +146,7 @@ async function run(e: Engine, o: PlayOptions): Promise<OpResult> {
     try { outcome = await runTest(game, spec, p.index); } finally { await game.close(); }
     if (link.different.length) {
       outcome.notes.push("Studio ran other code than the analysed one, so this result doesn't count for the analysed code. Sync and run again.");
-      if (outcome.status === "PASS") { outcome.status = "NOT_VERIFIED"; outcome.cause = "test-setup"; outcome.summary += " But Studio runs other code than PlayerMind analysed."; }
+      if (outcome.status === "PASS") { outcome.status = "NOT_VERIFIED"; outcome.cause = "test-setup"; outcome.summary += " But Studio runs other code than playermind analysed."; }
     }
     const s: Session = {
       schema: 1, id: timestampId("play", at), at: at.toISOString(), engineVersion: ENGINE_VERSION, ...(scenario ? { scenario } : {}), agent, seed, goal, options,
@@ -179,7 +179,7 @@ function preview(o: PlayOptions, x: { goal: Goal; agent: AgentId; options: Sessi
       goal.preset === "remotes" ? "The malformed values can damage the test player's data. Use an unpublished copy of the place." : "The agent can trigger anything a player can, including saves to DataStores when the place is published and Studio access to API services is on.",
       x.published === null ? "Studio doesn't say whether this place is published. Tell the creator, and treat it as published." : x.published ? "This place is published." : "This place is not published.",
       ...(options.allowPublished && goal.preset === "remotes" ? ["WARNING: allow_published lets this run in a published place, where the values can reach real DataStores."] : []),
-      ...(link.different.length ? [`Studio runs other code than PlayerMind analysed (${link.different.slice(0, 4).join(", ")}), so the best possible result is NOT_VERIFIED. Sync first.`] : []),
+      ...(link.different.length ? [`Studio runs other code than playermind analysed (${link.different.slice(0, 4).join(", ")}), so the best possible result is NOT_VERIFIED. Sync first.`] : []),
       `To start it, get the creator's approval and repeat the call with confirm "${x.code}".`,
     ].join("\n"),
     data: { status: "awaiting-confirmation", confirm: x.code, place: x.name, agent, goal, options, repeat: x.repeat, different: link.different },
