@@ -20,40 +20,57 @@ The player in the picture can't get out of the L until someone adds a step. Play
 
 ## Install
 
-With **Node.js 20+** installed, open **Claude Code** in your Roblox project. If your scripts exist only in Roblox Studio, open the place and [turn on its MCP server](INSTALLATION.md#connect-roblox-studio). PlayerMind reads them from there.
+You need **Node.js 20+** and **Claude Code**. Open your Roblox project in Claude Code and run these two commands, one at a time.
 
 ```text
 /plugin marketplace add kinetixia/PlayerMind
 /plugin install playermind@playermind
 ```
 
-Restart Claude Code and run **`/playermind:start`**. You'll get up to three findings with source locations and suggested fixes. Open `.playermind/reports/latest.html` for the full offline report.
+Restart Claude Code and run **`/playermind:start`**. It shows up to three problems, each with a place in the code and a fix. The full report is saved to `.playermind/reports/latest.html` and works offline.
 
-[Local installation](INSTALLATION.md#from-a-local-folder) · [Studio setup](INSTALLATION.md#connect-roblox-studio) · [Automatic updates](INSTALLATION.md#automatic-updates)
+Scripts only in Roblox Studio? Open the place and [turn on its MCP server](INSTALLATION.md#connect-roblox-studio). PlayerMind reads them from there.
+
+[Local installation](INSTALLATION.md#from-a-local-folder) · [Automatic updates](INSTALLATION.md#automatic-updates)
+
+## What you get
+
+This is one finding from a real report, made from a [small test game with bugs left in on purpose](test/fixtures/broken/src/server/Main.server.luau#L23).
+
+<p>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/finding-phone.webp">
+  <img src="docs/images/finding.webp" width="100%" alt="A finding from the report: developer products are sold but never granted, in Main.server.luau line 23. Players could pay without receiving the item. Below it are the fix, how to retest it and what the check cannot see">
+</picture>
+</p>
 
 ## Example
 
 **Can a new player afford the first upgrade in under two minutes?**
 
-In the [sample simulator](test/fixtures/simulator), a player starts with zero coins and earns one per click. The first upgrade, [Double Click](test/fixtures/simulator/src/shared/Config.luau#L10), costs 50 coins. Try a lower price without editing the game.
+In the [sample simulator](test/fixtures/simulator), a player starts with zero coins and earns one per click. The first upgrade, [Double Click](test/fixtures/simulator/src/shared/Config.luau#L10), costs 50 coins. You can try another price without touching the game. Just ask Claude.
 
-```text
-/playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
-```
+> What if Double Click cost 30 coins? Compare the time to the first purchase.
 
 <p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-upgrade-dark.svg">
-  <img src="docs/images/first-upgrade-light.svg" width="100%" alt="Time to the first purchase for a first-time player: 2 minutes 30 seconds at 50 coins, 1 minute 30 seconds at 30 coins">
+  <source media="(max-width: 600px)" srcset="docs/images/first-upgrade-phone.svg">
+  <img src="docs/images/first-upgrade.svg" width="100%" alt="Time to the first purchase for a first-time player: 2 minutes 30 seconds at 50 coins, 1 minute 30 seconds at 30 coins">
 </picture>
 </p>
 
 **The model puts the first purchase one minute earlier.** The next playtest should check whether a new player finds the shop and understands what the upgrade does.
 
 <details>
-<summary><strong>Run this comparison locally without Claude</strong></summary>
+<summary><strong>Run this comparison yourself</strong></summary>
 
-From the PlayerMind directory, use a temporary copy of the sample in a POSIX shell. The CLI runs directly from the repository.
+As a command in Claude Code:
+
+```text
+/playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
+```
+
+Or without Claude. From the PlayerMind directory, use a temporary copy of the sample in a POSIX shell. The CLI runs directly from the repository.
 
 ```sh
 game=$(mktemp -d)
@@ -83,13 +100,13 @@ You only need these when you want to be sure.
 
 | What you want to check | Command |
 | --- | --- |
-| What are the three biggest problems in my game? | [`/playermind:start`](USAGE.md#1-set-up) |
-| Did my fix work, and is this version ready for release? | [`/playermind:verify`](USAGE.md#7-fix-and-verify) |
-| How long does progress take, and which prices are off? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
-| Does the server decide how many coins to grant? | [`/playermind:security`](docs/EVIDENCE.md#read-authorization-evidence) |
-| Can a new player get through the tutorial or the shop? | [`/playermind:experiment`](USAGE.md#4-run-experiments) |
-| Can an agent finish it in the running game? | [`/playermind:play`](USAGE.md#21-gameplay-agents) |
-| Can a player see the button and hear the reward cue? | [`/playermind:senses`](USAGE.md#18-player-senses) |
+| What are my three biggest problems? | [`/playermind:start`](USAGE.md#1-set-up) |
+| Did my fix work? Can I release? | [`/playermind:verify`](USAGE.md#7-fix-and-verify) |
+| Which prices are off? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
+| Can a client cheat? | [`/playermind:security`](docs/EVIDENCE.md#read-authorization-evidence) |
+| Can a new player finish the tutorial? | [`/playermind:experiment`](USAGE.md#4-run-experiments) |
+| Can an agent finish it in Studio? | [`/playermind:play`](USAGE.md#21-gameplay-agents) |
+| Is the button easy to see and hear? | [`/playermind:senses`](USAGE.md#18-player-senses) |
 
 <details>
 <summary><strong>More detailed topics</strong></summary>
@@ -113,9 +130,6 @@ Add a word after the command, or just ask about it.
 - **Source** findings point to files and lines. Follow the evidence to see which paths PlayerMind could trace.
 - **Model** estimates use your configuration and an editable player profile. They cannot predict retention or how real people will behave.
 - **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place. So far this connection has only been tested against a simulated Studio.
-
-> [!TIP]
-> After changing a price, run `/playermind:senses live` in Studio, or `/playermind:senses look` for one quick check. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.
 
 ## Together with RoCore
 

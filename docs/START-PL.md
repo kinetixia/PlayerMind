@@ -18,35 +18,55 @@ Gracz na obrazku nie wyjdzie z litery L, dopóki ktoś nie doda stopnia. PlayerM
 
 ## Instalacja
 
-Zainstaluj **Node.js 20 lub nowszy**. Otwórz **Claude Code** w folderze projektu Roblox. Jeśli skrypty masz tylko w Studio, nie musisz ich eksportować. Otwórz grę w Studio, wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**. PlayerMind przeczyta je prosto stamtąd.
+Potrzebujesz **Node.js 20 lub nowszego** i **Claude Code**. Otwórz w nim folder projektu Roblox i wpisz po kolei te dwie komendy.
 
 ```text
 /plugin marketplace add kinetixia/PlayerMind
 /plugin install playermind@playermind
 ```
 
-Uruchom Claude Code ponownie i wpisz **`/playermind:start`**. PlayerMind utworzy lokalny folder `.playermind/` i pokaże do trzech najważniejszych problemów. Przy każdym znajdziesz miejsce w kodzie i propozycję poprawki.
+Uruchom Claude Code ponownie i wpisz **`/playermind:start`**. Zobaczysz do trzech najważniejszych problemów, każdy z miejscem w kodzie i propozycją poprawki. Pełny raport znajdziesz w pliku `.playermind/reports/latest.html`. Działa bez internetu.
 
-Pełny raport otworzysz w przeglądarce z pliku `.playermind/reports/latest.html`. Jeśli wtyczka się nie uruchamia, wpisz `/playermind:start doctor`.
+Skrypty masz tylko w Studio? Nie musisz ich eksportować. Otwórz grę, wejdź w **Assistant > ... > Settings > MCP Servers** i włącz **Enable Studio as MCP server**. PlayerMind przeczyta je prosto stamtąd.
+
+Jeśli wtyczka się nie uruchamia, wpisz `/playermind:start doctor`.
+
+## Co dostajesz
+
+To jeden problem z prawdziwego raportu. Powstał na [małej grze testowej z celowo zostawionymi błędami](../test/fixtures/broken/src/server/Main.server.luau#L23): gra sprzedaje produkt za Robuxy, ale nigdzie go nie wydaje.
+
+<p>
+<picture>
+  <source media="(max-width: 600px)" srcset="images/finding-phone.webp">
+  <img src="images/finding.webp" width="100%" alt="Problem z raportu: produkty są sprzedawane, ale nigdy nie są wydawane, plik Main.server.luau, linia 23. Niżej poprawka, sposób ponownego sprawdzenia i ograniczenia reguły">
+</picture>
+</p>
 
 ## Przykład
 
 **Czy nowy gracz zdąży kupić pierwsze ulepszenie w dwie minuty?**
 
-W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym portfelem i dostaje jedną monetę za kliknięcie. [Pierwsze ulepszenie](../test/fixtures/simulator/src/shared/Config.luau#L10) kosztuje 50 monet. W kopii tego projektu możesz sprawdzić cenę 30 monet bez zmiany plików gry.
+W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym portfelem i dostaje jedną monetę za kliknięcie. [Pierwsze ulepszenie](../test/fixtures/simulator/src/shared/Config.luau#L10) kosztuje 50 monet. Inną cenę sprawdzisz bez zmiany plików gry. Wystarczy zapytać Claude.
+
+> A gdyby Double Click kosztował 30 monet? Porównaj czas do pierwszego zakupu.
+
+<p>
+<picture>
+  <source media="(max-width: 600px)" srcset="images/first-upgrade-pl-phone.svg">
+  <img src="images/first-upgrade-pl.svg" width="100%" alt="Czas do pierwszego zakupu nowego gracza: 2 minuty 30 sekund przy cenie 50 monet, 1 minuta 30 sekund przy cenie 30 monet">
+</picture>
+</p>
+
+**Według modelu gracz uzbiera monety minutę wcześniej.** W Studio sprawdź jeszcze, czy znajdzie sklep, zrozumie opis ulepszenia i zauważy zmianę salda po zakupie. Do testu na żywo potrzebujesz połączenia Claude Code z serwerem MCP Roblox Studio.
+
+<details>
+<summary><strong>To samo jako komenda</strong></summary>
 
 ```text
 /playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/first-upgrade-pl-dark.svg">
-  <img src="images/first-upgrade-pl-light.svg" width="100%" alt="Czas do pierwszego zakupu nowego gracza: 2 minuty 30 sekund przy cenie 50 monet, 1 minuta 30 sekund przy cenie 30 monet">
-</picture>
-</p>
-
-**Według modelu gracz uzbiera monety minutę wcześniej.** W Studio sprawdź jeszcze, czy znajdzie sklep, zrozumie opis ulepszenia i zauważy zmianę salda po zakupie. Do testu na żywo potrzebujesz połączenia Claude Code z serwerem MCP Roblox Studio.
+</details>
 
 ## Działa samo
 
@@ -58,13 +78,13 @@ Przydają się tylko wtedy, gdy chcesz mieć pewność.
 
 | Co chcesz sprawdzić? | Polecenie |
 | --- | --- |
-| Jakie są trzy największe problemy w mojej grze? | `/playermind:start` |
-| Czy poprawka zadziałała i czy wersja nadaje się do wydania? | `/playermind:verify` |
-| Ile trwa postęp i które ceny nie pasują? | `/playermind:economy` |
-| Czy serwer kontroluje wysokość nagród? | `/playermind:security` |
-| Czy nowy gracz przejdzie samouczek albo sklep? | `/playermind:experiment` |
-| Czy agent przejdzie to w działającej grze? | `/playermind:play` |
-| Czy przycisk jest widoczny i słychać potwierdzenie? | `/playermind:senses` |
+| Jakie są trzy największe problemy? | `/playermind:start` |
+| Czy poprawka działa? Czy mogę wydać? | `/playermind:verify` |
+| Które ceny nie pasują? | `/playermind:economy` |
+| Czy klient może oszukiwać? | `/playermind:security` |
+| Czy nowy gracz przejdzie samouczek? | `/playermind:experiment` |
+| Czy agent przejdzie to w Studio? | `/playermind:play` |
+| Czy przycisk dobrze widać i słychać? | `/playermind:senses` |
 
 Po poleceniu możesz dopisać temat, na przykład `/playermind:start studio`, `/playermind:start doctor` albo `/playermind:verify gate`.
 
