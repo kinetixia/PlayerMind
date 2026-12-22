@@ -1,0 +1,69 @@
+{
+  "note": "Bugs that the authors of public Roblox projects fixed themselves. Each one is read at the commit before the fix and at the fix. 'tuned' means that the rule was written after reading this bug, 'unseen' that the finished rules found it on their own.",
+  "bugs": [
+    {
+      "repo": "https://gitlab.com/babieiev/project-duo.git",
+      "fix": "222bddc71d1fa26754f920de20de74397413fef0",
+      "file": "src/client/Cutscene.client.luau",
+      "rule": "logic/stale-character",
+      "what": "The cutscene breaks after the character dies",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/Maxwell333/riftfall.git",
+      "fix": "d2e747cc7071de5dac4f8c547ef3a1a74ffc07b7",
+      "file": "ShopClient.client.lua",
+      "rule": "ui/layout-order-ignored",
+      "what": "Shop rows appear alphabetically",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/NevermoreEngine.git",
+      "fix": "3aa2c680a277ad222fc8d0f16d0bef449801445f",
+      "file": "Modules/qGUI/Compass/ICompass.lua",
+      "rule": "logic/dead-fallback",
+      "what": "A missing number is stored as the text nil",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/NevermoreEngine.git",
+      "fix": "6013704105f8993c547332a8a2ec62b5c25bd913",
+      "file": "Modules/qCFrame/Regions/Region.lua",
+      "rule": "logic/same-check-twice",
+      "what": "A box check tests one axis three times",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/NevermoreEngine.git",
+      "fix": "891e759704063b8369ebebeb58155b4d65b3e4cf",
+      "file": "Modules/qSystems/DataTypes/qModel.lua",
+      "rule": "logic/unknown-class",
+      "what": "Truss parts are never recognised",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/NevermoreEngine.git",
+      "fix": "ed8ca6857b50525feabfdf901d66f1862a758ed3",
+      "file": "Modules/Camera/Effects/PushCamera.lua",
+      "rule": "logic/undefined-name",
+      "what": "A misspelled function name stops the camera",
+      "how": "tuned"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/NevermoreEngine.git",
+      "fix": "86250ca82945025767652293bd65c14edcee6a19",
+      "file": "Modules/qSystems/EasyConfiguration.lua",
+      "rule": "logic/fixed-comparison",
+      "what": "A type check never rejects anything",
+      "how": "unseen"
+    },
+    {
+      "repo": "https://gitlab.com/ellipse0139/RBX-Building-Tools.git",
+      "fix": "2019e04dd7f9dc69f097d61e58900f7a5911fd1b",
+      "file": "Core.lua",
+      "rule": "logic/unknown-class",
+      "what": "Mesh changes are never applied",
+      "how": "unseen"
+    }
+  ]
+}

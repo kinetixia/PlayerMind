@@ -36,7 +36,7 @@ let analyzerFingerprint: string | null = null;
 function analyzerVersion(): string {
   if (analyzerFingerprint) return analyzerFingerprint;
   try {
-    const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
+    const parts = ["./fileAnalysis.js", "./callbacks.js", "./declarations.js", "./guards.js", "./slips.js", "../luau/ast.js", "../luau/classes.js", "../luau/lexer.js", "../luau/table.js"].map((rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url))));
     analyzerFingerprint = sha256(Buffer.concat(parts)).slice(0, 16);
   } catch {
     analyzerFingerprint = ENGINE_VERSION;

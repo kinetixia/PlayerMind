@@ -3,7 +3,7 @@
 PlayerMind does not control Studio. You do, through Roblox's own Studio MCP server, while PlayerMind supplies the protocol and stores what you observe.
 
 ## Before starting
-1. Look in your tool list for the Studio MCP tools (for example `list_roblox_studios`). Tool names come from Roblox's documentation and can change: use the names you actually have. If they are missing, stop and point the creator to `/playermind:doctor`.
+1. Look in your tool list for the Studio MCP tools (for example `list_roblox_studios`). Tool names come from Roblox's documentation and can change: use the names you actually have. If they are missing, stop and point the creator to `/playermind:start doctor`.
 2. Call `playermind_studio`. It finds the open place that belongs to this project and lists scripts that differ from the analysed code. Ask the creator only when it reports several candidates. Sync differences first. A run on other code can't pass.
 3. Ask the creator to save their place first. The experiment only reads, but playtests can still trigger the game's own scripts.
 

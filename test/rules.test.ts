@@ -7,6 +7,7 @@ import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Engine } from "../src/engine.js";
+import { parseLuau } from "../src/luau/ast.js";
 import { write } from "./helpers.js";
 
 type Files = Record<string, string>;
@@ -147,6 +148,46 @@ const CASES: { rule: string; fires: Files; quiet: Files }[] = [
     rule: "monetization/receipt-not-idempotent",
     fires: { "src/server/Receipt.server.luau": 'local MPS = game:GetService("MarketplaceService")\nlocal function onReceipt(info)\n  local player = game.Players:GetPlayerByUserId(info.PlayerId)\n  if not player then return Enum.ProductPurchaseDecision.NotProcessedYet end\n  player.leaderstats.Gems.Value += 100\n  return Enum.ProductPurchaseDecision.PurchaseGranted\nend\nMPS.ProcessReceipt = onReceipt\n' },
     quiet: { "src/server/Receipt.server.luau": 'local MPS = game:GetService("MarketplaceService")\nlocal granted = {}\nlocal function onReceipt(info)\n  if granted[info.PurchaseId] then return Enum.ProductPurchaseDecision.PurchaseGranted end\n  local player = game.Players:GetPlayerByUserId(info.PlayerId)\n  if not player then return Enum.ProductPurchaseDecision.NotProcessedYet end\n  player.leaderstats.Gems.Value += 100\n  granted[info.PurchaseId] = true\n  return Enum.ProductPurchaseDecision.PurchaseGranted\nend\nMPS.ProcessReceipt = onReceipt\n' },
+  },
+  {
+    rule: "logic/undefined-name",
+    fires: { "src/client/Feel.client.luau": 'workspace.Pad.Touched:Connect(function()\n  burst(14)\nend)\nlocal function burst(n: number)\n  print(n)\nend\nburst(1)\n' },
+    quiet: { "src/client/Feel.client.luau": 'local burst\nworkspace.Pad.Touched:Connect(function()\n  burst(14)\nend)\nfunction burst(n: number)\n  print(n)\nend\nInjectedByFramework(1)\nAnotherOne.go()\n' },
+  },
+  {
+    rule: "logic/lost-assignment",
+    fires: { "src/client/Edge.client.luau": 'local function start()\n  local running = true\n  while running do task.wait(1) end\nend\nlocal function stop()\n  running = false\nend\nstart() stop()\n' },
+    quiet: { "src/client/Edge.client.luau": 'local running = false\nlocal function start()\n  running = true\n  while running do task.wait(1) end\nend\nlocal function stop()\n  running = false\nend\nstart() stop()\n' },
+  },
+  {
+    rule: "logic/dead-fallback",
+    fires: { "src/client/Label.client.luau": 'local team = game.Players.LocalPlayer.Team\nprint(tostring(team) or "None")\n' },
+    quiet: { "src/client/Label.client.luau": 'local team = game.Players.LocalPlayer.Team\nprint(tostring(team or "None"), "Team " .. (team or "None"), team == nil or "x")\n' },
+  },
+  {
+    rule: "logic/fixed-comparison",
+    fires: { "src/server/Check.server.luau": 'local v = script:GetAttribute("Mode")\nif not type(v) == "string" then error("mode") end\n' },
+    quiet: { "src/server/Check.server.luau": 'local v, on = script:GetAttribute("Mode"), true\nif not (type(v) == "string") or not v == on then error("mode") end\n' },
+  },
+  {
+    rule: "logic/same-check-twice",
+    fires: { "src/server/Box.server.luau": 'local x, y, s = 1, 2, 3\nif x * x < s * s and x * x < s * s then print(y) end\n' },
+    quiet: { "src/server/Box.server.luau": 'local x, y, s = 1, 2, 3\nif x * x < s * s and y * y < s * s and math.random() < 1 and math.random() < 1 then print(y) end\n' },
+  },
+  {
+    rule: "logic/unknown-class",
+    fires: { "src/server/Scale.server.luau": 'for _, o in workspace:GetChildren() do if o:IsA("Truss") then o:Destroy() end end\n' },
+    quiet: { "src/server/Scale.server.luau": 'for _, o in workspace:GetChildren() do if o:IsA("TrussPart") or o:IsA("MyOwnEnemyClass") then o:Destroy() end end\n' },
+  },
+  {
+    rule: "ui/layout-order-ignored",
+    fires: { "src/client/Shop.client.luau": 'local list = Instance.new("UIListLayout")\nfor i = 1, 3 do local row = Instance.new("Frame") row.LayoutOrder = i row.Parent = list.Parent end\n' },
+    quiet: { "src/client/Shop.client.luau": 'local list = Instance.new("UIListLayout")\nlist.SortOrder = Enum.SortOrder.LayoutOrder\nfor i = 1, 3 do local row = Instance.new("Frame") row.LayoutOrder = i row.Parent = list.Parent end\n' },
+  },
+  {
+    rule: "logic/stale-character",
+    fires: { "src/client/Lift.client.luau": 'local player = game.Players.LocalPlayer\nlocal character = player.Character or player.CharacterAdded:Wait()\nlocal humanoid = character:WaitForChild("Humanoid")\nworkspace.Pad.Touched:Connect(function() humanoid.WalkSpeed = 0 end)\n' },
+    quiet: { "src/client/Lift.client.luau": 'local player = game.Players.LocalPlayer\nlocal character = player.Character or player.CharacterAdded:Wait()\nplayer.CharacterAdded:Connect(function(new) character = new end)\nworkspace.Pad.Touched:Connect(function() character.Humanoid.WalkSpeed = 0 end)\n' },
   },
 ];
 
@@ -299,4 +340,28 @@ test("0.5.0 benchmark regressions: receipts, limiters, InvokeClient grouping and
   const admin = 'local Remote = game:GetService("ReplicatedStorage"):WaitForChild("DevCommand")\n';
   const checked = await rulesFor({ "src/server/Dev.server.luau": admin + "local function canAcceptDeveloperCommand(p) return p.UserId == 1 end\nRemote.OnServerEvent:Connect(function(player, cmd)\n  if not canAcceptDeveloperCommand(player) then return end\n  print(cmd)\nend)\n" });
   assert.ok(!checked.includes("integrity/admin-remote-without-permission-check"));
+});
+
+test("the parser reads current Luau and resolves scopes, and gives up on code it can't read", () => {
+  const s = parseLuau(`--!strict
+export type Item<T = string> = { name: T, cost: number?, [string]: any } & Base.Other | "none"
+type Fn = <T>(a: T, ...any) -> (T, ...string)
+@native local function add<T>(a: number, b: number?): (number, string) return a + (b or 1), \`{a} and {hidden}\` end
+local x: { [string]: number }, y = {}, if add(1) > 2 then 1 elseif add(2) == 1 then 2 else 3
+for i, v: number in x do if v == 1 then continue end x[i] //= 2 end
+repeat local done = true until done
+function M.run(self: any, ...: number): () (self :: any).go(...) end
+x.type, y = 1, #x :: number
+missing = 1
+return x`)!;
+  assert.ok(s);
+  assert.deepEqual(s.globals.map((g) => g.name + " " + g.use), ["M index", "missing write"]);
+  assert.ok(s.loose.has("hidden"));
+  assert.equal(parseLuau("local x = = 1"), null);
+  assert.equal(parseLuau("local x = " + "(".repeat(5000)), null);
+});
+
+test("a global read before a write further down in the file is not called undefined", async () => {
+  const quiet = await rulesFor({ "src/server/A.server.luau": "task.delay(1, function() ready() end)\nfunction ready() print(1) end\nif DEBUG then DEBUG() end\nlocal function other() local DEBUG = 1 return DEBUG end\nother()\n" });
+  assert.deepEqual(quiet.filter((r) => r.startsWith("logic/")), []);
 });

@@ -1,11 +1,17 @@
 ---
 name: security
-description: Security audit of the Roblox game. Lists exploits split into confirmed in code, possible, and reproduced live, each with file:line, the path the client value takes across modules, what an attacker needs, the impact and a fix.
-argument-hint: ""
-allowed-tools: [mcp__plugin_playermind_playermind__playermind_security, mcp__plugin_playermind_playermind__playermind_map, mcp__plugin_playermind_playermind__playermind_query]
+description: Security audit of the Roblox game. Lists exploits split into confirmed in code, possible, and reproduced live, each with file:line, what an attacker needs, the impact and a fix. Also hunts one bug or exploit step by step until it is confirmed or ruled out.
+argument-hint: "[hunt] [finding id or area]"
+allowed-tools: [mcp__plugin_playermind_playermind__playermind_security, mcp__plugin_playermind_playermind__playermind_map, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_friction, mcp__plugin_playermind_playermind__playermind_experiment, mcp__plugin_playermind_playermind__playermind_record_observation, mcp__plugin_playermind_playermind__playermind_finish_run, mcp__plugin_playermind_playermind__playermind_verify, mcp__plugin_playermind_playermind__playermind_impact]
 ---
 
 # Security audit
+
+Arguments: $ARGUMENTS
+
+If the arguments start with one of these words, or the request is about it, follow that file instead of the steps below:
+
+- `hunt`: one suspect followed from the code to a test, a fix and a regression check. Read `references/hunt.md`.
 
 1. Call `playermind_security`. It runs the analysis if needed.
 2. Keep its three groups apart and in its order: reproduced in a live playtest, confirmed in code, possible. Never move a finding to a more certain group, and never say an exploit "works" or was "tested" unless it's in the live group.

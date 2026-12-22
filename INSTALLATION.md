@@ -7,7 +7,7 @@
 | Claude Code | slash commands | CLI, desktop app or IDE extension |
 | Node.js 20 or newer | everything | PlayerMind's MCP server is plain Node with no runtime dependencies |
 | A Roblox project with scripts on disk | analysis | Rojo projects work best. Studio-only places can be [read straight from Studio](#connect-roblox-studio) |
-| Git | `/playermind:compare` against revisions | optional |
+| Git | `/playermind:experiment compare` against revisions | optional |
 | Roblox Studio on Windows or macOS, with its MCP server turned on | live (level C) experiments only | optional |
 
 PlayerMind needs no API keys, accounts or secrets.
@@ -42,7 +42,7 @@ Or add the folder as a marketplace: `/plugin marketplace add ./playermind`, then
 
 - `/plugin` lists **Roblox PlayerMind**.
 - `/mcp` lists the `playermind` server as connected.
-- `/playermind:doctor` runs a setup check.
+- `/playermind:start doctor` runs a setup check.
 
 ## Smaller MCP catalog
 
@@ -66,7 +66,12 @@ Update the plugin with `/plugin` to get the hooks in `hooks/hooks.json`. They ch
 
 ### Claude Code Marketplace
 
-For the standard marketplace install, open `/plugin`, select the PlayerMind marketplace under Marketplaces and enable automatic updates in Claude Code if your client offers that option. Reload the plugin or restart Claude Code after an update. This keeps the plugin cache, slash commands and engine together. The Marketplace owns its own schedule. PlayerMind never edits Claude settings or a Marketplace checkout.
+Claude Code turns auto-update off for marketplaces that Anthropic doesn't run, so switch it on once:
+
+1. Type `/plugin` and open **Marketplaces**.
+2. Choose **playermind**, then **Enable auto-update**.
+
+From then on Claude Code fetches new versions when it starts. They work after a restart or `/reload-plugins`. A plugin can't flip this switch for you. This keeps the plugin cache, slash commands and engine together. The Marketplace owns its own schedule. PlayerMind never edits Claude settings or a Marketplace checkout.
 
 ### Standalone Node CLI and MCP
 
@@ -94,7 +99,7 @@ Keep the original CLI or server as your launcher. The 0.8.0 CLI parses switches 
 claude --plugin-dir "$(node "$PLUGIN/dist/cli.js" updates path)"
 ```
 
-In PowerShell use `claude --plugin-dir (node "$PLUGIN/dist/cli.js" updates path)`. If you use a fixed `--plugin-dir` instead, that folder still supplies the skill text. The standalone engine can update independently. Use `/playermind:updates` to see which version is running.
+In PowerShell use `claude --plugin-dir (node "$PLUGIN/dist/cli.js" updates path)`. If you use a fixed `--plugin-dir` instead, that folder still supplies the skill text. The standalone engine can update independently. Use `/playermind:start updates` to see which version is running.
 
 Set `PLAYERMIND_OFFLINE=1` to prevent all standalone update requests, including manual checks, while keeping the verified runtime. A failed transfer leaves the prior version selected. If validation of a stored copy fails, the launcher tries the previous copy then the original. If the current stable copy was damaged, `updates apply` can reinstall it. A successful repair moves the damaged copy into a `.damaged-` directory for inspection. You can remove these backups after checking them. If local state itself is damaged, close PlayerMind, move the affected directory under `~/.playermind-updates/` aside and restart the original installation.
 
@@ -112,7 +117,7 @@ PlayerMind uses Roblox's official Studio MCP server. You need it for places with
 
 1. Install Roblox Studio and open your place.
 2. In Studio, open **Assistant**, then **... > Settings > MCP Servers** (**Manage MCP Servers** in older versions), and turn on **Enable Studio as MCP server**.
-3. Run `/playermind:studio`. It names the open place and why it was chosen. This is enough to analyse a game from Studio.
+3. Run `/playermind:start studio`. It names the open place and why it was chosen. This is enough to analyse a game from Studio.
 4. For live runs connect the server to Claude Code too. The easiest route is Roblox's own Claude Code plugin: run `/plugin`, search for **Roblox Studio** and install it.
 5. Ask Claude to "list my open Roblox Studio windows". If it names your place, live runs will work.
 

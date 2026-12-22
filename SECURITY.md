@@ -74,7 +74,7 @@ Stated plainly so nobody relies on more than is there:
 - **Not a sandbox.** Approved test commands run as your user and can read and write anything you can. Approval is the only gate. There is no memory limit: Node has no portable way to cap a child process's memory.
 - **Races on the file system.** The inode check catches a file swapped between check and open on every platform, but not on file systems without stable inode numbers (FAT, some network drives report 0). A folder can still be swapped in the short window between its re-check and its listing. Node has no `openat`, so a fully race-free walk would need native code. Exploiting any of this needs a process already running on your machine as you.
 - **Hard links** look like ordinary files and can't be told apart. Git doesn't create them, so a cloned project can't ship one.
-- **Scan history** (`.playermind/history/`) stores finding ids, titles, rule names, severities, locations and per-file hashes, never source text or config values. `/playermind:history clear` deletes it.
+- **Scan history** (`.playermind/history/`) stores finding ids, titles, rule names, severities, locations and per-file hashes, never source text or config values. `/playermind:verify history clear` deletes it.
 
 ## Game-integrity checks are not a security audit
 

@@ -240,19 +240,33 @@ export async function updater(project) {
         throw new Error("Update storage must be outside the game.");
     return new Updates(root, directory);
 }
+/** Claude Code keeps marketplace plugins in its own cache and replaces them itself. */
+export const fromMarketplace = (root) => /[\\/]plugins[\\/]cache[\\/]/.test(root);
+export const marketplaceHelp = "Claude Code updates this copy, because it was installed from a marketplace. To make that automatic, run /plugin once, open Marketplaces, choose playermind and select Enable auto-update. New versions then arrive by themselves and work after a restart or /reload-plugins.";
 export async function updateCommand(project, command) {
     if (!["status", "path", "enable", "disable", "check", "apply", "rollback"].includes(command)) {
         throw new Error("Use updates status, path, enable, disable, check, apply or rollback.");
     }
+    const market = fromMarketplace(bundledRoot);
+    if (market && (command === "enable" || command === "apply"))
+        throw new Error(marketplaceHelp);
     const state = await (await updater(project)).run(command);
     const lines = [
         `PlayerMind ${state.version} (bundled ${state.bundled}). Automatic updates ${state.enabled ? "on, daily at launch" : "off"}.${state.offline ? " Network disabled." : ""}`,
         `Last check: ${state.checked ?? "never"}. Latest known: ${state.latest ?? "unknown"}.${state.failed ? " Last attempt failed." : ""}`,
-        ...(state.available ? ["A newer version is available. Run playermind updates apply."] : []),
+        ...(market ? [marketplaceHelp]
+            : state.available ? ["A newer version is available. Run playermind updates apply."]
+                : state.enabled || state.offline ? [] : ["This is a standalone copy. Run playermind updates enable once, and later versions are fetched and checked by themselves."]),
         ...(state.canRollback ? ["Use playermind updates rollback to restore the previous version and pause automatic updates."] : []),
         ...state.warnings,
     ];
     return { text: command === "path" ? state.root : lines.join("\n"), data: state };
+}
+/** A newer managed copy of an entry file, or null. Reads local files only and never checks for updates. */
+export async function newest(project, entry) {
+    const manager = await updater(project);
+    const status = await manager.status();
+    return status.version === ENGINE_VERSION ? null : import(pathToFileURL(path.join(status.root, "dist", entry + ".js")).href);
 }
 // The initial checkout remains the recovery path, even if the selected update
 // cannot load. Never retry a command that has already started executing.

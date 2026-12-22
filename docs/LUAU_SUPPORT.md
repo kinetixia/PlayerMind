@@ -41,7 +41,7 @@ The constant reader understands: table constructors (array, `key =` and `[key] =
 | Real type checking | types are ignored; `x: number` doesn't count as a check that `x` is a number (at run time it isn't one) |
 | Explicit reward multiplier updates | Recognises forms such as `clickMultiplier *= item.Multiplier`, `clickMultiplier = clickMultiplier * item.Multiplier` and `coinMultiplier = math.max(coinMultiplier, item.Multiplier)`. Client and library code are excluded from this decision. Unclear or conflicting evidence falls back to the highest multiplier |
 | XML exports | With `readXml` enabled, selected saved instances inform the index. Script bodies in exports remain opaque |
-| Scripts that exist only in Studio | read from the open place with `/playermind:studio` |
+| Scripts that exist only in Studio | read from the open place with `/playermind:start studio` |
 | Binary files (`.rbxl`, `.rbxm`) | not read; listed as excluded |
 
 ## When it can't read something

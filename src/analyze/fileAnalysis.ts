@@ -7,6 +7,8 @@ import type { WriteEvidence } from "../types.js";
 import { callbackFacts } from "./callbacks.js";
 import { tokenize, Token, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten, LuauValue } from "../luau/table.js";
+import { parseLuau } from "../luau/ast.js";
+import { findSlips, type Slip } from "./slips.js";
 import { readLifecycle, type LifecycleFacts } from "./lifecycle.js";
 import type { ReceiptEvidence, Mechanic, MechanicKind, Confidence, EpistemicStatus, SourceRef } from "../types.js";
 
@@ -149,6 +151,8 @@ export interface FileFacts extends LifecycleFacts {
   hardcodedSecrets: { kind: string; line: number }[];
   /** distinct short string literals, used to see whether server code mentions a remote by name (wrappers like Net.Connect("X")) */
   strings: string[];
+  /** code that can't do what it says, found with resolved scopes */
+  slips?: Slip[];
 }
 
 export interface FileAnalysis {
@@ -943,6 +947,13 @@ export function analyzeLuauFile(file: string, text: string, scriptType: FileAnal
     if (defined.size) facts.definedFns = [...defined];
   }
   facts.strings = [...stringSet];
+  if (!LIBRARY_FILE.test(file)) {
+    const script = parseLuau(text, raw);
+    // Scripts under StarterGui, StarterPack and StarterCharacterScripts start again with every character.
+    const persistent = /^(?:StarterPlayer\.StarterPlayerScripts|ReplicatedFirst|ReplicatedStorage)\b/.test(instancePath ?? "");
+    const slips = script ? findSlips(script, { client: scriptType !== "server", persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) }) : [];
+    if (slips.length) facts.slips = slips;
+  }
   if (pcallTargets.size) facts.pcallTargets = [...pcallTargets];
   const sites = collectCallSites(toks);
   if (sites.length) facts.callSites = sites.map((s) => s.join("\t")).join("\n");

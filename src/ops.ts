@@ -38,7 +38,7 @@ export async function opInit(root: string, brief = false): Promise<OpResult> {
       "Analysis data stays in .playermind/. No telemetry. Automatic release checks are optional and separate from project analysis.",
       `Indexed ${r.index.stats.filesScanned} files (${r.index.stats.luauFiles} Luau), excluded ${r.index.excluded.length}.`,
       `Game type: ${r.index.gameType.type} (${r.index.gameType.confidence}). Mechanics: ${r.index.mechanics.length}. Findings: ${r.findings.length}. Journeys: ${r.journeys.length}.`,
-      "Next: /playermind:analyze for the full picture, or /playermind:journeys to pick what to test.",
+      "Next: /playermind:start analyze for the full picture, or /playermind:experiment journeys to pick what to test.",
     ].join("\n"),
     data: { created, stats: r.index.stats },
   };
@@ -51,10 +51,10 @@ export async function opAnalyze(root: string, opts: { force?: boolean; brief?: b
   let since = "";
   if (r.recorded) {
     const d = await diffStored(e.ws).catch(() => null);
-    if (d) since = `\n\nSince the previous different scan (${d.from.at.slice(0, 16).replace("T", " ")} UTC): ${d.introduced.length} new finding(s)${d.returned.length ? `, ${d.returned.length} of them back after a fix` : ""}, ${d.fixed.length} gone; ${d.files.added.length} file(s) added, ${d.files.removed.length} removed, ${d.files.changed.length} changed. Details: /playermind:history.`;
+    if (d) since = `\n\nSince the previous different scan (${d.from.at.slice(0, 16).replace("T", " ")} UTC): ${d.introduced.length} new finding(s)${d.returned.length ? `, ${d.returned.length} of them back after a fix` : ""}, ${d.fixed.length} gone; ${d.files.added.length} file(s) added, ${d.files.removed.length} removed, ${d.files.changed.length} changed. Details: /playermind:verify history.`;
   }
   return {
-    text: opts.brief ? overview(r) + since : `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:friction for the full map)\n${top.join("\n") || "- none"}${since}`,
+    text: opts.brief ? overview(r) + since : `${indexSummary(r.index, r.journeys)}\n\n## Top static findings (${r.findings.length} total; /playermind:start friction for the full map)\n${top.join("\n") || "- none"}${since}`,
     data: { gameType: r.index.gameType, mechanics: r.index.mechanics.length, findings: r.findings.length, journeys: r.journeys.map((j) => j.id) },
   };
 }
@@ -75,7 +75,7 @@ export async function opQuery(root: string, q: { kind?: string; text?: string; f
   const page = hits.slice(offset, offset + limit);
   const rows = page.map((m) => q.brief ? `${m.kind}: ${shortMechanic(m)}`
     : `${m.id} | ${m.kind} | ${m.name} | ${m.provenance.status}/${m.provenance.confidence} via ${m.provenance.method} | ${m.provenance.sources.slice(0, 4).map(where).join(", ")}`);
-  if (!hits.length) rows.push("No mechanics match. Try a broader query or rerun /playermind:analyze.");
+  if (!hits.length) rows.push("No mechanics match. Try a broader query or rerun /playermind:start analyze.");
   else if (!page.length) rows.push(`Offset past ${hits.length} matches.`);
   else if (offset + page.length < hits.length) rows.push(`${hits.length} matches. Next offset ${offset + page.length}.`);
   if (index.unknowns.some((u) => u.startsWith("Partial analysis:"))) rows.unshift("INCOMPLETE scan. See analyze.");
@@ -232,7 +232,7 @@ export async function opMemory(root: string): Promise<OpResult> {
 
 export async function opStatus(root: string): Promise<OpResult> {
   const e = new Engine(root);
-  if (!(await e.ws.isInitialized())) return { text: "PlayerMind is not initialised here. Run /playermind:init.", data: { initialized: false } };
+  if (!(await e.ws.isInitialized())) return { text: "PlayerMind is not initialised here. Run /playermind:start.", data: { initialized: false } };
   await e.ws.assertSafe();
   const prevIndex = await e.loadIndex();
   const { index, findings, journeys } = await e.current();
@@ -271,7 +271,7 @@ export async function opDoctor(root: string): Promise<OpResult> {
     return { text: "FAIL: unsafe workspace folder. Check .playermind and its subfolders for links.", data: [{ ok: false, name: "Workspace", detail: "unsafe workspace folder" }] };
   }
   const init = await e.ws.isInitialized();
-  checks.push({ ok: init, name: "Workspace", detail: init ? ".playermind/ present" : "not initialised; run /playermind:init" });
+  checks.push({ ok: init, name: "Workspace", detail: init ? ".playermind/ present" : "not initialised; run /playermind:start" });
   if (init) {
     try {
       const cfg = await e.ws.config();
@@ -289,7 +289,7 @@ export async function opDoctor(root: string): Promise<OpResult> {
       buf.toString("utf8").split(/\r?\n/).map((s) => s.trim()).filter((s) => s && !s.startsWith("#")).at(-1) === "*").catch(() => false);
     checks.push({ ok: ignored, name: "Privacy", detail: ignored ? "Workspace ignore file ends with *. Already tracked files remain tracked." : "Cannot confirm a blanket ignore rule in .playermind/.gitignore. Review before sharing." });
   }
-  checks.push({ ok: await isGitRepo(e.ws.root), name: "Git", detail: "needed only for comparing against revisions (/playermind:compare)" });
+  checks.push({ ok: await isGitRepo(e.ws.root), name: "Git", detail: "needed only for comparing against revisions (/playermind:experiment compare)" });
   let rojo = false;
   try {
     rojo = (await fs.readdir(e.ws.root)).some((n) => n.endsWith(".project.json"));

@@ -54,7 +54,7 @@ Kinds are `shop`, `craft`, `rebirth`, `energy`, `gamepass`, `product`, `paid` an
 
 ## Calibrate a scenario from aggregates
 
-Store an aggregate export under `.playermind/imports/` and run `/playermind:metrics sample.csv --report`. The optional columns below extend the regular cohort export. The example is synthetic.
+Store an aggregate export under `.playermind/imports/` and run `/playermind:economy metrics sample.csv --report`. The optional columns below extend the regular cohort export. The example is synthetic.
 
 ```csv
 cohort,players,buyers,first_purchase_seconds,tutorial_completions,apm_p25,apm_p50,apm_p75,sessions,session_seconds

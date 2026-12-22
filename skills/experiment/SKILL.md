@@ -1,12 +1,19 @@
 ---
 name: experiment
-description: Run an approved PlayerMind journey for a profile at the highest execution level that is genuinely available (static, deterministic, or a live Roblox Studio playtest).
-argument-hint: "<journey-id> <profile-id> [--level A|B|C] [--device desktop|phone|tablet|gamepad] [--players N] [--full] [--set key=value]"
+description: Test a player journey for a profile at the highest level that is genuinely available (static, deterministic, or a live Roblox Studio playtest). Also proposes journeys, previews many at once, compares two designs or versions, and lists where different players would get stuck.
+argument-hint: "<journey-id> <profile-id> [--level A|B|C] [--device desktop|phone|tablet|gamepad] [--players N] [--full] [--set key=value] | journeys | compare | matrix | swarm"
 ---
 
 # Run an experiment
 
 Arguments: $ARGUMENTS
+
+If the arguments start with one of these words, or the request is about it, follow that file instead of the steps below:
+
+- `journeys`: which journeys are worth testing in this game. Read `references/journeys.md`.
+- `compare`: a baseline against a git revision, the working tree, another folder or changed numbers. Read `references/compare.md`.
+- `matrix`: many journeys and profiles in one table. Read `references/matrix.md`.
+- `swarm`: six kinds of players over the same evidence. Read `references/swarm.md`.
 
 Read `../lab-rules/SKILL.md` first if you have not this session.
 

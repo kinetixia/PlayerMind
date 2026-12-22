@@ -5,6 +5,8 @@ import { writeGuards } from "./guards.js";
 import { callbackFacts } from "./callbacks.js";
 import { tokenize, parseLuauNumber } from "../luau/lexer.js";
 import { extractModuleConstants, flatten } from "../luau/table.js";
+import { parseLuau } from "../luau/ast.js";
+import { findSlips } from "./slips.js";
 import { readLifecycle } from "./lifecycle.js";
 const CURRENCY_NAME = /^(coins?|cash|money|gems?|gold|diamonds?|bucks|points|tokens?|credits?|crystals?|shards?|souls|energy|strength|power)$/i;
 const PROGRESS_STAT = /^(stage|level|lvl|wins?|kills?|rebirths?|xp|exp|eggs? ?hatched|steps|deaths)$/i;
@@ -883,6 +885,14 @@ export function analyzeLuauFile(file, text, scriptType, instancePath) {
             facts.definedFns = [...defined];
     }
     facts.strings = [...stringSet];
+    if (!LIBRARY_FILE.test(file)) {
+        const script = parseLuau(text, raw);
+        // Scripts under StarterGui, StarterPack and StarterCharacterScripts start again with every character.
+        const persistent = /^(?:StarterPlayer\.StarterPlayerScripts|ReplicatedFirst|ReplicatedStorage)\b/.test(instancePath ?? "");
+        const slips = script ? findSlips(script, { client: scriptType !== "server", persistent, test: /(?:^|[/._-])(?:tests?|specs?|bench|stories|story)(?:[/._-]|$)/i.test(file) }) : [];
+        if (slips.length)
+            facts.slips = slips;
+    }
     if (pcallTargets.size)
         facts.pcallTargets = [...pcallTargets];
     const sites = collectCallSites(toks);

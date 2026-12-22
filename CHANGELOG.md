@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.0
+
+- PlayerMind reads what a button does instead of guessing from its name. It follows the click through your scripts and modules, finds the button that opens the edited screen, also two presses away, and never presses one whose code asks for Robux or sends a purchase, trade or reset to the server.
+- Eight new checks for slips that real projects had to fix: a name used before it exists, an assignment that is lost, a fallback that never runs, a comparison that is always the same, the same condition twice, a class that doesn't exist, a layout order that is ignored and a character kept after respawn. See [the benchmark](BENCHMARKS.md#0190-bugs-that-authors-fixed-themselves), including what PlayerMind still misses.
+- Eight commands instead of 27. Nothing was removed. The others are now topics of `start`, `verify`, `economy`, `experiment` and `security`, for example `/playermind:verify gate` instead of `/playermind:gate`. MCP tools and terminal commands keep their names.
+- The edit check ran twice when the Autopilot skill was loaded. It runs once now.
+- Update status tells you how your copy gets new versions. Hooks of a standalone copy now run the updated version too.
+- Tested on public projects and a simulated game, not in Roblox Studio itself.
+
 ## 0.18.0
 
 - The Autopilot looks at your interface by itself. After an interface edit it starts a short solo playtest, takes screenshots as one player, casual by default, opens the screen that was edited, stops the playtest and compares with the last look. No command is needed.

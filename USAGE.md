@@ -5,7 +5,7 @@ A typical session, run inside a Roblox project. Commands are slash commands in C
 ## 1. Set up
 
 ```
-/playermind:init
+/playermind:start
 ```
 
 This creates `.playermind/` with its own `.gitignore` (so nothing gets committed by accident) and builds the first index. No existing file is changed.
@@ -13,7 +13,7 @@ This creates `.playermind/` with its own `.gitignore` (so nothing gets committed
 ## 2. Understand the game
 
 ```
-/playermind:analyze
+/playermind:start analyze
 ```
 
 You get the game type and confidence, mechanics grouped by kind with `file:line`, the economy model (starting balance, reward per action, cheapest items), broken `require()` targets, proposed journeys, the top findings, and an **Unknowns** list of things that couldn't be determined from files.
@@ -23,7 +23,7 @@ To ask about one system without re-reading source, Claude uses `playermind_query
 ## 3. Pick journeys
 
 ```
-/playermind:journeys
+/playermind:experiment journeys
 ```
 
 Each journey says which profiles it suits and which levels it can run at here (A, B, C). Claude recommends a few and waits for you to choose.
@@ -34,7 +34,7 @@ Each journey says which profiles it suits and which levels it can run at here (A
 /playermind:experiment J-first-upgrade first-time
 /playermind:experiment J-progression progression
 /playermind:experiment J-first-upgrade first-time --set "Upgrades[1].Price=30"
-/playermind:experiment J-first-reward first-time --level C   # live, needs Studio
+/playermind:experiment J-first-reward first-time --level C  # live, needs Studio
 ```
 
 - With no `--level`, the best offline level is used. Level B uses the economy model when the journey is about rewards and prices, or your own test commands if you allow them (see below).
@@ -73,7 +73,7 @@ Claude follows a step list with Roblox's Studio MCP tools (start the playtest, m
 ## 5. See the friction map
 
 ```
-/playermind:friction
+/playermind:start friction
 ```
 
 This writes `.playermind/reports/friction-<time>.md` and `.html`, and `latest.html`. The HTML page works offline: findings are bricks on a baseplate. Brick length shows how far a finding was tested (1 stud: read the code, 2: numbers or tests, 3: Studio playtest), and dashed "ghost" bricks are hypotheses, not facts. You can filter by profile, by level, or hide hypotheses.
@@ -81,13 +81,13 @@ This writes `.playermind/reports/friction-<time>.md` and `.html`, and `latest.ht
 ## 6. Try a change before making it
 
 ```
-/playermind:compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
+/playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
 Compare your uncommitted edits with the last commit:
 
 ```
-/playermind:compare --baseline HEAD --variant WORKTREE --metric actionsToFirstItem --expect decrease
+/playermind:experiment compare --baseline HEAD --variant WORKTREE --metric actionsToFirstItem --expect decrease
 ```
 
 Or compare a branch you keep in a separate worktree: `--variant dir:../my-game-variant`. That folder must be one of this repository's git worktrees. PlayerMind never checks out, creates or edits branches.
@@ -105,14 +105,14 @@ You'll see resolved findings, new findings, metrics before and after, and live r
 ## 8. Security, economy, system map, update impact, swarm (0.5.0)
 
 ```
-/playermind:security            # confirmed in code / possible / reproduced live, each with file:line, attacker needs, impact, fix
-/playermind:economy             # payback per item, buying strategies per profile, sell-back loops, drop odds, Robux products
-/playermind:map                 # remotes: who fires them, which handler, what it checks, what server state it reaches
-/playermind:map --file src/server/Shop.server.luau     # one file: what it requires, what requires it, its remotes
-/playermind:impact              # what your uncommitted changes touch (default base: HEAD)
-/playermind:impact --base main  # against another revision
-/playermind:swarm               # six player types read the same evidence, each with its own strategy
-/playermind:hunt F-1a2b3c       # step-by-step investigation of one finding; stops for approval before sensitive fixes
+/playermind:security                        # confirmed in code / possible / reproduced live, each with file:line, attacker needs, impact, fix
+/playermind:economy                         # payback per item, buying strategies per profile, sell-back loops, drop odds, Robux products
+/playermind:start map                       # remotes: who fires them, which handler, what it checks, what server state it reaches
+/playermind:start map --file src/server/Shop.server.luau  # one file: what it requires, what requires it, its remotes
+/playermind:verify impact                   # what your uncommitted changes touch (default base: HEAD)
+/playermind:verify impact --base main       # against another revision
+/playermind:experiment swarm                # six player types read the same evidence, each with its own strategy
+/playermind:security hunt F-1a2b3c          # step-by-step investigation of one finding; stops for approval before sensitive fixes
 ```
 
 What each one can and can't tell you:
@@ -126,11 +126,11 @@ What each one can and can't tell you:
 ## 9. Player agents and scan history (0.6.0)
 
 ```
-/playermind:agents              # six rule-based players go through your economy; each decision logged with its reason
-/playermind:agents 40           # show up to 40 decisions per agent
-/playermind:history             # list stored scans and what changed since the previous one
-/playermind:history 1 -1        # oldest vs latest
-/playermind:history clear       # delete the stored scans
+/playermind:economy agents                  # six rule-based players go through your economy; each decision logged with its reason
+/playermind:economy agents 40               # show up to 40 decisions per agent
+/playermind:verify history                  # list stored scans and what changed since the previous one
+/playermind:verify history 1 -1             # oldest vs latest
+/playermind:verify history clear            # delete the stored scans
 ```
 
 - **Agents** follow fixed rules (the beginner always saves for the cheapest thing and gives up past 3x its patience; the competitive player buys the best income per coin; the explorer tries every shop section; the grinder buys what pays back fastest). They show where a rule leads with your numbers, not what real players do. When the economy was read with low or medium confidence, or the game isn't a simulator or tycoon, problems are withheld and the report says why.
@@ -222,7 +222,7 @@ With `--report`, the command prints a path to a standalone HTML file in `.player
 
 ## 15. Manage updates
 
-`/playermind:updates` and `playermind_update_status` show local state. For standalone installations, run `node dist/cli.js updates enable` once from the original trusted plugin folder. Launch checks start disabled. Use `updates disable` to pause them or `updates rollback` to go back and pause. See [automatic updates](INSTALLATION.md#automatic-updates) for Marketplace settings, the stable channel, offline mode and recovery.
+`/playermind:start updates` and `playermind_update_status` show local state. For standalone installations, run `node dist/cli.js updates enable` once from the original trusted plugin folder. Launch checks start disabled. Use `updates disable` to pause them or `updates rollback` to go back and pause. See [automatic updates](INSTALLATION.md#automatic-updates) for Marketplace settings, the stable channel, offline mode and recovery.
 
 ## 16. Journey matrix
 
@@ -355,7 +355,9 @@ Claude gets the same pictures, repairs what belongs to your request and looks ag
 | `"view": {"mode": "numbers"}` or `"off"` | Keeps pictures on your computer, or turns the look off |
 | `playermind autopilot --look` | The same look from a terminal, if you want to be sure |
 
-A published place needs your yes once. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface, and the opened screen is guessed from names in the edited files.
+A published place needs your yes once. A game you started yourself is used as it is and never stopped. If it was running before the edit, PlayerMind asks you to stop it instead of judging old code. Without Studio nobody can look, and Claude says so. Loading screens and intros longer than about 12 seconds hide the interface.
+
+PlayerMind reads in the code what each button does, also through your modules, so it knows which button opens the edited screen, even two presses away. It never presses a button whose code asks for Robux or sends a purchase, a trade or a reset to the server. When the code can't be followed completely, for example with a UI framework, it falls back to the names and stays careful.
 
 ### Checks without Studio
 
@@ -365,7 +367,7 @@ A published place needs your yes once. A game you started yourself is used as it
 
 ## 20. Open Studio project
 
-`/playermind:studio` finds the open place that belongs to your project. It uses your selection first, then a Rojo place ID, identical scripts, the project name and the active window. If nothing points to a single place, it lists them and stops.
+`/playermind:start studio` finds the open place that belongs to your project. It uses your selection first, then a Rojo place ID, identical scripts, the project name and the active window. If nothing points to a single place, it lists them and stops.
 
 ```sh
 playermind studio                          # which place is open, and does it match the folder

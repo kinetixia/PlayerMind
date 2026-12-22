@@ -47,7 +47,7 @@ const discovery = {
   fullCatalog: size(JSON.stringify({ tools }).length),
   selectedCatalog: size(JSON.stringify({ tools: selected }).length),
 };
-for (const name of ["init", "analyze"]) {
+for (const name of ["start"]) {
   const markdown = await fs.readFile(join(repo, "skills", name, "SKILL.md"), "utf8");
   discovery[name + "SkillFile"] = size(markdown.length);
 }

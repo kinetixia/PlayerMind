@@ -69,7 +69,7 @@ export class Engine {
 
   async requireInit(): Promise<PlayerMindConfig> {
     await this.ws.assertSafe();
-    if (!(await this.ws.isInitialized())) throw new EngineError("PlayerMind is not initialised in this project. Run /playermind:init (or `playermind init`).");
+    if (!(await this.ws.isInitialized())) throw new EngineError("PlayerMind is not initialised in this project. Run /playermind:start (or `playermind init`).");
     return this.ws.config();
   }
 
@@ -959,7 +959,7 @@ function economyFindings(index: ProjectIndex, profiles: Profile[]): Finding[] {
       evidence: `Economy model (cost ${e.items[0]?.cost}, start ${e.startingAmount}, reward ${e.rewardPerAction ?? 0}/action, passive ${e.passiveIncomePerSecond ?? 0}/s): ${details.join("; ")}.`,
       provenance: { sources, method: "economy-model", confidence: conf, status: "inferred" },
       level: "B-deterministic",
-      suggestedFix: `Lower the first price, raise the early reward, or give a starting balance. Try it safely: /playermind:compare --set "${e.items[0]?.path}=<new price>".`,
+      suggestedFix: `Lower the first price, raise the early reward, or give a starting balance. Try it safely: /playermind:experiment compare --set "${e.items[0]?.path}=<new price>".`,
       retest: "/playermind:experiment J-first-upgrade first-time",
     });
   }

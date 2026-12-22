@@ -23,7 +23,7 @@ Zainstaluj **Node.js 20 lub nowszy**. Otwórz **Claude Code** w folderze projekt
 
 Uruchom Claude Code ponownie i wpisz **`/playermind:start`**. PlayerMind utworzy lokalny folder `.playermind/` i pokaże do trzech najważniejszych problemów. Przy każdym znajdziesz miejsce w kodzie i propozycję poprawki.
 
-Pełny raport otworzysz w przeglądarce z pliku `.playermind/reports/latest.html`. Jeśli wtyczka się nie uruchamia, wpisz `/playermind:doctor`.
+Pełny raport otworzysz w przeglądarce z pliku `.playermind/reports/latest.html`. Jeśli wtyczka się nie uruchamia, wpisz `/playermind:start doctor`.
 
 ## Przykład
 
@@ -32,7 +32,7 @@ Pełny raport otworzysz w przeglądarce z pliku `.playermind/reports/latest.html
 W [przykładowym symulatorze](../test/fixtures/simulator) gracz zaczyna z pustym portfelem i dostaje jedną monetę za kliknięcie. [Pierwsze ulepszenie](../test/fixtures/simulator/src/shared/Config.luau#L10) kosztuje 50 monet. W kopii tego projektu możesz sprawdzić cenę 30 monet bez zmiany plików gry.
 
 ```text
-/playermind:compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
+/playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
 ```text
@@ -44,19 +44,23 @@ Pierwszy zakup  ·  Profil nowego gracza
 
 **Według modelu gracz uzbiera monety minutę wcześniej.** W Studio sprawdź jeszcze, czy znajdzie sklep, zrozumie opis ulepszenia i zauważy zmianę salda po zakupie. Do testu na żywo potrzebujesz połączenia Claude Code z serwerem MCP Roblox Studio.
 
-## Polecenia
+## Działa samo
+
+Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep". Po edycji PlayerMind sprawdzi kod, włączy grę, zrobi zrzuty jako gracz casual i obejrzy poprawkę.
+
+Polecenia są dla pewności:
 
 | Co chcesz sprawdzić? | Polecenie |
 | --- | --- |
-| Co trzeba ponownie sprawdzić po zmianie kodu? | `/playermind:autopilot` |
-| Czy w Studio jest otwarty ten projekt i ta sama wersja kodu? | `/playermind:studio` |
-| Jak wygląda postęp graczy o różnym tempie gry? | `/playermind:matrix` |
-| Ile czasu zajmie uzbieranie na kolejne zakupy? | `/playermind:economy` |
-| Czy przycisk jest widoczny i słychać potwierdzenie? | `/playermind:senses live` |
-| Nie chcesz wpisywać komend? | Poproś zwykłym zdaniem, na przykład „popraw sklep". Autopilot sam włączy grę, zrobi zrzuty jako gracz casual i sprawdzi poprawkę |
-| Czego gracz nie może teraz kliknąć, przeczytać albo usłyszeć? | `/playermind:senses look` |
+| Jakie są trzy największe problemy w mojej grze? | `/playermind:start` |
+| Czy poprawka zadziałała i czy wersja nadaje się do wydania? | `/playermind:verify` |
+| Ile trwa postęp i które ceny nie pasują? | `/playermind:economy` |
 | Czy serwer kontroluje wysokość nagród? | `/playermind:security` |
-| Jakich testów brakuje przed publikacją? | `/playermind:gate` |
+| Czy nowy gracz przejdzie samouczek albo sklep? | `/playermind:experiment` |
+| Czy agent przejdzie to w działającej grze? | `/playermind:play` |
+| Czy przycisk jest widoczny i słychać potwierdzenie? | `/playermind:senses` |
+
+Po poleceniu możesz dopisać temat, na przykład `/playermind:start studio`, `/playermind:start doctor` albo `/playermind:verify gate`.
 
 Możesz też opisać cel własnymi słowami.
 

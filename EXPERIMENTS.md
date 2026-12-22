@@ -108,7 +108,7 @@ The forecast uses a seeded uniform pace per trial and inverse geometric sampling
 
 ## Comparisons
 
-`/playermind:compare` analyses two snapshots the same way:
+`/playermind:experiment compare` analyses two snapshots the same way:
 
 - **baseline / variant**: `WORKTREE` (files on disk), a git revision (read with `git ls-tree` and `git cat-file`, never checked out), or `dir:<path>` for one of this repository's worktrees
 - **set**: numeric overrides applied to the variant's economy model only

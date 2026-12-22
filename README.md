@@ -34,7 +34,7 @@ Restart Claude Code and run **`/playermind:start`**. You'll get up to three find
 In the [sample simulator](test/fixtures/simulator), a player starts with zero coins and earns one per click. The first upgrade, [Double Click](test/fixtures/simulator/src/shared/Config.luau#L10), costs 50 coins. Try a lower price without editing the game.
 
 ```text
-/playermind:compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
+/playermind:experiment compare --set "Upgrades[1].Price=30" --metric secondsToFirstItem --expect decrease
 ```
 
 ```text
@@ -69,31 +69,34 @@ See [how the model handles timing](docs/EVIDENCE.md#first-purchase-timing) or [c
 
 </details>
 
-## Commands
+## It works by itself
 
-| What you want to check | Start with |
+You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". After an edit the [Autopilot](USAGE.md#19-autopilot) checks the code, starts the game, looks at the screen as a casual player and checks the repair with its own screenshot.
+
+When you want to be sure, start here:
+
+| What you want to check | Command |
 | --- | --- |
-| Which player journeys did my edit affect? | [`/playermind:autopilot`](USAGE.md#19-autopilot) |
-| Which open place is this, and does it run my latest code? | [`/playermind:studio`](USAGE.md#20-open-studio-project) |
-| Where does progression slow down for different players? | [`/playermind:matrix`](USAGE.md#16-journey-matrix) |
-| Which wallet pays for an upgrade? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
-| Can a player see the button and hear the reward cue? | [`/playermind:senses`](USAGE.md#18-player-senses) |
+| What are the three biggest problems in my game? | [`/playermind:start`](USAGE.md#1-set-up) |
+| Did my fix work, and is this version ready for release? | [`/playermind:verify`](USAGE.md#7-fix-and-verify) |
+| How long does progress take, and which prices are off? | [`/playermind:economy`](docs/EVIDENCE.md#review-a-cost) |
 | Does the server decide how many coins to grant? | [`/playermind:security`](docs/EVIDENCE.md#read-authorization-evidence) |
-| Can an agent finish my tutorial, buy the first item or break a remote? | [`/playermind:play`](USAGE.md#21-gameplay-agents) |
-| What still needs testing before release? | [`/playermind:gate`](docs/EVIDENCE.md#release-decisions) |
+| Can a new player get through the tutorial or the shop? | [`/playermind:experiment`](USAGE.md#4-run-experiments) |
+| Can an agent finish it in the running game? | [`/playermind:play`](USAGE.md#21-gameplay-agents) |
+| Can a player see the button and hear the reward cue? | [`/playermind:senses`](USAGE.md#18-player-senses) |
 
 <details>
-<summary><strong>Browse all commands</strong></summary>
+<summary><strong>More detailed topics</strong></summary>
 
-Use these names after `/playermind:` in Claude Code.
+Add a word after the command, or just ask about it.
 
-| Task | Commands |
+| Command | Topics |
 | --- | --- |
-| Set up a project or check the installation | `start` · `init` · `status` · `studio` · `doctor` · `updates` |
-| Trace mechanics, remotes and dependencies | `analyze` · `map` · `impact` · `history` |
-| Plan journeys, run tests and inspect feedback | `journeys` · `experiment` · `play` · `matrix` · `senses` · `friction` |
-| Compare prices, player profiles and cohort exports | `economy` · `compare` · `forecast` · `agents` · `swarm` · `metrics` |
-| Investigate risks and verify changes | `autopilot` · `security` · `hunt` · `verify` · `gate` |
+| `/playermind:start` | `friction` · `analyze` · `map` · `studio` · `status` · `updates` · `doctor` |
+| `/playermind:verify` | `impact` · `history` · `gate` |
+| `/playermind:economy` | `forecast` · `agents` · `metrics` |
+| `/playermind:experiment` | `journeys` · `compare` · `matrix` · `swarm` |
+| `/playermind:security` | `hunt` |
 
 [Full walkthrough](USAGE.md) · [Profiles and formulas](EXPERIMENTS.md) · [Luau coverage](docs/LUAU_SUPPORT.md)
 
@@ -106,8 +109,6 @@ Use these names after `/playermind:` in Claude Code.
 - **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a [gameplay agent](USAGE.md#21-gameplay-agents) drive the test in a separate test place.
 
 > [!TIP]
-> You don't need commands. Ask Claude to improve your shop. After the edit the [Autopilot](USAGE.md#19-autopilot) starts the game, looks at the screen as a casual player and checks the repair.
->
 > After changing a price, run `/playermind:senses live` in Studio, or `/playermind:senses look` for one quick check. Check that the player can reach the buy button, see the balance change and recognize a successful purchase.
 
 ## Together with RoCore

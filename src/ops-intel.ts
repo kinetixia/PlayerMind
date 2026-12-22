@@ -80,7 +80,7 @@ export async function opEconomy(root: string): Promise<OpResult> {
   const e = new Engine(root);
   await e.requireInit();
   const { index } = await e.current();
-  if (!index.economy) return { text: "No economy values (prices, rewards, odds) were found in the scanned config modules, so there's nothing to calculate. See the unknowns in /playermind:analyze.", data: null };
+  if (!index.economy) return { text: "No economy values (prices, rewards, odds) were found in the scanned config modules, so there's nothing to calculate. See the unknowns in /playermind:start analyze.", data: null };
   const { profiles } = await loadProfiles(e.ws);
   const x = economyIntel(index.economy, profiles);
   const fs = economyIntelFindings(x);

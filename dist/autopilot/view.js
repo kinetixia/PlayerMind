@@ -2,6 +2,8 @@
 // player profile, opens the screen that was edited and closes the playtest again. It never
 // edits the game and never presses a control that looks like a purchase, a trade or a reset.
 import { playtestAllowed, allowPlaytest } from "../checks/trust.js";
+import { factsFor, mapButtons, route } from "../analyze/buttons.js";
+import { parseLuau } from "../luau/ast.js";
 import { Control } from "../play/control.js";
 import { inspectClient } from "../senses/client.js";
 import { decodeJpeg } from "../senses/jpeg.js";
@@ -10,7 +12,7 @@ import { judge, matches } from "../senses/persona.js";
 import { changes, decodePng, preview } from "../senses/png.js";
 import { look } from "../senses/sight.js";
 import { StudioError } from "../studio/client.js";
-import { choose, linkOf, studioAvailable, withStudio } from "../studio/project.js";
+import { choose, linkOf, session, studioAvailable, withStudio } from "../studio/project.js";
 import { readJson, readTextInside, writeJsonAtomic } from "../util/fsSafe.js";
 import { shortId } from "../util/hash.js";
 /** Text that suggests a script or model builds part of the interface. */
@@ -49,10 +51,11 @@ export const flagId = (key) => "V-" + shortId(key);
 export const flagEntry = (key) => ({ rule: "view/" + (key.split("|")[1] || "point"), target: shortId("view", key) });
 const tokens = (s) => s.replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 2 && !COMMON.test(w) && !["open", "client", "local", "script", "controller", "main", "menu", "screen", "window", "panel", "init"].includes(w));
 /** The visible button that most likely opens what the edited files build. */
-export function opener(words, visible, buttons) {
+export function opener(words, visible, buttons, map = { buttons: [], loose: false }) {
     const shown = new Set(visible.flatMap((n) => n.split(".")).map((n) => n.toLowerCase()));
     const hidden = new Set(words.filter((w) => !shown.has(w.toLowerCase())).flatMap(tokens));
-    const scored = buttons.filter((b) => !RISKY.test(b.name) && !RISKY.test(b.text))
+    // A button whose code is known and shows no screen can't be the one.
+    const scored = buttons.filter((b) => !danger(map, b.name, b.text) && !factsFor(map, b.name).some((f) => f.known && !f.opens.length))
         .map((b) => ({ b, n: new Set([...tokens(b.name), ...tokens(b.text)].filter((t) => hidden.has(t))).size })).filter((x) => x.n);
     return scored.sort((x, y) => y.n - x.n)[0]?.b.name;
 }
@@ -66,6 +69,34 @@ async function wordsIn(e, files) {
                 out.add(m[1]);
     }
     return [...out];
+}
+/** Read what the game's buttons do. Script text stays in memory. */
+export async function readButtons(e) {
+    const index = await e.loadIndex(), scripts = [];
+    const live = new Map(session(e.ws.root).code?.list.scripts.map((s) => [s.path, s.text]) ?? []);
+    let budget = 12_000_000;
+    for (const f of index?.files ?? []) {
+        if (f.kind !== "luau" || f.scriptType === "server" || (budget -= f.size) < 0)
+            continue;
+        const text = index.studio ? live.get(f.path) : await readTextInside(e.ws.root, f.path, 1_000_000).catch(() => undefined);
+        const script = text ? parseLuau(text) : null;
+        if (script)
+            scripts.push({ file: f.path, script, ...(f.instancePath ? { instancePath: f.instancePath } : {}) });
+    }
+    return mapButtons(scripts);
+}
+/** Why a button must not be pressed, or null. Code that was read completely outweighs the name. */
+export function danger(map, name, text = "") {
+    const facts = factsFor(map, name), remotes = facts.flatMap((f) => f.remotes);
+    if (facts.some((f) => f.robux))
+        return "Its code asks for Robux.";
+    const named = RISKY.test(name) || RISKY.test(text);
+    if (remotes.length && (named || remotes.some((r) => RISKY.test(r.replace(/([a-z])([A-Z])/g, "$1 $2")))))
+        return "Its code sends a purchase, a trade or a reset to the server.";
+    if (!named)
+        return null;
+    const opens = facts.length > 0 && !map.loose && facts.every((f) => f.known && f.opens.length > 0);
+    return opens ? null : "It looks like a purchase, a trade or a reset.";
 }
 export async function takeView(e, state, o) {
     const none = (status, ...lines) => ({ status, lines, screens: [], images: [] });
@@ -163,8 +194,14 @@ export async function takeView(e, state, o) {
         const start = await see("start", false);
         const label = (t) => t.names.slice(-3).join(".");
         let path = o.press ?? [];
+        const map = o.press?.length || state.due?.files.length ? await readButtons(e) : { buttons: [], loose: false };
         if (!o.press && state.due?.files.length) {
-            const guess = opener(await wordsIn(e, state.due.files), start.boxes.filter((b) => b.visible).map((b) => b.name), (await buttons()).map((t) => ({ name: label(t), text: t.text ?? "" })));
+            const words = await wordsIn(e, state.due.files), seenNow = start.boxes.filter((b) => b.visible).map((b) => b.name);
+            const now = (await buttons()).map((t) => ({ name: label(t), text: t.text ?? "" }));
+            const shown = new Set(seenNow.flatMap((n) => n.split(".")).map((n) => n.toLowerCase()));
+            const texts = new Map(now.map((b) => [b.name, b.text]));
+            path = route(map, words.filter((w) => !shown.has(w.toLowerCase())), now.map((b) => b.name), (n) => !danger(map, n, texts.get(n)));
+            const guess = path.length ? undefined : opener(words, seenNow, now, map);
             if (guess)
                 path = [guess];
         }
@@ -174,8 +211,9 @@ export async function takeView(e, state, o) {
                 lines.push(`"${name}" could not be pressed, because no visible button has that name.`);
                 break;
             }
-            if (RISKY.test(label(target)) || RISKY.test(target.text ?? "")) {
-                lines.push(`"${name}" was not pressed. It looks like a purchase, a trade or a reset.`);
+            const why = danger(map, label(target), target.text);
+            if (why) {
+                lines.push(`"${name}" was not pressed. ${why}`);
                 break;
             }
             try {

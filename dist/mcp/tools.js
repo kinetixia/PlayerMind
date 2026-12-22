@@ -4,7 +4,7 @@ import { opInit, opAnalyze, opHistory, opQuery, opJourneys, opProfiles, opExperi
 import { opMatrix } from "../matrix.js";
 import { METRICS } from "../compare/index.js";
 import { opSecurity, opEconomy, opMap, opImpact, opSwarm, opAgents, opForecast } from "../ops-intel.js";
-import { updater } from "../updates/manager.js";
+import { bundledRoot, fromMarketplace, marketplaceHelp, updater } from "../updates/manager.js";
 import { ENGINE_VERSION } from "../version.js";
 import { opAutopilot } from "../autopilot/index.js";
 import { opFeedback } from "../feedback.js";
@@ -52,7 +52,7 @@ export const TOOLS = [
             if (!manager)
                 return { text: `Running ${ENGINE_VERSION}. Use updates status from the original installation to inspect the update channel.` };
             const { root: _path, ...status } = await manager.status();
-            return { text: `Running ${ENGINE_VERSION}. Next launch ${status.version}. Automatic checks ${status.enabled ? "on" : "off"}. Offline mode ${status.offline ? "on" : "off"}. Latest known ${status.latest ?? "unknown"}. Last check ${status.checked ?? "never"}. ${status.failed ? "Last check failed." : ""} ${status.warnings.join(" ")}`, data: status };
+            return { text: `Running ${ENGINE_VERSION}. Next launch ${status.version}. Automatic checks ${status.enabled ? "on" : "off"}. Offline mode ${status.offline ? "on" : "off"}. Latest known ${status.latest ?? "unknown"}. Last check ${status.checked ?? "never"}. ${status.failed ? "Last check failed." : ""} ${status.warnings.join(" ")}${fromMarketplace(bundledRoot) ? " " + marketplaceHelp : ""}`, data: status };
         },
     },
     {

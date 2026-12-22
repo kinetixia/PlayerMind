@@ -1,5 +1,22 @@
 # Benchmarks
 
+## 0.19.0 bugs that authors fixed themselves
+
+Earlier benchmarks used bugs that we planted. This one starts from the history of 8 public Roblox projects on GitLab. We took 158 commits whose message says that something was fixed and analysed the project before and after each one.
+
+**Version 0.18.0 noticed none of these bugs.** Two findings disappeared with a fix, and both were unrelated. We read about 50 of the changes. Most repair behaviour that can't be judged from code, such as a wrong animation, a missing feature or a number that felt wrong. The rest are slips that can be seen: a function used before it exists, a check that compares a type name with an object, a class that isn't spelled that way.
+
+Eight new rules look for such slips. They run on 8 real bugs, each read at the commit before the fix and at the fix:
+
+| Bugs | Found before the fix, gone after it |
+|---|---:|
+| Used to write the rules | 6 of 6 |
+| Found by the finished rules on their own | 2 of 2 |
+
+These 8 bugs are a selection of what the rules can see, not a hit rate. Measured against all 158 commits, PlayerMind still misses most real bugs. A playtest remains the way to find them. On the current code of 59 public projects (1,460 files) the rules also found slips that nobody has fixed yet, for example a function called before its `local function` line.
+
+Repeat it with `node scripts/real-bugs.mjs`. It downloads the listed commits from GitLab and compares the findings.
+
 ## 0.17.0 sight and hearing
 
 These screens and sounds are synthetic, and each contains one planted problem. We designed them ourselves, so the results show that the instruments work, not how often they are right in real games. The Client probe ran in the official Luau runtime against a simulated interface.
@@ -516,7 +533,7 @@ The next clean test needs games that appear in none of these lists or the tables
 
 - On games it hadn't seen, about half of what 0.5.0 adds is right (3 of 6 on set 6). The new security checks did better than the economy ones: 3 of 4 against 0 of 2.
 - The economy findings are the weakest part of 0.5.0. Most of the economy work now shows up as calculations in `/playermind:economy`, where the assumptions sit next to the numbers, instead of as findings.
-- Nothing here was reproduced in a running game. Every security finding is a reading of the code; the `/playermind:hunt` workflow is how one gets confirmed in Studio.
+- Nothing here was reproduced in a running game. Every security finding is a reading of the code; the `/playermind:security hunt` workflow is how one gets confirmed in Studio.
 - The Claude-with-and-without-the-plugin comparison still hasn't run (it needs an API key).
 
 ## Run on 16 December 2026 (Node v22.23.5, linux-x64)

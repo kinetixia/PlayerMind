@@ -48,17 +48,18 @@ frame.Parent = gui
 frame.Size = UDim2.new(1, 0, 1, 0)
 gui.Hud.ShopButton.Activated:Connect(function() frame.Enabled = true end)
 `;
-async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: Item[]; shop?: Item[]; dead?: boolean } = {}) {
+async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: Item[]; shop?: Item[]; dead?: boolean; source?: string; opens?: string } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "pm-view-")), dir = await fs.mkdtemp(path.join(os.tmpdir(), "pm-world-"));
   t.after(async () => { for (const d of [root, dir]) await fs.rm(d, { recursive: true, force: true }); });
   await write(root, "default.project.json", JSON.stringify({ name: "Shop", tree: { $className: "DataModel", StarterGui: { Client: { $path: "src/client" } } } }));
-  await write(root, "src/client/Shop.client.luau", SHOP);
+  const source = o.source ?? SHOP;
+  await write(root, "src/client/Shop.client.luau", source);
   const file = path.join(dir, "world.json"), log = path.join(dir, "log");
   const HUD: Item[] = [{ name: "Hud.ShopButton", at: [40, 300, 160, 60] }, { name: "Hud.Settings", at: [1080, 40, 160, 60] }];
-  const world = { log, studios: [{ id: "s1", name: o.published ? "Shop (placeId: 123456)" : "Shop", scripts: [{ names: ["StarterGui", "Client", "Shop"], className: "LocalScript", source: SHOP }] }], game: {} as Record<string, any> };
+  const world = { log, studios: [{ id: "s1", name: o.published ? "Shop (placeId: 123456)" : "Shop", scripts: [{ names: ["StarterGui", "Client", "Shop"], className: "LocalScript", source }] }], game: {} as Record<string, any> };
   const save = async (hud = o.hud ?? HUD, shop = o.shop ?? [{ name: "ShopWindow.Buy", at: [500, 300, 200, 60] as Item["at"] }, { name: "ShopWindow.Close", at: [900, 100, 60, 60] as Item["at"] }]) => {
     world.game = { pace: PACE, stats: { Coins: 0 }, published: !!o.published, playing: !!o.playing,
-      buttons: [...hud.map((i) => ({ names: ["Hud", i.name.split(".")[1]!], text: i.name.split(".")[1]!, ...(i.name === "Hud.ShopButton" && !o.dead ? { effect: { open: "shop" } } : {}) }))],
+      buttons: [...hud.map((i) => ({ names: ["Hud", i.name.split(".")[1]!], text: i.name.split(".")[1]!, ...(i.name === (o.opens ?? "Hud.ShopButton") && !o.dead ? { effect: { open: "shop" } } : {}) }))],
       screens: { start: await screen(dir, "hud", hud), shop: await screen(dir, "shop", shop) } };
     await fs.writeFile(file, JSON.stringify(world));
     await fs.rm(file + ".state", { force: true });
@@ -93,6 +94,25 @@ test("without any command it sets itself up, plays as the casual player, opens t
   const used = await s.calls();
   assert.deepEqual([...new Set(used.map((c) => c.name))].sort(), ["execute_luau", "get_studio_state", "list_roblox_studios", "screen_capture", "start_stop_play", "user_mouse_input"]);
   assert.equal(used.filter((c) => c.name === "user_mouse_input").length, 1);
+});
+
+test("the code decides which button leads to the edited screen, not the names", async (t) => {
+  // "ShopNews" sounds right and opens something else. "Sack" sounds like nothing and opens the shop.
+  const source = `local gui = script.Parent
+local window = Instance.new("ScreenGui")
+window.Name = "ShopWindow"
+window.Parent = gui
+local news = gui.NewsWindow
+gui.Hud.ShopNews.Activated:Connect(function() news.Visible = true end)
+gui.Hud.Sack.Activated:Connect(function() window.Enabled = true end)
+`;
+  const { auto, edit, calls } = await setup(t, { source, opens: "Hud.Sack", hud: [{ name: "Hud.ShopNews", at: [40, 300, 160, 60] }, { name: "Hud.Sack", at: [1080, 40, 160, 60] }] });
+  await auto({ look: "never" });
+  await edit();
+  const { view } = await auto();
+  assert.equal(view!.status, "seen", JSON.stringify(view));
+  assert.deepEqual(view!.screens.map((x) => x.screen), ["start", "Sack"]);
+  assert.equal((await calls()).filter((c) => c.name === "user_mouse_input").length, 1);
 });
 
 test("a covered button stops the player, and the next look says whether the repair worked", async (t) => {

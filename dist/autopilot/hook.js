@@ -1,6 +1,6 @@
 // Scoped PostToolUse hook. No shell dispatch, updater, capture access or trust
 // changes. An edit event is a hint to rescan, never a source of executable data.
-import { promises as fs, realpathSync } from "node:fs";
+import { existsSync, promises as fs, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInside, readTextInside } from "../util/fsSafe.js";
@@ -8,6 +8,7 @@ import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
 import { classify } from "../scan/scanner.js";
 import { Workspace } from "../workspace.js";
 import { studioAvailable } from "../studio/project.js";
+import { newest } from "../updates/manager.js";
 import { opAutopilot } from "./index.js";
 import { INTERFACE, markDue, saveView, viewState } from "./view.js";
 /** Studio's own edit tool. Its input only tells whether the interface was touched. */
@@ -71,7 +72,7 @@ export async function beforeStop(event, project) {
     await saveView(ws, state);
     return { decision: "block", reason: "The game's interface changed and nobody has looked at it in the running game yet. playermind_autopilot takes its own screenshot as one player and compares it with the last look. Call it with focus auto, fix problems that belong to this task, and then finish. If it can't reach Studio, tell the creator that the look is missing." };
 }
-async function main() {
+export async function main() {
     if (process.env.PLAYERMIND_AUTOPILOT === "off")
         return;
     const chunks = [];
@@ -95,8 +96,13 @@ async function main() {
         process.stdout.write(JSON.stringify(result) + "\n");
 }
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    main().catch(() => {
-        const additionalContext = "PlayerMind could not verify the edit. Run autopilot again before drawing conclusions.";
-        process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
-    });
+    // The skill declares the same hook for copies that came without hooks/hooks.json. Never run both.
+    const packaged = existsSync(fileURLToPath(new URL("../../hooks/hooks.json", import.meta.url)));
+    if (!(process.argv.includes("--skill") && packaged)) {
+        const run = (await newest(process.env.CLAUDE_PROJECT_DIR ?? "", "autopilot/hook").catch(() => null))?.main ?? main;
+        run().catch(() => {
+            const additionalContext = "PlayerMind could not verify the edit. Run autopilot again before drawing conclusions.";
+            process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext } }) + "\n");
+        });
+    }
 }

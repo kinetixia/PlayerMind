@@ -4,6 +4,7 @@
 import type { Finding, SourceRef, Confidence, EpistemicStatus, Severity, FrictionCategory, CodeContracts } from "../types.js";
 import type { ProjectAnalysis } from "../analyze/project.js";
 import { shortId } from "../util/hash.js";
+import { SLIP_LIMITS, slipText } from "./slips.js";
 import { buildFlow, MAX_HOPS } from "../analyze/flow.js";
 
 interface Make {
@@ -25,6 +26,7 @@ interface Make {
 
 /** Where each rule stops looking: why a finding (or its absence) may be incomplete. */
 const RULE_LIMITS: Record<string, string> = {
+  ...SLIP_LIMITS,
   "integrity/unvalidated-remote-write": "Reads the handler body (Connect, Once, ConnectParallel, OnServerInvoke), local aliases of client values, functions it names in the same file (also as table fields like Shop.onBuy), and module functions up to 6 calls deep (through require aliases, the same file, or a Service.f name that is unique in the project; a bare f() call never leaves its file). Arguments forwarded with ... aren't followed, and validation done in a wrapper, middleware or framework isn't seen. Writes into the player's settings (music, theme, camera, keybinds), per-frame input (facing direction, mouse, aim) and handlers gated by an admin/staff check aren't reported.",
   "integrity/client-number-out-of-range": "Bounds count when they come from comparisons, math.clamp/min/max/abs or a validator function in a condition before the use. NaN is only treated as handled by an explicit x ~= x test (math.clamp passes NaN through in Luau). Guard objects and schema libraries aren't followed.",
   "integrity/client-chosen-target": "Only checks that come before the write or destroy in the same handler count. Ownership checks in other functions aren't followed.",
@@ -641,7 +643,7 @@ export function runStaticChecks(pa: ProjectAnalysis, opts: { maxCallDepth?: numb
       confidence: "low",
       status: "hypothetical",
       fix: "Add a short first-session objective (text + arrow/Beam toward the first reward source) and remove it after the first purchase.",
-      retest: "Static: rerun /playermind:friction. Live: run the onboarding journey as first-time in Studio and record whether the first reward is reached without outside help.",
+      retest: "Static: rerun /playermind:start friction. Live: run the onboarding journey as first-time in Studio and record whether the first reward is reached without outside help.",
     }));
   }
   const clientFeedback = facts.filter(({ scriptType }) => scriptType === "client" || scriptType === "module").some(({ f }) => f.feedbackSignals.length > 0);
@@ -678,7 +680,7 @@ export function runStaticChecks(pa: ProjectAnalysis, opts: { maxCallDepth?: numb
       confidence: "low",
       status: "inferred",
       fix: "Give the shop a visible entry point (a ProximityPrompt at the shop or a HUD button) and point new players to it.",
-      retest: "Static: rerun /playermind:analyze. Live: find the shop as first-time without reading code.",
+      retest: "Static: rerun /playermind:start analyze. Live: find the shop as first-time without reading code.",
     }));
   }
   if (index.gameType.type === "obby" && kinds.has("hazard") && !kinds.has("checkpoint")) {
@@ -697,6 +699,12 @@ export function runStaticChecks(pa: ProjectAnalysis, opts: { maxCallDepth?: numb
       retest: "Live: die after stage 2 and confirm you respawn at stage 2.",
     }));
   }
+  for (const { path, f } of facts) for (const slip of f.slips ?? []) {
+    const { also, ...t } = slipText(slip);
+    out.push(finding({ ...t, profiles: ["first-time", "casual"], scenario: "session-flow", sources: [ref(path, slip.line), ...(also ? [ref(path, also)] : [])],
+      confidence: ["unknown-class", "stale-character", "layout-order-ignored"].includes(slip.kind) ? "medium" : "high", status: "inferred", retest: "Run /playermind:verify. The rule clears when the line is corrected." }));
+  }
+
   // A search that stopped at a limit says nothing about safety: say where, so "no finding" isn't read as "checked".
   const cut = flow.incomplete();
   if (cut.length) {

@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają PlayerMind 0.18.0 i RoCore 0.7.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają PlayerMind 0.19.0 i RoCore 0.8.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -25,10 +25,10 @@ Te scenariusze sprawdzają PlayerMind 0.18.0 i RoCore 0.7.0 w Studio. Cały zest
 
 | Krok | Oczekiwany wynik |
 | --- | --- |
-| Otwórz grę w Studio. W **pustym folderze** uruchom Claude Code i wpisz `/playermind:studio` | Nazwa Twojej gry i powód wyboru: tylko jedno otwarte miejsce |
-| Wpisz `/rocore:studio` | Ta sama gra i ta sama liczba skryptów |
-| Otwórz drugie okno Studio z pustym Baseplate i wpisz `/playermind:studio` jeszcze raz | Nadal Twoja gra albo lista okien z pytaniem. Nigdy Baseplate |
-| Zamknij Studio i wpisz `/playermind:studio` | Zrozumiały komunikat, co włączyć, bez zawieszenia |
+| Otwórz grę w Studio. W **pustym folderze** uruchom Claude Code i wpisz `/playermind:start studio` | Nazwa Twojej gry i powód wyboru: tylko jedno otwarte miejsce |
+| Wpisz `/rocore:profile` | Ta sama gra i ta sama liczba skryptów |
+| Otwórz drugie okno Studio z pustym Baseplate i wpisz `/playermind:start studio` jeszcze raz | Nadal Twoja gra albo lista okien z pytaniem. Nigdy Baseplate |
+| Zamknij Studio i wpisz `/playermind:start studio` | Zrozumiały komunikat, co włączyć, bez zawieszenia |
 
 ## 2. Analiza bez eksportowania skryptów
 
@@ -37,13 +37,13 @@ Te scenariusze sprawdzają PlayerMind 0.18.0 i RoCore 0.7.0 w Studio. Cały zest
 | W pustym folderze wpisz `/playermind:start` | Problemy znalezione w kodzie gry. Ścieżki zaczynają się od `studio/` |
 | Wpisz `/rocore:scan` | Lista kosztownych wywołań z tych samych skryptów |
 | Zajrzyj do folderu | Są tylko `.playermind` i `.rocore`. Nie ma żadnych plików ze skryptami |
-| Zmień jeden skrypt w Studio i wpisz `/playermind:studio analyze` | Inny skrót kodu niż poprzednio |
+| Zmień jeden skrypt w Studio i wpisz `/playermind:start studio analyze` | Inny skrót kodu niż poprzednio |
 
-Jeśli masz projekt Rojo, zmień skrypt tylko w Studio i wpisz `/playermind:studio` w folderze projektu. Powinna się pojawić nazwa pliku, który się różni.
+Jeśli masz projekt Rojo, zmień skrypt tylko w Studio i wpisz `/playermind:start studio` w folderze projektu. Powinna się pojawić nazwa pliku, który się różni.
 
 ## 3. Test solo na komputerze
 
-1. Wpisz `/playermind:experiment J-first-upgrade first-time --level C`. Jeśli gra nie ma sklepu, wybierz inną ścieżkę z `/playermind:journeys`.
+1. Wpisz `/playermind:experiment J-first-upgrade first-time --level C`. Jeśli gra nie ma sklepu, wybierz inną ścieżkę z `/playermind:experiment journeys`.
 2. Claude uruchamia test, gra i zapisuje obserwacje. W trakcie RoCore mierzy płynność klienta, a potem serwera.
 
 | Co sprawdzić | Oczekiwany wynik |
@@ -86,7 +86,7 @@ Symulator zmienia ekran i dotyk, ale gra dalej działa na procesorze komputera. 
 
 ## 6. Zmiana i porównanie
 
-1. W `/rocore:studio measure` zmierz moment, w którym gra zwalnia.
+1. W `/rocore:profile measure` zmierz moment, w którym gra zwalnia.
 2. Popraw jedną rzecz wskazaną przez `/rocore:scan` i powtórz tę samą trasę oraz pomiar.
 3. Poproś o porównanie obu plików przez `/rocore:profile`.
 
@@ -123,7 +123,7 @@ Uruchom test gry i wpisz `/playermind:senses look`.
 | Dodaj do ScreenGui przezroczysty `Frame` z `Active = true` na cały ekran, nad przyciskami | Przyciski są zgłoszone jako zasłonięte i podana jest nazwa tej ramki |
 | Otwórz sklep, który zakrywa HUD | Informacja o otwartym oknie, a nie błąd |
 | Symulator telefonu i przycisk w prawym dolnym rogu | Zgłoszona kolizja z przyciskiem skoku |
-| Dodaj skrypt z pętlą `task.wait(1)`, która co obrót wykonuje ciężką pracę, i wpisz `/rocore:studio measure` | Przycięcia co około 1 s i nazwa tego skryptu |
+| Dodaj skrypt z pętlą `task.wait(1)`, która co obrót wykonuje ciężką pracę, i wpisz `/rocore:profile measure` | Przycięcia co około 1 s i nazwa tego skryptu |
 | Dwa pomiary bez żadnej zmiany w kodzie, potem `/rocore:profile` | Zwykle informacja, że różnica mieści się w szumie |
 
 ## 9. Autopilot, który sam patrzy
@@ -136,7 +136,17 @@ Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wyg
 | Gra opublikowana | Claude pyta raz o zgodę. Przy następnej zmianie już nie pyta |
 | Rojo wyłączone | Informacja, że Studio ma stary kod. Bez oceny starego ekranu |
 | Gra włączona przez Ciebie przed zmianą | Prośba o jej zatrzymanie. Wtyczka sama jej nie wyłącza |
+| Nazwij przycisk sklepu tak, żeby nic nie mówił, na przykład `Sack`, i popraw sklep | Wtyczka i tak otwiera sklep, bo czyta z kodu, co robi przycisk |
+| Przycisk, którego kod prosi o Robux albo wysyła zakup na serwer | Wtyczka go nie naciska i podaje powód |
 | Powiedz „to nie jest błąd, bo..." przy zgłoszeniu | Zgłoszenie nie wraca przy następnym sprawdzeniu |
+
+## 10. RoCore bez komend
+
+| Krok | Oczekiwany wynik |
+| --- | --- |
+| Poproś Claude o skrypt, który co klatkę przegląda cały `Workspace` | Po edycji RoCore zgłasza nowy problem. Przed końcem pracy Claude sprawdza to miejsce |
+| Poproś o zwykłą zmianę tekstu w innym skrypcie | RoCore milczy, także o starych problemach |
+| Poproś o zmianę skryptu z pętlą prosto w Studio, bez plików na dysku | Przed końcem pracy Claude skanuje Studio |
 
 ## Co odesłać
 
@@ -153,6 +163,7 @@ System i wersja Studio:
 7. Agenci:          OK / problem:   które punkty:
 8. Zmysły i rytm:   OK / problem:   które punkty:
 9. Autopilot:       OK / problem:   które punkty:
+10. RoCore sam:     OK / problem:   które punkty:
 Komunikaty błędów (dokładna treść):
 ```
 

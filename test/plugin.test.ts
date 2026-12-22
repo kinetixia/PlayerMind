@@ -28,8 +28,23 @@ test("plugin manifest, marketplace and MCP entry point are consistent", async ()
 test("every skill has valid frontmatter and only references real tools", async () => {
   const dir = path.join(REPO, "skills");
   const names = (await fs.readdir(dir)).sort();
-  for (const cmd of ["start", "init", "analyze", "journeys", "experiment", "compare", "friction", "verify", "status", "doctor"]) assert.ok(names.includes(cmd), `missing /playermind:${cmd}`);
+  assert.deepEqual(names, ["autopilot", "economy", "experiment", "lab-rules", "play", "security", "senses", "start", "verify"]);
   const toolNames = new Set(TOOLS.map((t) => t.name));
+  // A command named in any text the creator can see has to exist, with its topic.
+  const topics = new Map<string, string[]>();
+  for (const n of names) topics.set(n, (await fs.readdir(path.join(dir, n, "references")).catch(() => [] as string[])).map((f) => f.replace(/\.md$/, "")));
+  const texts = (await fs.readdir(REPO, { recursive: true })).filter((f) => /^(src|skills|docs)[\\/].*\.(ts|md)$|^[A-Z]+\.md$/.test(f) && !/^(CHANGELOG|AUDIT)/.test(f));
+  assert.ok(texts.length > 100);
+  for (const f of texts) for (const m of (await fs.readFile(path.join(REPO, f), "utf8")).matchAll(/\/playermind:([a-z-]+)/g)) assert.ok(topics.has(m[1]!), `${f}: /playermind:${m[1]} does not exist`);
+  for (const [n, list] of topics) if (n !== "lab-rules") {
+    const main = await fs.readFile(path.join(dir, n, "SKILL.md"), "utf8");
+    for (const topic of list) {
+      assert.ok(main.includes("`references/" + topic + ".md`"), `${n} never points to ${topic}`);
+      const text = await fs.readFile(path.join(dir, n, "references", topic + ".md"), "utf8");
+      for (const m of text.matchAll(/`(playermind_\w+)`/g)) assert.ok(toolNames.has(m[1]!), `${n}/${topic}: unknown tool ${m[1]}`);
+      for (const m of text.matchAll(/`(\.\.\/\.\.\/lab-rules\/[\w/.-]+)`/g)) await fs.access(path.join(dir, n, "references", m[1]!));
+    }
+  }
   for (const n of names) {
     const text = await fs.readFile(path.join(dir, n, "SKILL.md"), "utf8");
     const fm = /^---\n([\s\S]*?)\n---\n/.exec(text);

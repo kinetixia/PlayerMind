@@ -55,7 +55,7 @@ type TestContext = import("node:test").TestContext;
 test("the published manifest covers the complete plugin runtime and excludes project files", async () => {
   const m = await installed();
   assert.equal(m.version, ENGINE_VERSION);
-  assert.ok(m.files.some((f) => f.path === "skills/updates/SKILL.md"));
+  assert.ok(m.files.some((f) => f.path === "skills/start/references/updates.md"));
   assert.ok(m.files.every((f) => !/node_modules|\.playermind\/|^test\/|^src\//.test(f.path)));
   await verifyRelease(REPO, m);
 });
