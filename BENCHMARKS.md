@@ -1,5 +1,30 @@
 # Benchmarks
 
+## 0.20.0 rehearsal without Studio
+
+Measured on 22 December 2026, Node 22, 4 cores. Repeat the first table with `npm run build && node scripts/planted-bugs.mjs`.
+
+| In a well-made game of 10 scripts (`test/fixtures/arcade`) | |
+|---|---:|
+| Problems reported in the untouched game | 0 |
+| Typical mistakes planted one at a time and found | 25 of 25 |
+| Lines of code that ran | 95% |
+| Time for one run, about 5 minutes of play | 2.7 s |
+
+**The 25 mistakes are not a hit rate for unknown bugs.** The simulator was improved while using this list. It shows which kinds of mistakes a run can see: misspelled names, missing nil checks, wiped and lost saves, exploits, repeated purchases, endless waits and leaks.
+
+As a check on code we didn't write, 20 public Roblox projects from GitLab ran in the sandbox. 18 contain scripts. Many are plugins, templates or school projects, and in most of them little or nothing starts by itself.
+
+| 20 public projects | |
+|---|---:|
+| Ran to the end | 18 of 18 |
+| Reports marked certain or likely | 6, in 2 projects |
+| Confirmed by reading the code | 6 |
+
+One project loses a player's whole progress when a data store request fails at the wrong moment. In the same project one script contains a single word that isn't code, and one client script waits forever for something the server never makes. The first pass over these projects also produced false alarms. They led to fixes in the simulator, so a new set would be a fairer test.
+
+The 158 real bug fixes from the section below were not measured again with a rehearsal.
+
 ## 0.19.0 bugs that authors fixed themselves
 
 Earlier benchmarks used bugs that we planted. This one starts from the history of 8 public Roblox projects on GitLab. We took 158 commits whose message says that something was fixed and analysed the project before and after each one.

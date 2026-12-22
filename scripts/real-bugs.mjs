@@ -32,6 +32,8 @@ async function rules(clone, revision, file) {
     }
     const e = new Engine(tmp);
     await e.ws.init();
+    // Read only. A rehearsal would run this code.
+    await fs.writeFile(e.ws.p("config.json"), JSON.stringify({ version: 1, rehearsal: "off" }));
     await e.analyze();
     return (await e.frictionFindings()).findings.filter((f) => f.provenance.sources[0]?.file.endsWith(file)).map((f) => f.rule);
   } finally { await fs.rm(tmp, { recursive: true, force: true }); }

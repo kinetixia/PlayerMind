@@ -1,0 +1,224 @@
+// Turn the raw report of a run into problems with a file, a line and a fix.
+// Two rules keep this honest. A thread that met something the project doesn't contain can't
+// prove anything. And what the simulator only approximates is never called certain.
+import { createHash } from "node:crypto";
+import type { World } from "./place.js";
+import type { Frame, Raw } from "./run.js";
+
+export type ProblemKind =
+  | "syntax" | "error" | "stuck" | "no-handler" | "store-error" | "data-loss" | "not-saved"
+  | "exploit" | "other-player" | "spam" | "receipt-twice" | "receipt-refused" | "no-receipt" | "bad-input" | "leak";
+export interface Place { file: string; line: number; script: string; label?: string }
+export interface Problem {
+  kind: ProblemKind;
+  /** the same problem in another run, also after lines moved */
+  key: string;
+  title: string;
+  /** what happened in the run */
+  detail: string;
+  fix: string;
+  severity: "critical" | "high" | "medium" | "low";
+  /** sure: nothing unknown was involved. likely: the script also uses things outside the project. */
+  certainty: "sure" | "likely" | "possible";
+  side: "client" | "server";
+  at?: Place;
+  /** from the line that failed to the one that started it */
+  trace: Place[];
+  count: number;
+}
+
+const WHEN: Record<string, string> = {
+  start: "when the server starts", join: "when a player joins", play: "while a player tries the game", measure: "while a player stands still",
+  wait: "after two minutes in the game", second: "with a second player in the server", respawn: "after the player dies", return: "when the player leaves and comes back",
+  outage: "while Roblox's data stores are down", cycles: "when players join and leave", attack: "when a remote message arrives", close: "when the server shuts down",
+};
+const names: Record<string, string> = { button: "pressing", text: "typing in", prompt: "using", click: "clicking", touch: "touching", tool: "using", action: "using the action", key: "pressing", chat: "saying", purchase: "buying product", receipt: "buying product" };
+const short = (s: string) => s.replace(/^Players\.[^.]+\.(PlayerGui|Backpack|Character)\./, "");
+function action(a: string | undefined): string {
+  if (!a) return "";
+  const i = a.indexOf(" "), kind = a.slice(0, i), name = short(a.slice(i + 1));
+  return names[kind] ? `by ${names[kind]} ${name}` : a.startsWith("message to ") ? `by a message to ${short(a.slice(11))}` : "";
+}
+const at = (place: string | undefined): [string, number] => { const m = /^(.*):(\d+)$/.exec(place ?? ""); return m ? [m[1]!, Number(m[2])] : [place ?? "?", 1]; };
+const quote = (n: unknown) => typeof n === "number" ? n.toLocaleString("en-US", { maximumFractionDigits: 2 }) : String(n);
+
+export function placeOf(world: World, script: string, line: number, label?: string): Place {
+  return { file: world.files.get(script) ?? script, line: Math.max(1, line), script, ...(label ? { label } : {}) };
+}
+
+/** What to change, for the messages Luau and Roblox use most. */
+function advice(message: string, hint?: string): string {
+  if (hint) return `Did you mean ${hint}?`;
+  let m;
+  if ((m = /attempt to index nil with '?([^'\n]+)'?/.exec(message))) return `The value before .${m[1]} is nil at this moment. Find out why it's missing, or check it before use.`;
+  if (/attempt to call a nil value/.test(message)) return "This function doesn't exist here. Check its name, and that it is defined above this line.";
+  if (/attempt to perform arithmetic/.test(message)) return "One side of the calculation isn't a number. Give it a starting value, or check it first.";
+  if (/attempt to compare/.test(message)) return "The two sides can't be compared. Check that both are numbers.";
+  if (/attempt to concatenate/.test(message)) return "One part of the text is missing. Use tostring() or check it first.";
+  if ((m = /^(.*?) is not a valid member of (\w+)/.exec(message))) return `Nothing called ${m[1]} is there at this moment. Check the name and where it is created. If it appears later, use WaitForChild. If it can be missing, use FindFirstChild.`;
+  if (/Unable to assign property/.test(message)) return "Give the property a value of the right type.";
+  if (/Requested module|require/i.test(message)) return "Fix the module first. Every script that requires it fails with it.";
+  if (/exhausted allowed execution time/.test(message)) return "This loop never waits. Add task.wait() inside it.";
+  return "Read this line with the message above.";
+}
+
+const NAMED = /is not a valid member of|Unable to assign property|Unable to create an Instance/;
+
+export function judge(raw: Raw, world: World): Problem[] {
+  const out: Problem[] = [], early = new Set<string>();
+  const text = (script: string) => sources(world).get(script);
+  const add = (p: Omit<Problem, "key" | "trace" | "count" | "at"> & { at?: Place; trace?: Place[]; count?: number; id: string; startup?: boolean }) => {
+    const { id, startup, ...rest } = p;
+    // The words of the line survive edits above it. Its number doesn't.
+    const line = p.at && text(p.at.script)?.[p.at.line - 1]?.trim();
+    const key = p.kind + ":" + createHash("sha256").update([p.at?.script ?? "", line ?? "", id].join("|")).digest("hex").slice(0, 20);
+    if (out.some((x) => x.key === key)) return;
+    if (startup) early.add(key);
+    out.push({ ...rest, key, trace: p.trace ?? (p.at ? [p.at] : []), count: p.count ?? 1 });
+  };
+  const place = (where: string | undefined) => { const [script, line] = at(where); return placeOf(world, script, line); };
+  const trace = (frames: Frame[]) => frames.map((f) => placeOf(world, f[0], f[1], f[2] || undefined));
+
+  // A module that fails takes every script down that requires it. That is one problem, not many.
+  const follows = (m: string) => /Requested module experienced an error while loading/.test(m);
+  const dragged = new Set(raw.errors.filter((e) => follows(e.message)).map((e) => e.script ?? e.frames[0]?.[0])).size;
+  const cause = raw.errors.some((e) => !follows(e.message) && (e.syntax || e.phase === "start" || e.phase === "join"));
+  const spots = new Set(raw.errors.flatMap((e) => e.frames[0] ? [`${e.frames[0][0]}:${e.frames[0][1]}`] : []));
+  for (const e of raw.errors) {
+    if (cause && follows(e.message)) continue;
+    // No line of the game was involved: the simulator itself slipped.
+    if (!e.frames.length && !e.from) continue;
+    if (/Http requests are not enabled/i.test(e.message)) continue;
+    const [f] = e.frames, spot = f ? placeOf(world, f[0], f[1]) : e.from ? place(e.from) : undefined;
+    // Roblox puts the place in front of the message. It is shown anyway.
+    const message = (f && e.message.startsWith(`${f[0]}:${f[1]}: `) ? e.message.slice(`${f[0]}:${f[1]}: `.length) : e.message).split("\n")[0]!;
+    // The same error on its way out of a callback or a module, seen a second time.
+    const carried = /^([^:\n]+:\d+): /.exec(message)?.[1];
+    if (carried && f && spots.has(carried)) continue;
+    const plain = message.replace(/"[^"]*"/g, '"…"').replace(/\d+/g, "#");
+    const how = [WHEN[e.phase] ?? "", action(e.action)].filter(Boolean).join(", ");
+    const base = { side: e.side, at: spot, trace: trace(e.frames), count: e.count, id: plain };
+    if (e.syntax) { add({ ...base, kind: "syntax", title: `The script doesn't compile: ${message}`, detail: `Nothing in this script runs.${dragged ? ` ${dragged} script${dragged === 1 ? " that requires" : "s that require"} a broken module stop${dragged === 1 ? "s" : ""} too.` : ""}`, fix: "Fix this line first.", severity: "critical", certainty: "sure" }); continue; }
+    if (e.phase === "outage" && /^502: /.test(message)) {
+      add({ ...base, kind: "store-error", title: "A failed data store call stops this script", detail: `It happens ${how}. Everything after this line is skipped for that player.`, fix: "Put the call in pcall, try again a few times, and don't save for a player whose data never loaded.", severity: "medium", certainty: e.hard ? "likely" : "sure" });
+      continue;
+    }
+    const m = /^(.*?) is not a valid member of "?(\w+)/.exec(message);
+    // A name that stands in the code is wrong for honest players too. Only a name that came with the message isn't.
+    const written = !!m && !!spot && !!text(spot.script)?.[spot.line - 1]?.includes(m[1]!);
+    if (e.phase === "attack" && !written) {
+      if (!out.some((p) => p.kind === "bad-input" && p.at?.script === spot?.script && p.at?.line === spot?.line)) add({ ...base, kind: "bad-input", title: `A changed message makes the server script fail: ${message}`, detail: `It happens ${how}. The error stops this one message only.`, fix: "Check the type of every value from the client with typeof before using it.", severity: "low", certainty: e.hard ? "possible" : e.far || e.soft ? "likely" : "sure" });
+      continue;
+    }
+    const hint = m ? raw.hints[`${m[1]}|${m[2]}`] : undefined;
+    // A wrong name is wrong whatever the script met before, unless this very thread met it.
+    const certainty = e.hard ? "possible" : NAMED.test(message) ? (e.far && !hint ? "likely" : "sure") : e.soft || e.far ? "likely" : "sure";
+    add({
+      ...base, kind: "error", title: message, startup: e.phase === "start",
+      detail: `The ${e.side === "client" ? "client" : "server"} script stopped here ${how}.${e.count > 1 ? ` ${e.count} times in one run.` : ""}`,
+      fix: advice(message, hint), certainty,
+      severity: e.side === "server" || e.phase === "join" || e.phase === "start" ? "high" : "medium",
+    });
+  }
+
+  for (const s of raw.stuck) {
+    const where = short(s.path);
+    if (s.invoke) {
+      if (s.noHandler) add({ kind: "no-handler", id: where, side: side(s.side), at: place(s.place), title: `${where} never answers`, detail: `The script asks and waits forever, because nothing sets ${s.name === "OnInvoke" ? "OnInvoke" : s.name}.`, fix: `Set ${s.name} before anything calls it.`, severity: "high", certainty: s.hard || raw.missing[s.path] ? "possible" : "sure" });
+      continue;
+    }
+    // A script waiting on a character that is gone waits for nothing the game still needs.
+    if (["respawn", "attack", "close"].includes(s.phase)) continue;
+    add({ kind: "stuck", id: s.name, side: side(s.side), at: place(s.place), title: `Waits forever for ${s.name}`, detail: `${where} never gets a child called ${s.name}. Nothing after this line runs.`, fix: `Check the name and the place. If ${s.name} is optional, give WaitForChild a time limit and handle nil.`, severity: "high", certainty: s.hard ? "possible" : world.partial ? "likely" : "sure" });
+  }
+
+  for (const x of raw.exploits) {
+    const remote = short(x.remote);
+    if (x.other) {
+      const [stat, change] = Object.entries(x.other)[0] ?? ["", [0, 0]];
+      add({ kind: "other-player", id: remote, side: "server", at: place(x.at), title: `A player can change ${label(stat)} of another player through ${remote}`, detail: `A message that named another player changed that player's ${label(stat)} from ${quote(change[0])} to ${quote(change[1])}.`, fix: "Use the player that Roblox passes to the handler. Take another player as a value only where the game means it, and check it.", severity: "medium", certainty: "likely" });
+      continue;
+    }
+    add({
+      kind: "exploit", id: `${remote} ${x.stat}`, side: "server", at: place(x.at),
+      title: `Any player can give themselves ${label(x.stat!)} through ${remote}`,
+      detail: `${x.real ? "The game's own message" : "A message"} with ${x.change} changed ${label(x.stat!)} from ${quote(x.from)} to ${quote(x.to)}.${x.usual ? ` The honest message changes it by ${quote(x.usual)}.` : ""}`,
+      fix: "Work the amount out on the server. Treat what the client sends only as a wish, and check its type, range and price.",
+      severity: "critical", certainty: "sure",
+    });
+  }
+  for (const x of raw.spam) add({ kind: "spam", id: `${x.remote} ${x.stat}`, side: "server", at: place(x.at), title: `${short(x.remote)} pays for every message, however fast they come`, detail: `One message gave ${quote(x.one)} ${label(x.stat)}. Thirty at once gave ${quote(x.thirty)}.`, fix: "Remember when each player was last paid with os.clock() and ignore messages that come too soon.", severity: "medium", certainty: "sure" });
+
+  for (const a of raw.actions) if (a.kind === "receipt") {
+    const granted = /PurchaseGranted/.test(a.answer ?? "");
+    if (a.changed && !granted) add({ kind: "receipt-refused", id: a.name, side: "server", at: place(a.at), title: `Product ${a.name} is given again at every visit`, detail: `ProcessReceipt gave the item but answered ${a.answer === "nil" ? "nothing" : a.answer}. Roblox then repeats the purchase.`, fix: "Return Enum.ProductPurchaseDecision.PurchaseGranted after the item was given and saved.", severity: "high", certainty: "sure" });
+    else if (a.changed && a.again) add({ kind: "receipt-twice", id: a.name, side: "server", at: place(a.at), title: `The same purchase of product ${a.name} pays twice`, detail: "ProcessReceipt was called twice with one PurchaseId, as Roblox does after a server crash. The player got the item both times.", fix: "Save the PurchaseId with the player's data and answer PurchaseGranted without giving the item when it is already there.", severity: "medium", certainty: "sure" });
+  }
+  if (raw.noReceipt) add({ kind: "no-receipt", id: "", side: "server", at: place(raw.noReceipt), title: "Players can pay for a product and get nothing", detail: "The game offers a developer product, but no script set MarketplaceService.ProcessReceipt during the run.", fix: "Set ProcessReceipt in one server script and give the item there.", severity: "high", certainty: Object.keys(raw.missing).length || world.partial ? "possible" : "likely" });
+
+  for (const w of raw.outage?.writes ?? []) {
+    const d = drop(w.old, w.value);
+    if (!d) continue;
+    add({ kind: "data-loss", id: w.store, side: "server", at: place(w.at), title: "A data store failure wipes the player's progress", detail: `The player joined while loading failed and left again. The game then saved ${d} over the good data in ${w.store}.`, fix: "Mark a player as loaded only after loading worked, and don't save for anyone else.", severity: "critical", certainty: w.hard ? "likely" : "sure" });
+  }
+  const b = raw.back;
+  if (b?.stores && !b.saved) {
+    const gone = Object.keys(b.had).filter((k) => k.startsWith("leaderstats.") && b.had[k]! - (b.has[k] ?? 0) >= 4000);
+    const changedByPlay = raw.actions.some((a) => a.changed && gone.some((k) => a.changed![k]));
+    if (gone.length) add({ kind: "not-saved", id: "", side: "server", title: `${gone.map(label).join(" and ")} ${gone.length > 1 ? "are" : "is"} lost when a player leaves`, detail: `The player left with ${quote(b.had[gone[0]!])} ${label(gone[0]!)} and came back with ${quote(b.has[gone[0]!] ?? 0)}. The game opened a data store, but nothing was saved when the player left.`, fix: "Save in Players.PlayerRemoving and in game:BindToClose.", severity: "critical", certainty: b.ever === 0 && changedByPlay && !Object.keys(raw.missing).length ? "sure" : "possible" });
+  }
+
+  for (const [set, word, per] of [["respawn", "respawn", "each time a player dies"], ["visit", "visit", "for every player who came and left"]] as const) {
+    const s = raw.snapshots.filter((x) => x.name.startsWith(set + " ") || x.name === `quiet ${word}s` || x.name === `before ${word}s`);
+    if (s.length < 5) continue;
+    for (const what of ["connections", "waiting", "instances"] as const) {
+      for (const key of Object.keys(s.at(-1)![what])) {
+        const n = s.map((x) => x[what][key] ?? 0), [quiet, before] = n;
+        const steps = n.slice(2).map((v, i) => v - n[i + 1]!);
+        // The first round may still be catching up. After that it has to grow every time.
+        if (before! > quiet! || steps.slice(1).some((d) => d < 1)) continue;
+        const bar = key.indexOf("|"), from = n[1]!, to = n.at(-1)!;
+        const more = Math.round((to - from) / steps.length * 10) / 10;
+        const noun = what === "connections" ? "event connection" : what === "waiting" ? "running loop or waiting thread" : "instance";
+        const nouns = noun === "running loop or waiting thread" ? "running loops or waiting threads" : noun + "s";
+        add({ kind: "leak", id: what + " " + word, side: side(key.slice(0, bar)), at: place(key.slice(bar + 1)), title: `${more} more ${more === 1 ? noun : nouns} stay${more === 1 ? "s" : ""} behind ${per}`, detail: `${from} before, ${to} after ${steps.length} ${word}s. The server gets slower the longer it runs.`.replace("The server", key.startsWith("client") ? "The player's game" : "The server"),
+          fix: what === "connections" ? "Keep the connection and disconnect it when the character or player goes, or connect once outside this event." : what === "waiting" ? "Let the loop end when its character or player is gone, for example while character.Parent do." : "Destroy what was made for the character or player when it goes.",
+          severity: what === "instances" ? "low" : "medium", certainty: "sure" });
+      }
+    }
+  }
+  // When a server script fell over at the start, everything that waits for it is a result, not a cause.
+  if (out.some((p) => p.side === "server" && p.certainty === "sure" && (p.kind === "syntax" || p.kind === "error" && early.has(p.key)))) for (const p of out) if (["stuck", "no-handler", "not-saved", "no-receipt"].includes(p.kind)) {
+    if (p.certainty === "sure") p.certainty = "likely";
+    p.detail += " A server script failed earlier, so this may only be a result.";
+  }
+  const rank = { critical: 0, high: 1, medium: 2, low: 3 }, trust = { sure: 0, likely: 1, possible: 2 };
+  return out.sort((x, y) => trust[x.certainty] - trust[y.certainty] || rank[x.severity] - rank[y.severity] || x.key.localeCompare(y.key));
+}
+
+const side = (s: string) => s === "client" ? "client" as const : "server" as const;
+const label = (stat: string) => stat.replace(/^leaderstats\./, "").replace(/^@/, "the attribute ");
+const cache = new WeakMap<World, Map<string, string[]>>();
+/** The lines of every script, by its path in the game. */
+export function sources(world: World): Map<string, string[]> {
+  let map = cache.get(world);
+  if (!map) {
+    map = new Map();
+    const walk = (list: World["tree"]) => { for (const n of list) { if (n.s) map!.set(n.s.path, n.s.text.split(/\r?\n/)); if (n.k) walk(n.k); } };
+    walk(world.tree);
+    cache.set(world, map);
+  }
+  return map;
+}
+/** Describe what a save threw away, or nothing when it kept everything. */
+function drop(old: unknown, value: unknown, depth = 0): string | undefined {
+  if (typeof old === "number" && typeof value === "number") return old > 0 && value < old / 2 ? `${quote(value)} instead of ${quote(old)}` : undefined;
+  if (!old || typeof old !== "object" || depth > 3) return undefined;
+  if (value === undefined || value === null) return "nothing";
+  if (typeof value !== "object") return undefined;
+  for (const [k, v] of Object.entries(old)) {
+    const d = drop(v, (value as Record<string, unknown>)[k], depth + 1);
+    if (d) return Array.isArray(old) ? d : `${k} ${d}`;
+  }
+  return undefined;
+}

@@ -18,6 +18,7 @@ import { simulateEconomy, applyOverrides, Overrides, FORMULAS, multiplierNote, T
 import { buildLivePlan, LivePlan } from "./experiments/live.js";
 import { economyIntel, economyIntelFindings } from "./economy/intel.js";
 import { readHead } from "./compare/sources.js";
+import { combine as withRehearsal, rehearsal } from "./rehearse.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
 import { ENGINE_VERSION } from "./version.js";
@@ -711,10 +712,17 @@ export class Engine {
 
   // ---------- friction ----------
 
+  /** Problems from running the game's code. A place that can't be played never stops the review. */
+  private async played(index: ProjectIndex) {
+    if ((await this.ws.config()).rehearsal === "off") return [];
+    const r = await rehearsal(this.ws, index, { seconds: 15 }).catch(() => null);
+    return r?.problems ?? [];
+  }
+
   async frictionFindings(snapshot?: AnalyzeResult, loaded?: Awaited<ReturnType<typeof loadProfiles>>): Promise<{ findings: Finding[]; index: ProjectIndex; journeys: Journey[]; runs: ExperimentRun[]; profiles: Profile[]; staleRuns: string[]; dismissed: Finding[] }> {
     const { index, findings, journeys } = snapshot ?? await this.current();
     const { profiles } = loaded ?? await loadProfiles(this.ws);
-    const out = [...findings];
+    const out = withRehearsal(findings, await this.played(index));
     if (index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond)) out.push(...economyFindings(index, profiles));
     if (index.economy) out.push(...economyIntelFindings(economyIntel(index.economy, profiles)));
     // failed live runs become findings with observed status

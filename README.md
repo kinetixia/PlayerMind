@@ -95,7 +95,7 @@ node dist/cli.js compare --root "$game" --set 'Upgrades[1].Price=30' \
 
 ## It works by itself
 
-You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". After an edit the Autopilot checks the code, starts the game, looks at the screen as a casual player and checks the repair with its own screenshot.
+You don't need a command. Ask Claude for what you want, for example "make the shop easier to read". Around every edit PlayerMind runs your game's code in a simulated Roblox, with a player who presses everything, dies, leaves and cheats, and tells Claude what the edit broke. After an interface edit the Autopilot starts the game in Studio, looks at the screen as a casual player and checks the repair with its own screenshot.
 
 ## Commands
 
@@ -106,6 +106,7 @@ You only need these when you want to be sure.
 - `/playermind:economy` finds prices that are off.
 - `/playermind:security` checks if a client can cheat.
 - `/playermind:experiment` checks if a new player can finish the tutorial.
+- `/playermind:play rehearse` runs the code without Studio and shows what breaks.
 - `/playermind:play` lets an agent play the game in Studio.
 - `/playermind:senses` checks if a button is easy to see and hear.
 
@@ -130,13 +131,14 @@ Add a word after the command, or just ask about it.
 
 - **Source** findings point to files and lines. Follow the evidence to see which paths PlayerMind could trace.
 - **Model** estimates use your configuration and an editable player profile. They cannot predict retention or how real people will behave.
+- **Simulated run** results come from your own code, which really ran, in a simulated Roblox. Physics, animation and rendering are only roughly there, so a clean run is no proof for the real game.
 - **Playtest** results require a recorded run. For live checks, connect Roblox Studio through MCP and let Claude or a gameplay agent drive the test in a separate test place. So far this connection has only been tested against a simulated Studio.
 
 ## Together with RoCore
 
 <p><a href="https://github.com/kinetixia/RoCore"><img src="docs/images/together.webp" width="100%" alt="A blocky player walks from a pink plate with the letters PM to a yellow plate with the letters RO, where one frame bar is much taller than the rest"></a></p>
 
-RoCore checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
+RoCore checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. Without Studio they share one simulated run after each edit: PlayerMind says what broke, RoCore says what got heavier. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
 
 **[Open RoCore](https://github.com/kinetixia/RoCore)**
 

@@ -1,0 +1,161 @@
+// The simulated Roblox: files it reads, walls it can't cross, and what a run may claim.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import * as path from "node:path";
+import { readBinary, isBinary } from "../src/sim/binary.js";
+import { rehearse } from "../src/sim/index.js";
+import { judge, type Problem } from "../src/sim/judge.js";
+import { looseWorld, readWorld } from "../src/sim/place.js";
+import { runWorld, type Raw } from "../src/sim/run.js";
+import { readXml } from "../src/sim/xml.js";
+import { FIXTURES, REPO, fixture, write } from "./helpers.js";
+
+const server = (text: string, name = "Main") => looseWorld([{ path: "ServerScriptService." + name, side: "server", text }]);
+const said = (raw: Raw) => raw.errors.map((e) => e.message).join("\n");
+
+/** A small .rbxl: a folder with a script and a value under two services. */
+function rbxl(source: string): Buffer {
+  const u32 = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(n >>> 0); return b; };
+  const str = (s: string) => Buffer.concat([u32(Buffer.byteLength(s)), Buffer.from(s)]);
+  const zig = (n: number) => (n << 1) ^ (n >> 31);
+  const woven = (v: number[]) => { const b = Buffer.alloc(v.length * 4); v.forEach((n, i) => { for (let k = 0; k < 4; k++) b[k * v.length + i] = (zig(n) >>> (24 - 8 * k)) & 255; }); return b; };
+  const refs = (v: number[]) => woven(v.map((n, i) => n - (i ? v[i - 1]! : 0)));
+  const chunk = (name: string, data: Buffer) => Buffer.concat([Buffer.from(name.padEnd(4, "\0"), "latin1"), u32(0), u32(data.length), u32(0), data]);
+  const classes: [string, number, string][] = [["ServerScriptService", 0, "ServerScriptService"], ["Workspace", 1, "Workspace"], ["Script", 2, "Main"], ["IntValue", 3, "Score"]];
+  const parts = [Buffer.from("<roblox!\x89\xff\r\n\x1a\n\0\0", "latin1"), u32(classes.length), u32(classes.length), Buffer.alloc(8)];
+  classes.forEach(([c, id], i) => parts.push(chunk("INST", Buffer.concat([u32(i), str(c), Buffer.from([0]), u32(1), refs([id])]))));
+  classes.forEach(([, , n], i) => parts.push(chunk("PROP", Buffer.concat([u32(i), str("Name"), Buffer.from([1]), str(n)]))));
+  parts.push(chunk("PROP", Buffer.concat([u32(2), str("Source"), Buffer.from([1]), str(source)])));
+  parts.push(chunk("PROP", Buffer.concat([u32(3), str("Value"), Buffer.from([3]), woven([42])])));
+  parts.push(chunk("PRNT", Buffer.concat([Buffer.from([0]), u32(4), refs([0, 1, 2, 3]), refs([-1, -1, 0, 1])])));
+  parts.push(chunk("END", Buffer.from("</roblox>")));
+  return Buffer.concat(parts);
+}
+
+test("a saved place is read and played without Studio", async () => {
+  const root = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "pm-place-"));
+  await fs.writeFile(path.join(root, "game.rbxl"), rbxl("assert(workspace.Score.Value == 42)\nerror('reached')"));
+  const world = await readWorld(root), raw = await runWorld(world, { phases: [] });
+  assert.equal(world.scripts, 1);
+  assert.match(said(raw), /reached/);
+  assert.doesNotMatch(said(raw), /assertion/);
+  assert.equal(judge(raw, world)[0]!.at!.line, 2);
+});
+
+test("a damaged place ends in an error, never in a crash or a hang", () => {
+  const good = rbxl("print(1)");
+  assert.ok(isBinary(good));
+  let read = 0;
+  for (let i = 14; i < good.length; i++) for (const b of [good.subarray(0, i), Buffer.from(good.map((x, k) => k === i ? x ^ 255 : x))]) {
+    const from = performance.now();
+    try { readBinary(b); read++; } catch (e) { assert.ok(e instanceof Error); }
+    assert.ok(performance.now() - from < 2000, `Byte ${i} took too long`);
+  }
+  assert.ok(read > 0);
+  for (const text of ["", "<roblox", "<roblox version='4'><Item class='Script'>", "<roblox><Item></Item></roblox>", "<roblox>" + "<Item class=\"Folder\">".repeat(5000)]) {
+    try { readXml(text); } catch (e) { assert.ok(e instanceof Error); }
+  }
+});
+
+test("a game one folder down is found, but only when there is no doubt", async () => {
+  const root = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "pm-below-"));
+  const project = JSON.stringify({ name: "g", tree: { $className: "DataModel", ServerScriptService: { $path: "src" } } });
+  await write(root, "game/default.project.json", project);
+  await write(root, "game/src/Main.server.luau", "print(1)");
+  assert.equal((await readWorld(root)).scripts, 1);
+  await write(root, "other/default.project.json", project);
+  await assert.rejects(readWorld(root), /no Rojo project/);
+});
+
+test("game code has no files, no network, no process and no way into the simulator", async () => {
+  const raw = await runWorld(server(`
+for _, name in { "io", "package", "dofile", "loadfile", "ffi", "host", "R" } do
+  assert(getfenv()[name] == nil, name)
+  assert(_G[name] == nil, name)
+end
+assert(os.execute == nil and os.getenv == nil and os.remove == nil)
+assert(debug.getregistry == nil and debug.getupvalue == nil and debug.setmetatable == nil)
+assert(getmetatable("").__index ~= nil or true)
+local ok = pcall(function() getmetatable(game).__index = nil end)
+assert(not ok)
+local fine, answer = pcall(function() return game:GetService("HttpService"):GetAsync("https://example.com") end)
+assert(not fine or type(answer) ~= "string" or #answer < 200)
+error("end of checks")`), { phases: [] });
+  assert.deepEqual(raw.errors.map((e) => e.message.replace(/^.*?: /, "")), ["end of checks"]);
+});
+
+test("code that never ends or eats memory is stopped and the rest still runs", async () => {
+  const world = looseWorld([
+    { path: "ServerScriptService.Spin", side: "server", text: "while true do end" },
+    { path: "ServerScriptService.Eat", side: "server", text: "local t = {}\nwhile true do t[#t + 1] = string.rep('x', 1e6) .. #t end" },
+    { path: "ServerScriptService.Fine", side: "server", text: "task.wait(1)\nerror('still here')" },
+  ]);
+  const raw = await runWorld(world, { phases: [], seconds: 25 });
+  assert.match(said(raw), /exhausted allowed execution time/);
+  assert.match(said(raw), /still here/);
+});
+
+test("secrets in messages never reach the report", async () => {
+  const raw = await runWorld(server("error('_|WARNING:-DO-NOT-SHARE-THIS.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items.|_" + "A1".repeat(120) + "')"), { phases: [] });
+  assert.equal(raw.errors.length, 1);
+  assert.doesNotMatch(JSON.stringify(raw), /A1A1A1A1/);
+});
+
+test("trouble next to something that isn't in the project is never called certain", async () => {
+  const world = server("local map = workspace:WaitForChild('Map')\nlocal d = map.Door\nd.Lock.Value += nil\nlocal x = nil\nx.y = 1");
+  for (const p of judge(await runWorld(world), world)) assert.notEqual(p.certainty, "sure", p.title);
+});
+
+test("a well-made game gets no complaint at all", async () => {
+  const root = path.join(FIXTURES, "arcade"), world = await readWorld(root), raw = await runWorld(world);
+  assert.deepEqual(judge(raw, world).map((p) => p.title), []);
+  assert.ok(raw.actions.length > 10);
+});
+
+interface Planted { name: string; kind: Problem["kind"]; edits: [string, string, string][] }
+test("planted mistakes show up with the right kind", { concurrency: 4 }, async (t) => {
+  const { bugs } = JSON.parse(await fs.readFile(path.join(REPO, "bench", "planted-bugs.json"), "utf8")) as { bugs: Planted[] };
+  assert.equal(bugs.length, 25);
+  // One of each kind here. scripts/planted-bugs.mjs plays all of them.
+  const chosen = bugs.filter((b, i) => bugs.findIndex((x) => x.kind === b.kind) === i);
+  await Promise.all(chosen.map((b) => t.test(b.name, async () => {
+      const root = await fixture("arcade");
+      for (const [file, from, to] of b.edits) {
+        const p = path.join(root, file), text = await fs.readFile(p, "utf8");
+        assert.ok(text.includes(from), "The planted bug fits the game");
+        await fs.writeFile(p, text.replace(from, () => to));
+      }
+      const world = await readWorld(root);
+      assert.ok(judge(await runWorld(world), world).some((p) => p.kind === b.kind));
+  })));
+});
+
+test("one run serves both plugins, and a planted result file is not believed", async () => {
+  const root = await fs.mkdtemp(path.join((await import("node:os")).tmpdir(), "pm-share-"));
+  await write(root, "default.project.json", JSON.stringify({ name: "g", tree: { $className: "DataModel", ServerScriptService: { $path: "src" } } }));
+  await write(root, "src/Main.server.luau", "error('broken')");
+  await Promise.all([".playermind", ".rocore"].map((d) => fs.mkdir(path.join(root, d))));
+  const [a, b] = await Promise.all([rehearse(root, ".playermind", ".rocore"), rehearse(root, ".rocore", ".playermind")]);
+  assert.equal(Number(a!.reused) + Number(b!.reused), 1);
+  assert.deepEqual(a!.problems.map((p) => p.key), b!.problems.map((p) => p.key));
+  assert.equal(a!.problems[0]!.kind, "error");
+  for (const text of ["{", "[]", '{"version":1}', JSON.stringify({ ...JSON.parse(await fs.readFile(path.join(root, ".rocore/rehearsal.json"), "utf8")), raw: { errors: "no" } })]) {
+    await Promise.all([".playermind", ".rocore"].map((d) => fs.writeFile(path.join(root, d, "rehearsal.json"), text)));
+    const r = await rehearse(root, ".playermind", ".rocore");
+    assert.equal(r!.reused, false);
+    assert.equal(r!.problems.length, 1);
+  }
+});
+
+test("the packed simulator is the one in sim/, and RoCore carries the same", async () => {
+  const r = spawnSync(process.execPath, [path.join(REPO, "sim", "embed.mjs"), "--check"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const h = createHash("sha256");
+  for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
+    h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
+  // Change it together with test/rehearse.test.mjs in RoCore.
+  assert.equal(h.digest("hex").slice(0, 16), "03affe5dc87a2d77");
+});

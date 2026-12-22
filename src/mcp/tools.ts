@@ -17,6 +17,7 @@ import { opStudio, STUDIO_ACTIONS } from "../studio/ops.js";
 import { opPlay, AGENT_IDS, PLAY_ACTIONS, type PlayOptions } from "../play/ops.js";
 import { PRESETS } from "../play/goal.js";
 import { DEVICES, type Device } from "../experiments/playtest.js";
+import { opRehearse } from "../rehearse.js";
 import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
 import type { LevelRequest } from "../engine.js";
@@ -172,6 +173,14 @@ export const TOOLS: ToolDef[] = [
     annotations: { ...local, idempotentHint: false },
     run: (root, a, signal) => opPlay(root, { ...(a as Pick<PlayOptions, "action" | "scenario" | "goal" | "agent" | "session" | "studio" | "seed" | "repeat" | "confirm" | "before" | "after">),
       maxActions: a.max_actions as number | undefined, maxMinutes: a.max_minutes as number | undefined, allowPublished: a.allow_published === true, signal }),
+  },
+  {
+    name: "playermind_rehearse",
+    title: "Run the game without Studio",
+    description: "Run the game's real Luau code in a simulated Roblox. A player joins, tries everything, dies, returns, meets a data store failure and cheats. Shows script errors, working exploits and lost saves with file and line. No Studio needed.",
+    inputSchema: obj({ place: s("A .rbxl, .rbxlx or .project.json in the project. Default: found by itself"), fresh: b("Run again although nothing changed"), full: b("Every problem, also uncertain ones") }),
+    annotations: local,
+    run: (root, a, signal) => opRehearse(root, { fresh: a.fresh === true, full: a.full === true, ...(a.place ? { place: String(a.place) } : {}), ...(signal ? { signal } : {}) }),
   },
   {
     name: "playermind_record_observation",

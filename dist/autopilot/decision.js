@@ -1,4 +1,5 @@
 import { redact, stripControl } from "../util/redact.js";
+import { checkedBy } from "../report/verdict.js";
 const preferred = {
     shop: "shop", economy: "first-upgrade", saves: "session-flow", ui: "onboarding", audio: "first-reward",
     inventory: "inventory", multiplayer: "multiplayer", gameplay: "progression", remotes: "adversarial",
@@ -73,6 +74,12 @@ export function decide(input) {
         return { action: "inspect", tool: "senses", target: choosePair(input, stuck.scenario, stuck.profiles), at: location(stuck),
             reason: clean(stuck.title) + ". " + clean(stuck.evidence), next: clean(stuck.suggestedFix),
             verify: "Look at the same screen again in Studio and press the control as a player would." };
+    // Code that ran and failed outranks code that only looks wrong.
+    const ran = input.findings.find(f => checkedBy(f) === "simulated run" && f.provenance.status === "confirmed" && (f.severity === "critical" || f.severity === "high"));
+    if (ran)
+        return { action: "inspect", tool: "rehearse", target: choosePair(input, ran.scenario, ran.profiles), at: location(ran),
+            reason: clean(ran.title) + ". It happened when the code ran without Studio.", next: clean(ran.suggestedFix),
+            verify: "Call playermind_rehearse after the fix. The point has to be gone and no new one may appear." };
     const staticIssues = input.findings.filter(f => f.level === "A-static" && f.provenance.status !== "hypothetical");
     const blocker = staticIssues.find(f => f.severity === "critical" || f.severity === "high");
     if (blocker)

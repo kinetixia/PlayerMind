@@ -148,6 +148,17 @@ Nie wpisuj żadnych komend. Poproś zwykłym zdaniem, na przykład „popraw wyg
 | Poproś o zwykłą zmianę tekstu w innym skrypcie | RoCore milczy, także o starych problemach |
 | Poproś o zmianę skryptu z pętlą prosto w Studio, bez plików na dysku | Przed końcem pracy Claude skanuje Studio |
 
+## 11. Czy symulacja mówi prawdę
+
+Tu porównujemy symulowany przebieg z prawdziwym Studio.
+
+1. Zapisz grę w folderze projektu: **File > Save to File**.
+2. Poproś Claude: „uruchom próbę bez Studio" albo wpisz `/playermind:play rehearse`.
+3. Przy każdym problemie oznaczonym `certain` zrób w Studio to samo, co sztuczny gracz, i sprawdź okno **Output**.
+4. Zapisz, które błędy się powtórzyły, a których Studio nie pokazuje.
+5. Zagraj w Studio pięć minut. Zapisz czerwone błędy z **Output**, których próba nie znalazła.
+6. Jeśli masz RoCore, wpisz `/rocore:profile rehearse`. Porównaj najbardziej zajęte miejsca z **MicroProfilerem** albo **Script Profilerem**.
+
 ## Co odesłać
 
 Skopiuj i uzupełnij:

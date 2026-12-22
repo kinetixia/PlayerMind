@@ -45,7 +45,7 @@ const SHOP = `local gui = script.Parent
 local frame = Instance.new("ScreenGui")
 frame.Name = "ShopWindow"
 frame.Parent = gui
-frame.Size = UDim2.new(1, 0, 1, 0)
+frame.DisplayOrder = 2
 gui.Hud.ShopButton.Activated:Connect(function() frame.Enabled = true end)
 `;
 async function setup(t: Ctx, o: { published?: boolean; playing?: boolean; hud?: Item[]; shop?: Item[]; dead?: boolean; source?: string; opens?: string } = {}) {
@@ -290,12 +290,14 @@ test("a point marked wrong is not raised again on the next look", async (t) => {
 
 test("the packaged hooks start the built script for edits and at the end of a turn", async (t) => {
   const { hooks } = JSON.parse(await fs.readFile(path.join(REPO, "hooks/hooks.json"), "utf8")) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
-  assert.deepEqual(Object.keys(hooks), ["PostToolUse", "Stop"]);
+  assert.deepEqual(Object.keys(hooks), ["PreToolUse", "PostToolUse", "Stop"]);
   for (const [entry] of Object.values(hooks)) assert.equal(entry!.hooks[0]!.command, 'node "${CLAUDE_PLUGIN_ROOT}/dist/autopilot/hook.js"');
   const matcher = new RegExp(`^(?:${hooks.PostToolUse![0]!.matcher})$`);
   for (const [name, hit] of [["Edit", true], ["mcp__Roblox_Studio__multi_edit", true], ["Read", false], ["mcp__plugin_playermind_playermind__playermind_autopilot", false]] as const) assert.equal(matcher.test(name), hit, name);
   const s = await setup(t);
   await s.auto({ look: "never" });
+  // The folder has no Hud, so a rehearsal would rightly complain first.
+  await write(s.root, ".playermind/config.json", JSON.stringify({ version: 1, rehearsal: "off" }));
   await s.edit();
   const send = (env: object) => spawnSync(process.execPath, [path.join(REPO, "dist/autopilot/hook.js")], { input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: s.root, ...env } });
   // This computer has no Studio, so the real script must let Claude finish.

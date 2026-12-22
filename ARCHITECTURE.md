@@ -2,8 +2,8 @@
 
 ```
 Claude Code
- ├─ skills/                     26 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 31 tools (7 core, 17 studio, 3 initially in auto), no network listener
+ ├─ skills/                     8 slash commands + 1 background skill (lab-rules, with references/)
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 33 tools (8 core, 20 studio, 4 initially in auto), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback
@@ -16,6 +16,10 @@ Claude Code
    │                        (client, session, luau and detect are identical in RoCore)
    play/                   gameplay agents: goal (conditions), agents (decision rules), control (input and
    │                        readings), run (loop and status), scenarios, store (sessions, report, compare)
+   sim/                    the rehearsal: place (Rojo, .rbxl, .rbxlx, loose scripts), run and worker, vm (Luau in
+   │                        WebAssembly), judge (report → problems), index (one run for both plugins).
+   │                        blob.ts is packed from sim/ in the repository root. Identical in RoCore
+   rehearse.ts             problems → findings, joined with what reading the code showed
    senses/                 Client probe, numeric snapshot review, PNG and PCM WAV comparisons
    report/senses.ts        local diagrams from measurements
    engine.ts  (analysis, experiments, memory, validity, verify, friction)
@@ -97,6 +101,14 @@ Each server file records small summaries of its own functions while it is read: 
 4. `Service.f()` elsewhere: only when exactly one function in the project has that table name (or a module file named like it).
 
 A chain stops at the first function that checks the value, at a call it can't resolve, after 6 calls (`maxCallDepth`, up to 32) or after 5,000 functions visited. The finding lists every hop with `file:line`. A search that stopped at a limit isn't treated as "checked": the analysis lists it as partial.
+
+## How a rehearsal works
+
+`sim/runtime` is a Roblox written in Luau: instances, services, signals, the task scheduler, the client and server sides, data stores, purchases and a player's screen. `sim/api.json` holds the names, types and defaults of the real API, so a wrong name fails like in Roblox. The game's scripts run on top of it in the official VM (`sim/native`, built with `sim/build.sh`).
+
+Two rules keep the results honest. Whatever the project doesn't contain is replaced by a stand-in that accepts everything, and a thread that touched one can't prove anything afterwards. And what the simulator only approximates is listed with the result.
+
+`node sim/embed.mjs` packs all of it into `src/sim/blob.ts`, because the updater accepts plain JavaScript files only.
 
 ## Decisions
 

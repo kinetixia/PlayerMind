@@ -13,14 +13,14 @@ import { economyIntel, economyIntelMarkdown, economyIntelFindings, EconomyIntel 
 import { forecast, forecastMarkdown, type ForecastOptions } from "./economy/forecast.js";
 import { simulateEconomy } from "./economy/simulate.js";
 import { loadProfiles } from "./profiles/index.js";
-import { certaintyOf } from "./report/verdict.js";
+import { certaintyOf, checkedBy } from "./report/verdict.js";
 import { runAgents, agentsMarkdown } from "./agents/index.js";
 import { where } from "./report/markdown.js";
 import type { OpResult } from "./ops.js";
 import type { ProjectAnalysis } from "./analyze/project.js";
 import type { Finding, Profile, ProjectIndex } from "./types.js";
 
-const SECURITY_RULE = /^(integrity\/|monetization\/receipt|economy\/sell-loop)/;
+const SECURITY_RULE = /^(integrity\/|monetization\/receipt|economy\/sell-loop|run\/(?:exploit|changes-other-player|paid-per-message|purchase|breaks-on-bad-input))/;
 
 function findingBlock(f: Finding): string[] {
   const L = [`- [${f.severity.toUpperCase()}] ${f.title}`];
@@ -28,7 +28,7 @@ function findingBlock(f: Finding): string[] {
   L.push(`  why: ${f.evidence}`);
   if (f.chain?.length) L.push(`  path: ${f.chain.map((c) => `${c.label} (${c.file}:${c.line})`).join(" -> ")}`);
   if (f.attack) L.push(`  attacker needs: ${f.attack.preconditions.join(" ")}`, `  impact: ${f.attack.impact}`);
-  L.push(`  certainty: ${certaintyOf(f)}, ${f.level === "C-live" ? "seen in a live playtest" : "static reading, not reproduced in Studio"} (confidence ${f.provenance.confidence}, ${f.provenance.status}, rule ${f.rule})`);
+  L.push(`  certainty: ${certaintyOf(f)}, ${f.level === "C-live" ? "seen in a live playtest" : `${checkedBy(f)}, not reproduced in Studio`} (confidence ${f.provenance.confidence}, ${f.provenance.status}, rule ${f.rule})`);
   L.push(`  fix: ${f.suggestedFix}`);
   return L;
 }
@@ -47,7 +47,9 @@ export async function opSecurity(root: string): Promise<OpResult> {
   const L: string[] = ["# Security report", "Static coverage is limited. Permissions, ownership, retries and runtime validation require independent checks."];
   L.push(...coverageLines(index.contracts, 12));
   for (const rc of receipts.slice(0, 10)) L.push(`Receipt at ${rc.file}:${rc.line} · ${rc.observation} · durable deduplication ${rc.durability}`);
-  L.push(live.length ? `${live.length} issue(s) were reproduced in a live playtest.` : "Nothing below was reproduced in a running game. Everything comes from reading the code (level A) or calculating from config (level B).");
+  const played = sec.filter((f) => checkedBy(f) === "simulated run").length;
+  if (played) L.push(`${played} issue(s) worked when a simulated player sent changed messages to the game's real server code.`);
+  L.push(live.length ? `${live.length} issue(s) were reproduced in a live playtest.` : played ? "Nothing below was reproduced in Studio." : "Nothing below was reproduced in a running game. Everything comes from reading the code (level A) or calculating from config (level B).");
   if (c) L.push(`Coverage: ${c.handlers} server handler(s), ${c.followed} followed, ${c.allChecked} with recognized checks for each used argument. ${c.unfollowed.length ? `Not followed (forwarded with ... or defined elsewhere): ${c.unfollowed.slice(0, 6).join(", ")}${c.unfollowed.length > 6 ? ", ..." : ""}.` : ""}`);
   L.push("");
   const section = (title: string, list: Finding[], empty: string) => {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0
+
+- **PlayerMind plays your game without Studio.** It runs the game's own Luau code in a simulated Roblox, with the official Luau VM inside the plugin. A simulated player joins, presses everything, buys, waits, dies, leaves, comes back, meets a data store failure and cheats. `/playermind:play rehearse`, `playermind_rehearse` and `playermind rehearse` start it.
+- It happens by itself around every edit. Claude hears within seconds what the edit broke, with the line, and is asked once about serious problems before it finishes.
+- New findings from running code: script errors, endless waits, unanswered calls, wiped and lost saves, working exploits, unlimited rewards, purchases that pay twice or never, crashes on bad input and leaks. When reading and running agree, it is one finding marked as confirmed.
+- Saved places are read directly: `.rbxl`, `.rbxlx`, `.rbxm` and `.rbxmx`. A place next to a Rojo project adds the map. A game one folder down is found too.
+- What isn't in the project is replaced by a stand-in, and nothing that touched one is called certain.
+- With RoCore 0.9.0 both plugins share one run. PlayerMind says what broke, RoCore says what got heavier.
+- Game code runs in a sandbox without files, network or processes. Turn it off with `"rehearsal": "off"` in `.playermind/config.json`.
+- 25 of 25 planted mistakes found and no false alarm in a well-made test game. The list was used while building, see BENCHMARKS.md. Not compared with Roblox Studio itself.
+
 ## 0.19.0
 
 - PlayerMind reads what a button does instead of guessing from its name. It follows the click through your scripts and modules, finds the button that opens the edited screen, also two presses away, and never presses one whose code asks for Robux or sends a purchase, trade or reset to the server.

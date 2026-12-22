@@ -28,6 +28,8 @@ export interface PlayerMindConfig {
   multiplierMode?: "auto" | "highest" | "stack";
   /** Where scripts are read from. auto uses the folder, or Studio when the folder has no Luau. */
   source?: "auto" | "folder" | "studio";
+  /** Running the game's code in the simulated Roblox. auto runs it whenever findings are needed. */
+  rehearsal?: "auto" | "off";
   /** The Autopilot's look at the running game. auto sends a picture to Claude, numbers keeps it local. */
   view?: { mode?: "auto" | "numbers" | "off"; profile?: string };
 }
@@ -79,6 +81,10 @@ export function validateConfig(raw: unknown): PlayerMindConfig {
   if (r.source !== undefined) {
     if (r.source !== "auto" && r.source !== "folder" && r.source !== "studio") throw new ConfigError("source must be auto, folder or studio");
     cfg.source = r.source;
+  }
+  if (r.rehearsal !== undefined) {
+    if (r.rehearsal !== "auto" && r.rehearsal !== "off") throw new ConfigError("rehearsal must be auto or off");
+    cfg.rehearsal = r.rehearsal;
   }
   if (r.view !== undefined) {
     const v = r.view as Record<string, unknown>;

@@ -1,0 +1,90 @@
+// One rehearsal: read the place, play it in a worker and bring the report back.
+import { Worker } from "node:worker_threads";
+import { redact } from "../util/redact.js";
+import type { World } from "./place.js";
+
+export interface Frame { 0: string; 1: number; 2: string }
+/** What one callback or loop did. A step is one round of a loop or one function call, also inside the simulated Roblox. */
+export interface Cost { steps: number; runs: number; most: number; kind?: string; side: string; first: number; last: number;
+  /** the line a loop waits on */
+  wait?: string }
+export interface Raw {
+  phases: { name: string; seconds: number; wall: number; stopped?: boolean }[];
+  timeout?: string;
+  broken?: { phase: string; error: string };
+  errors: { message: string; frames: Frame[]; side: "client" | "server"; phase: string; action?: string; at: number; count: number; order: number; script?: string; from?: string; hard?: boolean; soft?: boolean; far?: boolean; syntax?: boolean }[];
+  warnings: { message: string; place?: string; count: number; side: string; phase: string }[];
+  stuck: { path: string; name: string; place: string; side: string; class?: string; phase: string; script?: string; invoke?: boolean; noHandler?: boolean; hard?: boolean }[];
+  actions: { kind: string; name: string; at: string; changed?: Record<string, [number, number]>; again?: Record<string, [number, number]>; answer?: string }[];
+  exploits: { remote: string; at: string; change: string; stat?: string; from?: number; to?: number | string; usual?: number; real: boolean; other?: Record<string, [number, number]> }[];
+  spam: { remote: string; at: string; stat: string; one: number; thirty: number }[];
+  snapshots: { name: string; connections: Record<string, number>; waiting: Record<string, number>; instances: Record<string, number>; memory: number; at: number }[];
+  measure?: {
+    seconds: number; frames: number; steps: number;
+    cost: Record<string, Cost>;
+    calls: Record<string, { calls: number; items: number }>;
+    traffic: Record<string, { calls: number; bytes: number; class: string }>;
+    samples: Record<string, number>;
+  };
+  /** callbacks and loops that came round a few times while the player waited 100 seconds */
+  slow?: Record<string, Cost>;
+  back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; ever: number; stores: boolean };
+  outage?: { writes: { store: string; key: string; at: string; old?: unknown; value?: unknown; hard?: boolean }[]; kicked?: string };
+  noReceipt?: string;
+  remotes?: number;
+  moreToTry?: boolean;
+  /** "wrong name|class" → the closest name that exists */
+  hints: Record<string, string>;
+  missing: Record<string, string>;
+  approx: Record<string, string>;
+  kicked?: { player: string; place: string; phase: string }[];
+  lines: Record<string, { total: number; hit: number; cold: number[] }>;
+  never: string[];
+  time: number; wall: number; prints: number;
+}
+export type Phase = "play" | "measure" | "wait" | "second" | "respawn" | "return" | "outage" | "attack" | "cycles" | "close";
+export interface RunOptions {
+  phases?: Phase[];
+  /** real seconds the whole run may take */
+  seconds?: number;
+  /** things a player tries at most */
+  actions?: number;
+  /** simulated seconds of the performance measurement */
+  measure?: number;
+  device?: "phone";
+  signal?: AbortSignal;
+}
+
+/** An empty Luau table can arrive as a list. */
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "changed", "again", "other"];
+const revive = (key: string, v: unknown) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
+const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never"] as const;
+
+export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
+  const { signal, ...options } = o;
+  const seconds = Math.min(Math.max(options.seconds ?? 20, 1), 120);
+  signal?.throwIfAborted();
+  const data = JSON.stringify({ tree: world.tree, open: world.open, partial: world.partial, options: { ...options, seconds } });
+  const worker = new Worker(new URL("./worker.js", import.meta.url), { workerData: data, env: {}, execArgv: [], stdin: false, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: 1024 } });
+  let timer: NodeJS.Timeout | undefined, stop: (() => void) | undefined;
+  try {
+    const answer = await new Promise<{ report?: string; error?: string }>((resolve, reject) => {
+      // The simulator watches the clock itself. This is for code that never lets it look.
+      timer = setTimeout(() => reject(new Error(`The run took longer than ${seconds + 25} seconds and was stopped.`)), (seconds + 25) * 1000);
+      stop = () => reject(signal?.reason ?? new Error("Stopped."));
+      signal?.addEventListener("abort", stop, { once: true });
+      worker.once("message", resolve);
+      worker.once("error", (e) => reject(new Error("The simulator stopped: " + String((e as Error).message).slice(0, 200))));
+      worker.once("exit", () => reject(new Error("The simulator stopped early.")));
+    });
+    if (!answer.report) throw new Error(answer.error ?? "The simulator returned nothing.");
+    const raw = JSON.parse(answer.report, revive) as Raw;
+    for (const k of lists) if (!Array.isArray(raw[k])) (raw as unknown as Record<string, unknown>)[k] = [];
+    if (raw.outage && !Array.isArray(raw.outage.writes)) raw.outage.writes = [];
+    return raw;
+  } finally {
+    clearTimeout(timer);
+    if (stop) signal?.removeEventListener("abort", stop);
+    await worker.terminate();
+  }
+}

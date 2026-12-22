@@ -408,6 +408,26 @@ playermind play report                               # the last session
 
 The agents were tested against a simulated game and the official Luau runtime. They still need a check in Roblox Studio itself, which is part 7 of the [test scenarios](docs/STUDIO-TESTS-PL.md).
 
+## 22. Rehearsal without Studio
+
+`/playermind:play rehearse` runs your game's own Luau code in a simulated Roblox and plays it. No Studio, no approval, a few seconds.
+
+```sh
+playermind rehearse                       # the Rojo project or saved place in this folder
+playermind rehearse --place Game.rbxl     # another place file
+playermind rehearse --full                # also what may only come from missing parts
+playermind rehearse --fresh               # run again although nothing changed
+```
+
+- **What the player does.** Joins, presses buttons, types, uses prompts, tools and pads, buys products, waits two minutes, meets a second player, dies, leaves and comes back. Then the data stores fail for a while, guests come and go, and changed remote messages arrive.
+- **What it finds.** Script errors with their call chain, waits that never end, calls without an answer, saves that wipe or lose progress, purchases that pay twice or never, remotes that give away money, rewards without a limit, and connections or loops that stay behind.
+- **How sure it is.** `certain` means that nothing outside the project was involved. `likely` means that the script also uses something the project doesn't contain. `check first` rests on a stand-in for such a thing. It is hidden unless you use `--full` and never becomes a finding in the report.
+- **What it reads.** A Rojo project, a saved `.rbxl`, `.rbxlx`, `.rbxm` or `.rbxmx`, or scripts read from the open Studio place. A place next to the project adds the map. In Studio use **File > Save to File**.
+- **By itself.** The game is played once before the first edit of a session and again after every edit. Claude hears only what the edits brought in, and is asked once before it finishes when something serious is left. Reports and the release gate use the same run. Turn it off with `"rehearsal": "off"` in `.playermind/config.json`.
+- **Limits.** Physics, animation, rendering and path finding are only roughly there. HTTP requests, teleports and other places don't exist. The run lists the lines that never ran. The command exits with 3 when a certain high or critical problem is left.
+
+The game's code runs in the official Luau VM compiled to WebAssembly. It has a clock and its own memory, and no files, network or processes. See [Security](SECURITY.md).
+
 ## Profiles
 
 ```

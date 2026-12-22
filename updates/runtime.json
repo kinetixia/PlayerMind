@@ -1,17 +1,17 @@
 {
   "format": 1,
   "name": "playermind",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "files": [
     {
       "path": ".claude-plugin/marketplace.json",
       "bytes": 498,
-      "sha256": "dd6a967e2cc2214b06821c7cd6f86cad7f3c70616bddffde5fad4c07aaba55ff"
+      "sha256": "c0c5c6546a639fd39030180a23d6a43214fa684ee4ca6f4fa9f9f5c07a7eae9a"
     },
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 667,
-      "sha256": "420f195b4928f74e71eb7122eccfabfeab0e9b521cf317bac713fc6a0b20f261"
+      "sha256": "cb724dcb35813281261c7e7531cd83821039f67187c199dafbc9166b967fddda"
     },
     {
       "path": "LICENSE",
@@ -70,13 +70,13 @@
     },
     {
       "path": "dist/autopilot/decision.js",
-      "bytes": 14183,
-      "sha256": "c0939646b489feedee6157963bd2cc7bb2487769f5e89bd70040d261ddefb085"
+      "bytes": 14852,
+      "sha256": "f0823ad87154e76cd8c13a021331386b843a1e8bcb577c4d0c5ae94f20cc92b5"
     },
     {
       "path": "dist/autopilot/hook.js",
-      "bytes": 5703,
-      "sha256": "df3ae120642f54c4d4c06426238d2c6864a6d994087f92a1f68949a65a01adb7"
+      "bytes": 7241,
+      "sha256": "9e8bdc28e53a6bfa993e14b320a333226581759edf41611fa333251934925654"
     },
     {
       "path": "dist/autopilot/index.js",
@@ -92,6 +92,11 @@
       "path": "dist/autopilot/plan.js",
       "bytes": 8500,
       "sha256": "c489354734a4aa4c320e8121cc8abea4b15f45948c3505b3f7eda2da809dc791"
+    },
+    {
+      "path": "dist/autopilot/play.js",
+      "bytes": 5466,
+      "sha256": "fa04f12ab32b38d0440b4f9b432ee55a910ea208fece4ca8fda4b066a86da8f5"
     },
     {
       "path": "dist/autopilot/view.js",
@@ -120,8 +125,8 @@
     },
     {
       "path": "dist/cli.js",
-      "bytes": 22964,
-      "sha256": "c4716bafeb83e573ff90fa062bebd06083fc583991ce7e52c15dfa5c0183e969"
+      "bytes": 23805,
+      "sha256": "54bcfd8d95f9e0e18c6528ff1ee1ec4488d3b322d747465851aa41c834f6ee77"
     },
     {
       "path": "dist/compare/findings.js",
@@ -160,8 +165,8 @@
     },
     {
       "path": "dist/engine.js",
-      "bytes": 60633,
-      "sha256": "c47696b06b7510346b0babc0fb222d7919adbdb4b0a0f1eeb6b175cab6c26a93"
+      "bytes": 61074,
+      "sha256": "9c9e9a0846900a5ee8f04ad8ef5a9508338882ca2a933e35defbdec298f9628c"
     },
     {
       "path": "dist/experiments/live.js",
@@ -220,13 +225,13 @@
     },
     {
       "path": "dist/mcp/server.js",
-      "bytes": 12245,
-      "sha256": "594116ed4acc8ce0f83297315657a74c9d6e05f63326fc9a2fd7fb3bff1df98e"
+      "bytes": 12332,
+      "sha256": "21718849f7120d2dabbaea7587f6cb18b6b01bf19d8b493e058d89471cf95168"
     },
     {
       "path": "dist/mcp/tools.js",
-      "bytes": 27419,
-      "sha256": "95ba497de920087c8ab27871c910afd7a4c8f2ca40a4f94d3fb0ab2c6de06350"
+      "bytes": 28239,
+      "sha256": "1991ed5fa837ca836efa7693d8473ee30ad03885ac9493fadac58114fd4db044"
     },
     {
       "path": "dist/metrics.js",
@@ -235,8 +240,8 @@
     },
     {
       "path": "dist/ops-intel.js",
-      "bytes": 32216,
-      "sha256": "829f522b3b628706b69e59705273427bc0dfa403e4309003bd92eac7b50f4153"
+      "bytes": 32583,
+      "sha256": "38c7a2dae3b65e09435b75e50765b3a9241568671c04487c6702293eb660674a"
     },
     {
       "path": "dist/ops.js",
@@ -294,6 +299,11 @@
       "sha256": "6aee6aa55e0cdfaa92f43ad566bf9adbe3e22f7bdda586255a3f96ee9820d891"
     },
     {
+      "path": "dist/rehearse.js",
+      "bytes": 9850,
+      "sha256": "d99bf87e0a9ad869979c6253957b21dd18bdd6a1b4def88aad4d012667a16962"
+    },
+    {
       "path": "dist/report/brief.js",
       "bytes": 3922,
       "sha256": "4ec5f72f2ec06075b8a3fed9d47c8a2ac808c278ad55213bd990d3c12959e293"
@@ -325,8 +335,8 @@
     },
     {
       "path": "dist/report/verdict.js",
-      "bytes": 5525,
-      "sha256": "aa54c1072ae60351ddf6738c86f66b33f6b55bbee94506438e3eb2db532d9b41"
+      "bytes": 5841,
+      "sha256": "801d1e4583193c5618150e92987e60af2bd740d2743793a78d9c314de752d6a6"
     },
     {
       "path": "dist/scan/rojo.js",
@@ -409,6 +419,51 @@
       "sha256": "9e1e54a197485912d21ae89a03a568984b79c024c3fa68aeeaa64a38bbcfe302"
     },
     {
+      "path": "dist/sim/binary.js",
+      "bytes": 12197,
+      "sha256": "804b0f9b975faaf3777b3a8a46ef46106b68fc28b520df47ce949bbc4e925034"
+    },
+    {
+      "path": "dist/sim/blob.js",
+      "bytes": 444669,
+      "sha256": "dfa39039501bf8355c55c491f4391ed01c30fb8c60ded5d711206b54e5a338c6"
+    },
+    {
+      "path": "dist/sim/index.js",
+      "bytes": 7594,
+      "sha256": "c579d9e010ff25ae299eff11c22cb97db06b8c2b1df0d48493475ee80a881ebd"
+    },
+    {
+      "path": "dist/sim/judge.js",
+      "bytes": 18660,
+      "sha256": "c362a1f1689634af0ee3677ab90eba44adc4e436bb79088f05fca10892c31983"
+    },
+    {
+      "path": "dist/sim/place.js",
+      "bytes": 20617,
+      "sha256": "61834ec6a62c92ff98376417d4cf3762f950adaf7867d0bee074e9a645894670"
+    },
+    {
+      "path": "dist/sim/run.js",
+      "bytes": 2476,
+      "sha256": "e972d06ffc35fa381c1c9d97f6fdaa86f2c80f2c706e3a04ec13ad68fa94f161"
+    },
+    {
+      "path": "dist/sim/vm.js",
+      "bytes": 2203,
+      "sha256": "825eb57f7eea35b553927d07bfeaddf136f4617ce6cbc13dbf6d2d7bad0b200b"
+    },
+    {
+      "path": "dist/sim/worker.js",
+      "bytes": 280,
+      "sha256": "3d5cb89262cb414664fb432c02228affd08c89be6fa30bb67e598b8c37da0fd0"
+    },
+    {
+      "path": "dist/sim/xml.js",
+      "bytes": 5985,
+      "sha256": "3dd8bfc06567e862c6a4fa5baa1d56760f4456e51bc5325c3d26f60b3a8871c7"
+    },
+    {
       "path": "dist/studio/client.js",
       "bytes": 10180,
       "sha256": "7c8d4e95bde9d7f2a17f9278ed7bd4d73404c5f08aaed8f0155b1e8f6e6174e2"
@@ -476,17 +531,17 @@
     {
       "path": "dist/version.js",
       "bytes": 129,
-      "sha256": "360dbf39025f9e4a3594bf6874aeddece20d6af5e5b31bde689c7925d94a3d55"
+      "sha256": "22bb2ad2c3e5c1d965164d456bd7640ee951ac9ec427c567974ea9e962fd18b0"
     },
     {
       "path": "dist/workspace.js",
-      "bytes": 9045,
-      "sha256": "1768e663e93092d72d110938c8329dd30529c2ae3a3f59e76e19c0a7ed7a9c64"
+      "bytes": 9254,
+      "sha256": "0cfd88ab2d9cc84e0b9d7d3fa1c9666f56d423fcb9d25ef6bca1c240a0dbd2dc"
     },
     {
       "path": "package.json",
       "bytes": 1140,
-      "sha256": "0d8479842919e742679b86947dec9bf7efc179856b075f62a270d9460e3c6cad"
+      "sha256": "99a9713558983601f718b25138705ad929f7432c306c877358325c2906e354b8"
     },
     {
       "path": "skills/autopilot/SKILL.md",
@@ -560,8 +615,13 @@
     },
     {
       "path": "skills/play/SKILL.md",
-      "bytes": 3215,
-      "sha256": "551d1e6af9bae917d4e8be28040c6c5cb83905fc6beef71efc307425b33d1b54"
+      "bytes": 3602,
+      "sha256": "caaa8dfb10a9020eb350e1c8ad012cd227e29504ef859d0d7271fe9e73353339"
+    },
+    {
+      "path": "skills/play/references/rehearse.md",
+      "bytes": 1542,
+      "sha256": "7580fdcfa63f18942c9ff7c6c833912bddd2b75eaa88194b0df7b98e03c3a28d"
     },
     {
       "path": "skills/security/SKILL.md",
@@ -580,8 +640,8 @@
     },
     {
       "path": "skills/start/SKILL.md",
-      "bytes": 3310,
-      "sha256": "244793013d867a667f0ecb69a349c98f3518802a52a372f2ba20224311c38d32"
+      "bytes": 3523,
+      "sha256": "13a5d8e561daee235f21cfc0fb66d19725c93c78efe2887f258abcab1c8a88a2"
     },
     {
       "path": "skills/start/references/analyze.md",

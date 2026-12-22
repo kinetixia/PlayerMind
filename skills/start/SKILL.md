@@ -2,7 +2,7 @@
 name: start
 description: First run and overview of a Roblox project. Sets PlayerMind up, shows the three findings that matter most with evidence and a fix, and answers what the game contains, what state the project is in, which place is open in Studio, how to update PlayerMind or why it does not work.
 argument-hint: "[friction|analyze|map|studio|status|updates|doctor]"
-allowed-tools: [mcp__plugin_playermind_playermind__playermind_init, mcp__plugin_playermind_playermind__playermind_status, mcp__plugin_playermind_playermind__playermind_friction, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_analyze, mcp__plugin_playermind_playermind__playermind_map, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_memory, mcp__plugin_playermind_playermind__playermind_update_status, mcp__plugin_playermind_playermind__playermind_doctor]
+allowed-tools: [mcp__plugin_playermind_playermind__playermind_init, mcp__plugin_playermind_playermind__playermind_status, mcp__plugin_playermind_playermind__playermind_friction, mcp__plugin_playermind_playermind__playermind_rehearse, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_analyze, mcp__plugin_playermind_playermind__playermind_map, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_memory, mcp__plugin_playermind_playermind__playermind_update_status, mcp__plugin_playermind_playermind__playermind_doctor]
 ---
 
 # Start here
@@ -31,4 +31,5 @@ The goal is one useful result fast, not a tour of every feature.
    - the fix, as a concrete change to that code.
 5. Read the lines a finding points to before proposing a code change, and say if what you see there contradicts the finding.
 6. End with one question: which finding should be fixed first. Change code only after the creator picks one, then suggest `/playermind:verify` to confirm the fix.
-7. Mention once that `.playermind/reports/latest.html` has the full map. Don't list the rest of the findings unless asked.
+7. When the report says that something appeared in a simulated run, it really happened when the game's code ran. `playermind_rehearse` tells what led to it.
+8. Mention once that `.playermind/reports/latest.html` has the full map. Don't list the rest of the findings unless asked.

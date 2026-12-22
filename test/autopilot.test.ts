@@ -208,7 +208,7 @@ test("adaptive catalog is session-local and can activate and retire tools", asyn
       params: { name: "playermind_autopilot", arguments: args } }, root, undefined, s);
     await use(a, { focus: "live" });
     assert.ok(a.names.has("playermind_record_observation") && a.names.has("playermind_finish_run"));
-    assert.equal(b.names.size, 3);
+    assert.equal(b.names.size, 4);
     await use(a, { focus: "auto" });
     assert.equal(a.names.has("playermind_finish_run"), false);
     const bad = await use(a, { allow_exec: true }) as { result: { isError: boolean } };
@@ -234,8 +234,8 @@ test("real MCP stdio emits list_changed only when the catalog changes", async t 
   assert.equal(replies[0].result.capabilities.tools.listChanged, true);
   assert.equal(replies.filter(r => r.method === "notifications/tools/list_changed").length, 2);
   const lists = replies.filter(r => r.result?.tools).map(r => r.result.tools);
-  assert.equal(lists[0].length, 3);
-  assert.equal(lists[1].length, 32);
+  assert.equal(lists[0].length, 4);
+  assert.equal(lists[1].length, 33);
   assert.ok(lists[2].length < 30);
   assert.ok(!lists[2].some((tool: {name: string}) => tool.name === "playermind_forecast"));
 });
@@ -260,7 +260,7 @@ test("removing and restoring a save handler surfaces a finding and targets a ses
   const rel = "src/server/DataService.server.luau";
   const original = await fs.readFile(join(root, rel), "utf8");
   await opAutopilot(root);
-  await write(root, rel, original.replace("Players.PlayerRemoving:Connect(save)", ""));
+  await write(root, rel, original.replace(/Players\.PlayerRemoving:Connect\(function[\s\S]*?\nend\)\n/, ""));
   const bad = await opAutopilot(root);
   assert.equal(bad.data.introduced, 1);
   assert.match(bad.text, /No save when a player leaves/);

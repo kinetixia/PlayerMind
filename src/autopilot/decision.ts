@@ -2,6 +2,7 @@ import type { assess } from "../gate.js";
 import type { Finding, Journey, ProjectIndex, ScenarioType } from "../types.js";
 import { redact, stripControl } from "../util/redact.js";
 import type { Focus } from "./plan.js";
+import { checkedBy } from "../report/verdict.js";
 import type { Pace, TimingCheck } from "./pace.js";
 
 type Pair = { journey:string; profile:string };
@@ -24,7 +25,7 @@ interface Step {
   reason: string;
   next: string;
   verify: string;
-  tool: "doctor"|"memory"|"security"|"friction"|"economy"|"senses"|"experiment"|"gate"|"journeys";
+  tool: "doctor"|"memory"|"security"|"friction"|"economy"|"senses"|"experiment"|"gate"|"journeys"|"rehearse";
   at?: string;
   target?: Pair;
 }
@@ -105,6 +106,11 @@ export function decide(input:Inputs): Decision {
   if (stuck) return {action:"inspect",tool:"senses",target:choosePair(input,stuck.scenario,stuck.profiles),at:location(stuck),
     reason:clean(stuck.title)+". "+clean(stuck.evidence),next:clean(stuck.suggestedFix),
     verify:"Look at the same screen again in Studio and press the control as a player would."};
+  // Code that ran and failed outranks code that only looks wrong.
+  const ran = input.findings.find(f=>checkedBy(f)==="simulated run" && f.provenance.status==="confirmed" && (f.severity==="critical" || f.severity==="high"));
+  if (ran) return {action:"inspect",tool:"rehearse",target:choosePair(input,ran.scenario,ran.profiles),at:location(ran),
+    reason:clean(ran.title)+". It happened when the code ran without Studio.",next:clean(ran.suggestedFix),
+    verify:"Call playermind_rehearse after the fix. The point has to be gone and no new one may appear."};
   const staticIssues = input.findings.filter(f=>f.level==="A-static" && f.provenance.status!=="hypothetical");
   const blocker = staticIssues.find(f=>f.severity==="critical" || f.severity==="high");
   if (blocker) return inspect(blocker,input);

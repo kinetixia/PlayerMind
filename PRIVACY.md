@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.16.0_
+_Applies to version 0.20.0_
 
 PlayerMind is local software. This policy explains what it touches and where data goes.
 
@@ -13,14 +13,14 @@ PlayerMind is local software. This policy explains what it touches and where dat
 ## What PlayerMind reads
 
 - Files in the project folder you run it in: Luau scripts, Rojo project files, a few tool configs (`wally.toml`, `selene.toml` and similar), and docs.
-- It skips anything ignored by `.gitignore`, anything matched by your `exclude` patterns or `.playermindignore`, third-party package folders, symlinks, and binary place files.
+- It skips anything ignored by `.gitignore`, anything matched by your `exclude` patterns or `.playermindignore`, third-party package folders, and symlinks. The rehearsal also reads saved places (`.rbxl`, `.rbxlx`, `.rbxm`, `.rbxmx`) in the project folder or one folder down.
 - With `readXml` enabled, it reads local `.rbxlx` and `.rbxmx` exports. Relevant instance names, paths, line numbers and counts can enter the index or a report. Embedded script text is skipped. Use non-sensitive instance names.
 - It never reads files that look like secrets: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, SSH keys, `*credential*`, `*secret*.json`, `.npmrc`, `.netrc`, `.git-credentials`, cookies and similar. These are listed as "excluded" by name only.
 - For comparisons against git revisions it reads blobs through `git`. It never checks out, commits, or changes your repository.
 
 ## What PlayerMind stores
 
-Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
+Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. `rehearsal.json` holds the result of the last simulated run: error messages, instance paths, script paths with line numbers, counts and saved test values. `watch.json` holds hashes of its problems. Both come from invented players, and nothing leaves your computer. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
 
 When you approve your own test commands, PlayerMind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
 

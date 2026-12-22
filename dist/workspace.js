@@ -56,6 +56,11 @@ export function validateConfig(raw) {
             throw new ConfigError("source must be auto, folder or studio");
         cfg.source = r.source;
     }
+    if (r.rehearsal !== undefined) {
+        if (r.rehearsal !== "auto" && r.rehearsal !== "off")
+            throw new ConfigError("rehearsal must be auto or off");
+        cfg.rehearsal = r.rehearsal;
+    }
     if (r.view !== undefined) {
         const v = r.view;
         if (!v || typeof v !== "object" || Array.isArray(v) || Object.keys(v).some((k) => k !== "mode" && k !== "profile") || (v.mode !== undefined && !["auto", "numbers", "off"].includes(v.mode))) {

@@ -96,6 +96,8 @@ test("current first-purchase timing challenges the model and expires with change
 
 test("a receipt in an opaque module routes to evidence gathering even without a new edit",async t=>{
   const {root}=await game(t);
+  // Reading only: when run, the made-up names in this handler are errors of their own.
+  await write(root,".playermind/config.json",JSON.stringify({version:1,rehearsal:"off"}));
   await write(root,"src/server/Receipts.server.luau",'local S = require(getServiceModule())\nMPS.ProcessReceipt = function(r) return S.handle(r) end');
   await opAutopilot(root);
   const r=await opAutopilot(root);
@@ -109,7 +111,7 @@ test("a broken required dependency is prioritized over advice on its opaque resu
   const {root}=await game(t);
   await write(root,"src/server/Receipts.server.luau",'local S = require(script.Parent.Missing)\nMPS.ProcessReceipt = function(r) return S.handle(r) end');
   const r=await opAutopilot(root);
-  assert.equal(r.data.decision.tool,"friction");
+  assert.equal(r.data.decision.tool,"rehearse");
   assert.equal(r.data.gate,"HOLD");
 });
 

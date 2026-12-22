@@ -46,9 +46,9 @@ export function projectRoot(argv: string[], env: NodeJS.ProcessEnv): string {
 
 // A small optional catalog for clients that load every schema up front.
 // The same selection applies to discovery and dispatch.
-const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status"].map((n) => "playermind_" + n));
+const coreNames = new Set(["init", "analyze", "query", "journeys", "matrix", "gate", "status", "rehearse"].map((n) => "playermind_" + n));
 const studioNames = new Set([...coreNames, ...["profiles", "doctor", "experiment", "memory", "record_observation", "finish_run", "senses", "friction", "studio", "play", "autopilot", "feedback"].map(n => "playermind_" + n)]);
-const entryNames = ["playermind_init", "playermind_status", "playermind_autopilot"];
+const entryNames = ["playermind_init", "playermind_status", "playermind_autopilot", "playermind_rehearse"];
 
 // One catalog per stdio session. A client opts into list_changed notifications
 // with PLAYERMIND_TOOLS=auto. Fixed modes never expand by calling a hidden tool.
@@ -89,7 +89,7 @@ export async function handle(req: Request, root: string, signal?: AbortSignal, s
         serverInfo: { name: "playermind", title: "Roblox PlayerMind", version: ENGINE_VERSION },
         instructions: (process.env.PLAYERMIND_TOOLS === "auto"
           ? "Use playermind_autopilot for Roblox changes. Refresh tools after list_changed. Use focus live for Studio tools, all for every tool. "
-          : "") + "Roblox. A code, B model or tests, C Studio. Use query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
+          : "") + "Roblox. A code, B model, tests or rehearsal, C Studio. Use rehearse to run the game without Studio, query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
       });
     }
     case "notifications/initialized":

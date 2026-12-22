@@ -17,6 +17,8 @@ import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
 import { opStudio, STUDIO_ACTIONS } from "./studio/ops.js";
 import { opPlay, PLAY_ACTIONS } from "./play/ops.js";
+import { opRehearse } from "./rehearse.js";
+import type { Problem } from "./sim/judge.js";
 import { session } from "./studio/project.js";
 import { DEVICES, type Device } from "./experiments/playtest.js";
 import { opSenses } from "./senses/index.js";
@@ -42,6 +44,7 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   experiment <journey> <profile> [--level auto|A|B|C] [--set key=value]... [--allow-exec] [--fresh]
           [--device desktop|phone|tablet|gamepad] [--players 1..8]   setup of a level C run
   studio [detect|analyze|observe RUN] [--studio NAME|ID]   find the open place, analyse it from memory, record live facts
+  rehearse [--place FILE] [--full] [--fresh]   run the game's real code without Studio: errors, exploits, lost saves (exit 3 on a certain high problem)
   play [scenarios|run|report|list|compare|clear]   agents that play a Studio playtest
           run SCENARIO | --goal FILE.json | --session ID  [--agent A] [--seed S] [--repeat 1..5] [--max-actions N] [--max-minutes N]
           [--studio NAME|ID] [--allow-published] [--confirm CODE]   without --confirm it only shows what would happen
@@ -79,7 +82,7 @@ interface Args {
   multi: Record<string, string[]>;
 }
 
-const BOOL = new Set(["brief", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published", "loop", "look", "allow-playtest"]);
+const BOOL = new Set(["brief", "full", "report", "revoke", "require-tests", "require-critical", "require-live", "require-all-profiles", "force", "allow-exec", "fresh", "json", "no-html", "help", "clear", "allow-published", "loop", "look", "allow-playtest"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { _: [], flags: Object.create(null), multi: Object.create(null) };
@@ -137,6 +140,12 @@ export async function main(argv: string[]): Promise<number> {
           throw new Error("Use studio [detect|analyze|observe RUN] [--studio NAME|ID] [--json].");
         }
         res = await opStudio(root, { action, studio: str(args, "studio"), runId });
+        break;
+      }
+      case "rehearse": {
+        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "place", "full", "fresh"].includes(k))) throw new Error("Use rehearse [--place FILE] [--full] [--fresh] [--json].");
+        const place = str(args, "place");
+        res = await opRehearse(root, { full: !!args.flags.full, fresh: !!args.flags.fresh, ...(place ? { place } : {}) });
         break;
       }
       case "play": {
@@ -329,6 +338,7 @@ export async function main(argv: string[]): Promise<number> {
     return 1;
   }
   process.stdout.write((args.flags.json ? JSON.stringify(res.data ?? null, null, 2) : stripControl(res.text)) + "\n");
+  if (cmd === "rehearse") return (res.data as { problems: Problem[] }).problems.some((p) => p.certainty === "sure" && (p.severity === "critical" || p.severity === "high")) ? 3 : 0;
   return cmd === "gate" && (res.data as { decision: string }).decision === "HOLD" ? 3 : 0;
 }
 

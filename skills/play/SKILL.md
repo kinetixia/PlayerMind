@@ -1,13 +1,15 @@
 ---
 name: play
-description: Let rule-based agents play the game in a Roblox Studio playtest to check that a tutorial, purchase, stage, area or interaction works, or that remotes withstand malformed values. Use when the creator wants a real playtest, a bug reproduced or two code versions compared.
-argument-hint: "[scenario or goal] [agent]"
-allowed-tools: [mcp__plugin_playermind_playermind__playermind_play, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_init]
+description: Play the game. A rehearsal runs its code in seconds without Studio and finds script errors, exploits, lost saves and leaks. Rule-based agents play it in a Roblox Studio playtest to check that a tutorial, purchase, stage, area or interaction works, or that remotes withstand malformed values. Use when the creator wants a real playtest, a bug reproduced or two code versions compared.
+argument-hint: "[rehearse | scenario or goal] [agent]"
+allowed-tools: [mcp__plugin_playermind_playermind__playermind_rehearse, mcp__plugin_playermind_playermind__playermind_play, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_init]
 ---
 
 # Gameplay agents
 
 Arguments: $ARGUMENTS
+
+If the arguments start with `rehearse`, or Studio isn't available, or the question is whether the code works at all, read `references/rehearse.md` and follow it. The steps below need a playtest in Studio.
 
 1. Call `playermind_play` to list scenarios from the code. GENERATED means that a scenario hasn't run. Never present it as passed.
 2. Pick the scenario that fits the request, or write a `goal`. Look up real stat names and instance paths with `playermind_query` or in the code. Don't guess them.

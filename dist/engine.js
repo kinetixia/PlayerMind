@@ -16,6 +16,7 @@ import { simulateEconomy, applyOverrides, FORMULAS, multiplierNote, THRESHOLDS }
 import { buildLivePlan } from "./experiments/live.js";
 import { economyIntel, economyIntelFindings } from "./economy/intel.js";
 import { readHead } from "./compare/sources.js";
+import { combine as withRehearsal, rehearsal } from "./rehearse.js";
 import { readJson, writeJsonAtomic, readTextInside } from "./util/fsSafe.js";
 import { sha256, stableStringify, timestampId, shortId } from "./util/hash.js";
 import { ENGINE_VERSION } from "./version.js";
@@ -712,10 +713,17 @@ export class Engine {
         return { resolved, persisting, introduced, rerun, staleLive, skipped, partial, unverified };
     }
     // ---------- friction ----------
+    /** Problems from running the game's code. A place that can't be played never stops the review. */
+    async played(index) {
+        if ((await this.ws.config()).rehearsal === "off")
+            return [];
+        const r = await rehearsal(this.ws, index, { seconds: 15 }).catch(() => null);
+        return r?.problems ?? [];
+    }
     async frictionFindings(snapshot, loaded) {
         const { index, findings, journeys } = snapshot ?? await this.current();
         const { profiles } = loaded ?? await loadProfiles(this.ws);
-        const out = [...findings];
+        const out = withRehearsal(findings, await this.played(index));
         if (index.economy && (index.economy.rewardPerAction || index.economy.passiveIncomePerSecond))
             out.push(...economyFindings(index, profiles));
         if (index.economy)

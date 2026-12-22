@@ -76,7 +76,7 @@ test("core catalog consistently limits both tool listing and dispatch", async (t
   try {
     process.env.PLAYERMIND_TOOLS = "core";
     const list = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, e.ws.root) as { result: { tools: { name: string }[] } };
-    assert.deepEqual(list.result.tools.map((v) => v.name).sort(), ["analyze", "gate", "init", "journeys", "matrix", "query", "status"].map((n) => "playermind_" + n));
+    assert.deepEqual(list.result.tools.map((v) => v.name).sort(), ["analyze", "gate", "init", "journeys", "matrix", "query", "rehearse", "status"].map((n) => "playermind_" + n));
     assert.equal((await mcp(e, "trust_tests")).error?.code, -32602);
     assert.match(await reply(e, "matrix"), /estimated risks/);
   } finally {

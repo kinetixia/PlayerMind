@@ -3,6 +3,9 @@
 
 import type { ExperimentRun, Finding, Severity } from "../types.js";
 
+/** Method of a finding that a rehearsal showed: the game's code ran, but not in Studio. */
+export const SIMULATED = "simulated-run";
+
 export type Verdict = "confirmed" | "suspected" | "informational";
 
 /** confirmed: the code (or a live run) shows it; suspected: a pattern match that a caller or framework may cancel out; informational: a hypothesis to check */
@@ -17,6 +20,7 @@ export function verdictOf(f: Finding): Verdict {
 export function basisOf(f: Finding): string {
   const m = f.provenance.method;
   if (f.level === "C-live" || m === "live-run") return "seen in a live playtest";
+  if (m.includes(SIMULATED)) return "happened when your code ran in the simulated Roblox";
   if (m === "economy-model" || f.level === "B-deterministic") return "calculated from numbers in your code";
   if (f.provenance.status === "hypothetical") return "a guess from names in your code";
   if (f.provenance.status === "inferred") return "a pattern match in your code";
@@ -60,8 +64,9 @@ export function certaintyOf(f: Finding): Certainty {
 }
 
 /** Where the evidence for a finding comes from: never "tested" unless something actually ran. */
-export function checkedBy(f: Finding): "live playtest" | "calculation" | "static reading" {
+export function checkedBy(f: Finding): "live playtest" | "simulated run" | "calculation" | "static reading" {
   if (f.level === "C-live" || f.provenance.method === "live-run") return "live playtest";
+  if (f.provenance.method.includes(SIMULATED)) return "simulated run";
   if (f.level === "B-deterministic" || f.provenance.method === "economy-model") return "calculation";
   return "static reading";
 }

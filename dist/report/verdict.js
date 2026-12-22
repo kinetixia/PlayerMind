@@ -1,5 +1,7 @@
 // Plain-language labels for people reading a report: how sure we are, and what the
 // claim rests on. They are derived from status, method and level, never stored.
+/** Method of a finding that a rehearsal showed: the game's code ran, but not in Studio. */
+export const SIMULATED = "simulated-run";
 /** confirmed: the code (or a live run) shows it; suspected: a pattern match that a caller or framework may cancel out; informational: a hypothesis to check */
 export function verdictOf(f) {
     const s = f.provenance.status;
@@ -14,6 +16,8 @@ export function basisOf(f) {
     const m = f.provenance.method;
     if (f.level === "C-live" || m === "live-run")
         return "seen in a live playtest";
+    if (m.includes(SIMULATED))
+        return "happened when your code ran in the simulated Roblox";
     if (m === "economy-model" || f.level === "B-deterministic")
         return "calculated from numbers in your code";
     if (f.provenance.status === "hypothetical")
@@ -53,6 +57,8 @@ export function certaintyOf(f) {
 export function checkedBy(f) {
     if (f.level === "C-live" || f.provenance.method === "live-run")
         return "live playtest";
+    if (f.provenance.method.includes(SIMULATED))
+        return "simulated run";
     if (f.level === "B-deterministic" || f.provenance.method === "economy-model")
         return "calculation";
     return "static reading";

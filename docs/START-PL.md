@@ -73,7 +73,7 @@ W przykładowej grze gracz zaczyna z pustym portfelem i dostaje jedną monetę z
 
 ## Działa samo
 
-Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep”. Po edycji PlayerMind sprawdzi kod, włączy grę, zrobi zrzuty jako gracz casual i obejrzy poprawkę.
+Nie musisz znać żadnych poleceń. Poproś zwykłym zdaniem, na przykład „popraw sklep”. Przy każdej edycji PlayerMind uruchamia kod gry w symulowanym Robloksie, bez Studio. Sztuczny gracz dołącza, klika wszystko, ginie, wychodzi, wraca i próbuje oszukiwać, a Claude od razu dowiaduje się, co zepsuła zmiana. Po edycji interfejsu PlayerMind włącza też grę w Studio, robi zrzuty jako gracz casual i ogląda poprawkę.
 
 ## Polecenia
 
@@ -84,6 +84,7 @@ Przydają się tylko wtedy, gdy chcesz mieć pewność.
 - `/playermind:economy` znajduje ceny, które nie pasują.
 - `/playermind:security` sprawdza, czy klient może oszukiwać.
 - `/playermind:experiment` sprawdza, czy nowy gracz przejdzie samouczek.
+- `/playermind:play rehearse` uruchamia kod bez Studio i pokazuje, co się psuje.
 - `/playermind:play` wpuszcza do gry w Studio agenta, który gra sam.
 - `/playermind:senses` sprawdza, czy przycisk dobrze widać i słychać.
 
@@ -98,6 +99,7 @@ Możesz też opisać cel własnymi słowami.
 
 - **Analiza kodu** wskazuje plik, linię i rozpoznane zależności. Przy dynamicznych wywołaniach część ścieżki może pozostać nieznana.
 - **Symulacja** korzysta z konfiguracji i założeń o tempie gry. Rzeczywiste zachowanie graczy wymaga osobnego pomiaru.
+- **Symulowany przebieg** naprawdę uruchamia Twój kod, ale w uproszczonym Robloksie. Fizyka, animacje i grafika są tam tylko w przybliżeniu, więc czysty wynik nie gwarantuje, że wszystko zadziała w prawdziwej grze.
 - **NOT_VERIFIED** oznacza, że brakuje potwierdzenia. Przykładowo sam zapis w kodzie nie dowodzi, że gracz odzyska przedmiot po ponownym wejściu.
 - **HOLD** wskazuje przeszkodę w spełnieniu kryteriów wydania. Otwórz wskazany plik lub uzupełnij wymagany test i ponów sprawdzenie.
 
@@ -107,7 +109,7 @@ Możesz też opisać cel własnymi słowami.
 
 <p><a href="https://github.com/kinetixia/RoCore/blob/main/docs/START-PL.md"><img src="images/together.webp" width="100%" alt="Klockowy gracz idzie z różowej płyty z literami PM na żółtą z literami RO, gdzie jeden słupek klatki jest dużo wyższy od reszty"></a></p>
 
-Gdy masz obie wtyczki, w czasie testu na żywo RoCore mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Każda wtyczka działa też osobno.
+Gdy masz obie wtyczki, w czasie testu na żywo RoCore mierzy płynność, a PlayerMind dopisuje wynik do tego samego testu. Widać wtedy, przy którym kroku gra zwalnia. Bez Studio obie korzystają z jednego symulowanego przebiegu po każdej edycji: PlayerMind mówi, co się zepsuło, a RoCore, co zaczęło bardziej obciążać grę. Każda wtyczka działa też osobno.
 
 Połączenie ze Studio było na razie sprawdzane tylko na symulacji.
 

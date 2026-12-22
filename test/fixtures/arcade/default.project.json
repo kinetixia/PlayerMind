@@ -1,0 +1,52 @@
+{
+  "name": "PixelArcade",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$ignoreUnknownInstances": false,
+      "Shared": { "$path": "src/shared" },
+      "Remotes": {
+        "$className": "Folder",
+        "BuyItem": { "$className": "RemoteFunction" },
+        "Notify": { "$className": "RemoteEvent" },
+        "ClaimDaily": { "$className": "RemoteEvent" },
+        "SetSetting": { "$className": "RemoteEvent" }
+      },
+      "Assets": {
+        "$className": "Folder",
+        "Sword": { "$className": "Tool", "$properties": { "RequiresHandle": false }, "$attributes": { "Damage": 25 } },
+        "Coin": { "$className": "Part", "$properties": { "Size": [2, 2, 0.4], "Anchored": true, "CanCollide": false } }
+      }
+    },
+    "ServerScriptService": { "$ignoreUnknownInstances": false, "Server": { "$path": "src/server" } },
+    "StarterPlayer": { "$ignoreUnknownInstances": false, "StarterPlayerScripts": { "$ignoreUnknownInstances": false, "Client": { "$path": "src/client" } } },
+    "StarterGui": {
+      "$ignoreUnknownInstances": false,
+      "Hud": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false },
+        "Coins": { "$className": "TextLabel", "$properties": { "Text": "0" } },
+        "ShopButton": { "$className": "TextButton", "$properties": { "Text": "Shop", "Size": [[0, 120], [0, 40]] } },
+        "DailyButton": { "$className": "TextButton", "$properties": { "Text": "Daily", "Size": [[0, 120], [0, 40]], "Position": [[0, 0], [0, 50]] } },
+        "Shop": {
+          "$className": "Frame",
+          "$properties": { "Visible": false, "Size": [[0.5, 0], [0.5, 0]] },
+          "Layout": { "$className": "UIListLayout" },
+          "Template": { "$className": "TextButton", "$properties": { "Visible": false } }
+        }
+      }
+    },
+    "Workspace": {
+      "$ignoreUnknownInstances": false,
+      "Baseplate": { "$className": "Part", "$properties": { "Size": [512, 20, 512], "Position": [0, -10, 0], "Anchored": true } },
+      "Spawn": { "$className": "SpawnLocation", "$properties": { "Position": [0, 1, 0], "Anchored": true } },
+      "Lava": { "$className": "Part", "$properties": { "Size": [8, 1, 8], "Position": [40, 1, 0], "Anchored": true } },
+      "Chest": {
+        "$className": "Part",
+        "$properties": { "Size": [4, 4, 4], "Position": [-20, 2, 0], "Anchored": true },
+        "Open": { "$className": "ProximityPrompt", "$properties": { "HoldDuration": 0.5 } }
+      },
+      "Coins": { "$className": "Folder" }
+    }
+  }
+}

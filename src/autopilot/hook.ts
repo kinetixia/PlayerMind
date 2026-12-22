@@ -10,6 +10,7 @@ import { Workspace } from "../workspace.js";
 import { studioAvailable } from "../studio/project.js";
 import { newest } from "../updates/manager.js";
 import { opAutopilot } from "./index.js";
+import { afterPlay, beforePlay, openProblems } from "./play.js";
 import { INTERFACE, markDue, saveView, viewState } from "./view.js";
 
 /** Studio's own edit tool. Its input only tells whether the interface was touched. */
@@ -20,6 +21,29 @@ async function ready(project: string) {
   return await ws.isInitialized() ? ws : null;
 }
 
+/** The project path of an edited file that belongs to the game, and whether it is a PlayerMind setting. */
+function subject(event: unknown, project: string): { rel: string; settings: boolean } | undefined {
+  const e = event as { tool_name?: unknown; tool_input?: { file_path?: unknown } };
+  const file = e.tool_input?.file_path;
+  if (typeof e.tool_name !== "string" || !["Edit", "Write", "MultiEdit"].includes(e.tool_name) || typeof file !== "string" || !file || file.length > 4096 || file.includes("\0")) return;
+  const absolute = path.resolve(project, file);
+  if (!isInside(path.resolve(project), absolute)) return;
+  const rel = path.relative(project, absolute).split(path.sep).join("/");
+  const settings = /^\.playermind\/(config\.json|profiles\/[^/]+\.json)$/.test(rel);
+  if (!settings && rel.split("/").some(part => ALWAYS_SKIP_DIRS.has(part))) return;
+  if (!settings && !["luau", "test", "rojo-project", "roblox-xml", "config"].includes(classify(rel, true) ?? "")
+    && !/(^|\/)\.(gitignore|playermindignore)$/.test(rel) && !rel.endsWith(".json")) return;
+  return { rel, settings };
+}
+const sessionOf = (event: unknown) => { const s = (event as { session_id?: unknown }).session_id; return typeof s === "string" ? s.slice(0, 200) : ""; };
+
+/** Before the first edit of a session, play the game once to know what was already broken. */
+export async function beforeEdit(event: unknown, project?: string) {
+  if (!project || !path.isAbsolute(project) || (event as { hook_event_name?: unknown } | null)?.hook_event_name !== "PreToolUse" || !subject(event, project)) return;
+  const ws = await ready(project);
+  if (ws) await beforePlay(ws, sessionOf(event));
+}
+
 export async function afterEdit(event: unknown, project?: string) {
   if (!project || !path.isAbsolute(project) || !event || typeof event !== "object") return;
   const other = event as { hook_event_name?: unknown; tool_name?: unknown; tool_input?: unknown };
@@ -28,40 +52,40 @@ export async function afterEdit(event: unknown, project?: string) {
     if (ws && INTERFACE.test(JSON.stringify(other.tool_input ?? ""))) await markDue(ws);
     return;
   }
-  const e = event as { hook_event_name?: unknown; tool_name?: unknown; tool_input?: { file_path?: unknown } };
-  const file = e.tool_input?.file_path;
-  if (e.hook_event_name !== "PostToolUse" || typeof e.tool_name !== "string" || !["Edit", "Write", "MultiEdit"].includes(e.tool_name)
-    || typeof file !== "string" || !file || file.length > 4096 || file.includes("\0")) return;
-  const absolute = path.resolve(project, file);
-  if (!isInside(path.resolve(project), absolute)) return;
-  const rel = path.relative(project, absolute).split(path.sep).join("/");
-  const settings = /^\.playermind\/(config\.json|profiles\/[^/]+\.json)$/.test(rel);
-  if (!settings && rel.split("/").some(part => ALWAYS_SKIP_DIRS.has(part))) return;
-  if (!settings && !["luau", "test", "rojo-project", "roblox-xml", "config"].includes(classify(rel, true) ?? "")
-    && !/(^|\/)\.(gitignore|playermindignore)$/.test(rel) && !rel.endsWith(".json")) return;
+  const edited = other.hook_event_name === "PostToolUse" ? subject(event, project) : undefined;
+  if (!edited) return;
+  const { rel, settings } = edited;
   const ws = await ready(project);
   if (!ws) return;
   const root = ws.root;
   if (!settings && INTERFACE.test(await readTextInside(root, rel, 1_000_000).catch(() => ""))) await markDue(ws, rel);
   const result = await opAutopilot(root, { fromEdit: true });
   const d = result.data;
-  if (!d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed) return;
+  const played = settings ? undefined : await afterPlay(ws, sessionOf(event), rel).catch(() => undefined);
+  if (!played && !d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed) return;
   // Send only fixed labels and counts. Keep user-controlled filenames, labels,
   // code and free-form finding text out of automatically injected context.
-  return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: result.summary } };
+  return { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: [played, result.summary].filter(Boolean).join("\n") } };
 }
 
-/** Claude is about to finish. If the interface changed and nobody looked at it, say so once. */
+/** Claude is about to finish. Say once what these edits broke, or that nobody looked at a changed interface. */
 export async function beforeStop(event: unknown, project?: string) {
   const e = event as { hook_event_name?: unknown; stop_hook_active?: unknown } | null;
-  if (!project || !path.isAbsolute(project) || e?.hook_event_name !== "Stop" || e.stop_hook_active === true || !studioAvailable()) return;
+  if (!project || !path.isAbsolute(project) || e?.hook_event_name !== "Stop" || e.stop_hook_active === true) return;
   const ws = await ready(project);
-  if (!ws || (await ws.config()).view?.mode === "off") return;
-  const state = await viewState(ws);
-  if (!state.due || state.due.asked) return;
-  state.due.asked = true;
-  await saveView(ws, state);
-  return { decision: "block", reason: "The game's interface changed and nobody has looked at it in the running game yet. playermind_autopilot takes its own screenshot as one player and compares it with the last look. Call it with focus auto, fix problems that belong to this task, and then finish. If it can't reach Studio, tell the creator that the look is missing." };
+  if (!ws) return;
+  const reasons: string[] = [];
+  const broken = await openProblems(ws, sessionOf(event)).catch(() => undefined);
+  if (broken) reasons.push(broken);
+  if (studioAvailable() && (await ws.config()).view?.mode !== "off") {
+    const state = await viewState(ws);
+    if (state.due && !state.due.asked) {
+      state.due.asked = true;
+      await saveView(ws, state);
+      reasons.push("The game's interface changed and nobody has looked at it in the running game yet. playermind_autopilot takes its own screenshot as one player and compares it with the last look. Call it with focus auto, fix problems that belong to this task, and then finish. If it can't reach Studio, tell the creator that the look is missing.");
+    }
+  }
+  if (reasons.length) return { decision: "block", reason: reasons.join(" ") };
 }
 
 export async function main() {
@@ -74,6 +98,11 @@ export async function main() {
   }
   if (size > 4_000_000) throw new Error("Oversized event");
   const input = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (input?.hook_event_name === "PreToolUse") {
+    // Knowing the state before the edit helps. It must never hold an edit up by failing.
+    await beforeEdit(input, process.env.CLAUDE_PROJECT_DIR).catch(() => {});
+    return;
+  }
   if (input?.hook_event_name === "Stop") {
     const stop = await beforeStop(input, process.env.CLAUDE_PROJECT_DIR).catch(() => undefined);
     if (stop) process.stdout.write(JSON.stringify(stop) + "\n");
