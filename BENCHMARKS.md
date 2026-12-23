@@ -1,5 +1,23 @@
 # Benchmarks
 
+## 0.25.0 mistakes in games it has never seen
+
+Measured on 23 December 2026. Eleven small games were written for this in four rounds, each with mistakes that were listed before the first run. Every game was measured once before anything was tuned on it, 0.24.0 on the same code. Between the rounds the causes were repaired, so each round met a newer state of 0.25.0. The games are used up and not kept.
+
+| Round | Games | Mistakes | 0.24.0 | 0.25.0 as it was then | New false alarms |
+|---|---:|---:|---:|---:|---:|
+| 1 | 3 | 32 | 3 | 4 | 3 |
+| 2 | 3 | 30 | 7 | 11 | 4 |
+| 3 | 3 | 28 | 2 | 5 | 0 |
+| 4 | 2 | 19 | 7 | 11 | 1 |
+| **Together** | **11** | **109** | **19** | **31** | **8** |
+
+- About two of three mistakes in a new game still go unnoticed. The last round was better than the others, but 19 mistakes in two games are too few to call that a trend.
+- One of the 28 mistakes in round 3 can't occur while playing. It stays in the count.
+- The false alarms were removed after each round. One more game without mistakes was used as a check while tuning and ends with no report. The finished version has no fair number of its own.
+- The author of the games also wrote the rules. Games by other people may contain other kinds of mistakes.
+- The new rules for reading code gave no report on 195 files of 4 public projects.
+
 ## 0.24.0 mistakes in games it has never seen
 
 Measured on 22 December 2026. Four small games were written for this, each with mistakes that were listed before the first run and some code that only looks wrong. Each game was measured once before anything was tuned on it, 0.23.0 on the same code. The games are used up and not kept.

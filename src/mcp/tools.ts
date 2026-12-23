@@ -17,7 +17,7 @@ import { opStudio, STUDIO_ACTIONS } from "../studio/ops.js";
 import { opPlay, AGENT_IDS, PLAY_ACTIONS, type PlayOptions } from "../play/ops.js";
 import { PRESETS } from "../play/goal.js";
 import { DEVICES, type Device } from "../experiments/playtest.js";
-import { opRehearse } from "../rehearse.js";
+import { opRehearse, opRules, type RulesOptions } from "../rehearse.js";
 import { opSenses } from "../senses/index.js";
 import { opMetrics } from "../metrics.js";
 import type { LevelRequest } from "../engine.js";
@@ -177,10 +177,27 @@ export const TOOLS: ToolDef[] = [
   {
     name: "playermind_rehearse",
     title: "Run the game without Studio",
-    description: "Run the game's real Luau code in a simulated Roblox. A player joins, tries everything, dies, returns, meets a data store failure and cheats. Shows script errors, working exploits and lost saves with file and line. No Studio needed.",
-    inputSchema: obj({ place: s("A .rbxl, .rbxlx or .project.json in the project. Default: found by itself"), fresh: b("Run again although nothing changed"), full: b("Every problem, also uncertain ones") }),
+    description: "Run the game's real Luau code in a simulated Roblox. A player joins, tries everything, dies, returns, meets a data store failure and cheats. Shows script errors, working exploits, lost saves and wrong prices with file and line. show actions lists what every button does, show changes what your edits altered. No Studio needed.",
+    inputSchema: obj({ show: { type: "string", enum: ["problems", "actions", "changes"], description: "Default: problems" }, place: s("A .rbxl, .rbxlx or .project.json in the project. Default: found by itself"), fresh: b("Run again although nothing changed"), full: b("Every problem, also uncertain ones") }),
     annotations: local,
-    run: (root, a, signal) => opRehearse(root, { fresh: a.fresh === true, full: a.full === true, ...(a.place ? { place: String(a.place) } : {}), ...(signal ? { signal } : {}) }),
+    run: (root, a, signal) => opRehearse(root, { fresh: a.fresh === true, full: a.full === true, ...(a.show ? { show: a.show as "problems" | "actions" | "changes" } : {}), ...(a.place ? { place: String(a.place) } : {}), ...(signal ? { signal } : {}) }),
+  },
+  {
+    name: "playermind_rules",
+    title: "The game's own rules",
+    description: "Keep what the creator says the game must do, such as a price, and check it after every edit. add writes a rule, keep holds an action as it is now, list shows kept and broken ones.",
+    inputSchema: obj({
+      action: { type: "string", enum: ["list", "add", "keep", "remove"], description: "Default: list" },
+      id: s("remove: the rule", { maxLength: 80 }), name: s("The rule in the creator's words", { maxLength: 200 }), target: s("Name or text of the button, prompt or request", { maxLength: 300 }),
+      stat: s("Value it changes, e.g. Coins", { maxLength: 100 }), by: { type: "number", description: "Change of stat per use, e.g. -100" }, to: s("Value of stat afterwards, e.g. 0, true or Sword", { maxLength: 100 }),
+      seconds: { type: "number", description: "How long it lasts" }, times: { type: "number", description: "Uses in a row until it stops" }, paid: b("Refused without enough money"),
+    }),
+    annotations: { ...local, idempotentHint: false },
+    run: (root, a, signal) => {
+      const { action, id, target, to, ...rest } = a;
+      const value = to === undefined ? {} : { to: /^(?:true|false)$/.test(String(to)) ? to === "true" : String(to).trim() !== "" && Number.isFinite(Number(to)) ? Number(to) : to };
+      return opRules(root, { ...(action ? { action: action as NonNullable<RulesOptions["action"]> } : {}), ...(id ? { id: String(id) } : {}), rule: { ...rest, ...value, ...(target !== undefined ? { action: target } : {}) }, ...(signal ? { signal } : {}) });
+    },
   },
   {
     name: "playermind_record_observation",

@@ -320,6 +320,9 @@ local function plainCopy(v, depth)
 			out[k] = x
 		elseif type(x) == "table" and not kind(x) and not isUnknown(x) and depth < 6 then
 			out[k] = plainCopy(x, depth + 1)
+		elseif kind(x) and not isUnknown(x) or type(x) == "function" then
+			-- A unit in a list isn't the same without its part.
+			out[k] = x
 		end
 	end
 	return out
@@ -345,7 +348,12 @@ local function putBack(t, copy)
 	end
 	for k, x in copy do
 		local now = rawget(t, k)
-		if type(x) == "table" and type(now) == "table" and not kind(now) then
+		local object = kind(x) or type(x) == "function"
+		if object then
+			if now == nil then
+				rawset(t, k, x)
+			end
+		elseif type(x) == "table" and type(now) == "table" and not kind(now) then
 			putBack(now, x)
 		elseif type(x) == "table" then
 			rawset(t, k, plainCopy(x, 0))
@@ -405,7 +413,7 @@ local report = { phases = {}, actions = {}, exploits = {}, spam = {}, snapshots 
 local extra = false
 -- What puts the game back when a part is stopped halfway: working stores, and a player who is there.
 local mend = nil
-local weights = { second = 3, respawn = 2, ["return"] = 3, outage = 5, cycles = 1, early = 1, attack = 6, rest = 4 }
+local weights = { second = 3, respawn = 2, ["return"] = 3, outage = 5, cycles = 1, early = 1, deeds = 6, away = 1, crowd = 2, attack = 6, rest = 4 }
 local function phase(name, f, share)
 	R.phase, R.action = name, nil
 	local t, w = R.time, host.now()
@@ -438,6 +446,9 @@ local function phase(name, f, share)
 			ok, err = pcall(mend)
 		end
 	end
+	if census and not cut and (name == "measure" or name == "wait" or name == "again" or name == "return" or name == "cycles" or name == "away") then
+		census(name)
+	end
 	table.insert(report.phases, { name = name, seconds = R.time - t, wall = host.now() - w, stopped = not ok or nil, cut = cut or nil })
 	if not ok then
 		if err == "\0time" then
@@ -445,12 +456,36 @@ local function phase(name, f, share)
 			return false
 		end
 		report.broken = { phase = name, error = tostring(err) }
+		-- What comes after must not find the game in a state that was only put together to try something.
+		if mend then
+			pcall(mend)
+		end
 	end
 	R.side = SERVER
 	return ok
 end
 local advance = R.advance
 local first, second
+function census(name)
+	local seen, many = {}, {}
+	for _, x in R.descendants(R.service("Workspace"), SERVER) do
+		local up = R.parentOf(x, SERVER)
+		if up then
+			local list = seen[up] or {}
+			seen[up] = list
+			list[x.__p.Name] = (list[x.__p.Name] or 0) + 1
+		end
+	end
+	for up, list in seen do
+		for what, n in list do
+			if n >= 5 then
+				many[`{R.nameOf(up, SERVER)}|{what}`] = n
+			end
+		end
+	end
+	report.census = report.census or {}
+	table.insert(report.census, { phase = name, at = R.time, many = many })
+end
 local function snapshot(name)
 	host.collect()
 	-- The server and the first player. Another client that left took its own things along.
@@ -1702,9 +1737,11 @@ end
 
 ---------------------------------------------------------------- the rehearsal
 local wants = {}
-for _, n in options.phases or { "play", "measure", "wait", "again", "second", "respawn", "return", "outage", "early", "attack", "cycles", "twice", "veteran", "traces", "comeback", "close" } do
+for _, n in options.phases or { "play", "measure", "wait", "again", "second", "respawn", "return", "outage", "early", "deeds", "away", "crowd", "attack", "cycles", "twice", "veteran", "traces", "comeback", "close" } do
 	wants[n] = true
 end
+-- How many things of one name lie in one place of the world, a few times during the run.
+local census
 local function doing(name, f, share)
 	if report.timeout or not wants[name] then
 		return
@@ -1734,9 +1771,14 @@ local function watchJoin(side, seconds, dt)
 	return out
 end
 local started
+-- What was there before anybody did something.
+local places = {}
 phase("join", function()
 	first = R.join("Player1", 1001)
 	look()
+	for _, x in R.descendants(R.service("Workspace"), SERVER) do
+		places[x] = true
+	end
 	started = watchJoin(first, 6)
 	look()
 	-- What a new player starts with. Seeing it again after coming back says nothing about the save.
@@ -1935,6 +1977,20 @@ doing("return", function()
 			c.Value = (c.__p.Value or 0) + 4321
 		end
 	end
+	-- Money that isn't on the leaderboard: in the server's table, with its copy in an attribute.
+	local hidden = {}
+	if not stats then
+		eachState(first.player, function(name, v, t, k)
+			if has(leafOf(name), MONEY) and v == v and math.abs(v) < 1e9 and #hidden < 3 and pcall(rawset, t, k, v + 4321) then
+				table.insert(hidden, string.lower(leafOf(name)))
+			end
+		end)
+		for k, v in first.player.__a or {} do
+			if type(v) == "number" and table.find(hidden, string.lower(k)) then
+				first.player:SetAttribute(k, v + 4321)
+			end
+		end
+	end
 	advance(1, 1 / 20)
 	local had = numbersOf(first.player)
 	if #R.saves > count then
@@ -1984,7 +2040,12 @@ doing("return", function()
 			unsaved[k] = not proof[k] and not kept[v] and not kept[before[k] or v] or nil
 		end
 	end
-	report.back = { behind = behind, had = had, has = has, before = before, proof = proof, clear = clear, saved = savesOf(saves), leaving = leaving, ever = #R.saves, stores = next(R.stores) ~= nil }
+	-- An amount that was there right after joining and went down by itself, such as hunger, was saved.
+	local fine = {}
+	for k, v in before do
+		fine[k] = v ~= 0 and seen[k] ~= nil and seen[k][v] ~= nil or nil
+	end
+	report.back = { fine = fine, behind = behind, had = had, has = has, before = before, proof = proof, clear = clear, saved = savesOf(saves), leaving = leaving, ever = #R.saves, stores = next(R.stores) ~= nil }
 end)
 -- One visit of the first player, with or without working data stores. Returns the player's numbers
 -- soon after joining and whether the game kicked the player.
@@ -2093,6 +2154,1741 @@ doing("early", function()
 		report.early = { name = paid.name, at = cb.ctx.from }
 	end
 end)
+---------------------------------------------------------------- what every action does
+-- A newcomer with a full purse uses everything once and everything that changed is written down.
+-- After that each action is tried again from known states: without money, with exactly enough, with
+-- one coin less, with the highest level, many times in a row. What a game means to do nobody can
+-- know here, so most of this is a list to read. Only contradictions become problems.
+local deeds = {}
+do
+	local PURSE, FULL = {}, 1e6
+	for word in string.gmatch("balance bank buck candy cash coin credit crystal currency diamond dollar gem gold jewel money ruby shard soul ticket token wallet", "%a+") do
+		PURSE[word] = true
+	end
+	local OWNER = { owner = true, owned = true, claimed = true, tenant = true, occupant = true }
+	-- A board of the best players names them on purpose.
+	local FAME = { top = true, best = true, winner = true, champion = true, king = true, record = true, last = true, name = true }
+	local BOUND = { max = true, size = true, limit = true, capacity = true, slots = true, slot = true, space = true, storage = true, cap = true }
+	local PASSING = { "second", "%d%s*s%f[%A]", "%d%s*sec", "minute", "%d%s*min", "%d%s*m%f[%A]", "potion", "boost", "double", "temporar", "%f[%w]x%d", "%d+x%f[%A]" }
+	local function plain(v)
+		local t = type(v)
+		return t == "number" or t == "string" or t == "boolean"
+	end
+	-- Everything the server knows about a player, one entry per value. Lists count, moments in time
+	-- become the seconds until then.
+	local function stateOf(p)
+		local out, n = {}, 0
+		local function put(path, v, key)
+			if type(v) == "string" then
+				out[path] = string.sub(v, 1, 60)
+			elseif type(v) == "number" and has(tostring(key or path), CLOCK) and (v > 1e9 and math.abs(v - R.clock()) < 4e7 or v > 900 and math.abs(v - R.time - 1000) < 4e5) then
+				local ahead = if v > 1e9 then v - R.clock() else v - R.time - 1000
+				if ahead > 0.5 then
+					out["^" .. path] = math.floor(ahead + 0.5)
+				end
+			elseif v ~= v then
+				out[path] = "NaN"
+			else
+				out[path] = v
+			end
+		end
+		local ids, met = idsOf(p), {}
+		local function take(t, path, depth)
+			if met[t] or depth > 6 then
+				return
+			end
+			met[t] = true
+			local size = #t
+			if size > 0 or depth > 0 and next(t) == nil then
+				-- A list with a hole in it still has its old length.
+				local there = 0
+				for i = 1, math.min(size, 800) do
+					there += if rawget(t, i) ~= nil then 1 else 0
+				end
+				out[path .. "#"] = there
+			end
+			for k, v in next, t do
+				n += 1
+				if n > 800 then
+					return
+				end
+				if type(k) == "number" and k >= 1 and k <= size then
+					continue
+				end
+				local name = `{path}.{if type(k) == "string" or type(k) == "number" then k else "?"}`
+				if plain(v) then
+					put(name, v, k)
+				elseif type(v) == "table" and not kind(v) and not isUnknown(v) then
+					take(v, name, depth + 1)
+				end
+			end
+		end
+		for _, c in containers do
+			local v = rawget(c.t, ids[c.how])
+			if plain(v) then
+				put("~" .. c.name, v)
+			elseif type(v) == "table" and not kind(v) and not isUnknown(v) then
+				take(v, "~" .. c.name, 0)
+			end
+		end
+		local function walk(x, prefix, depth)
+			for _, c in kids(x, SERVER) do
+				local isa, name = c.__n.isa, c.__p.Name
+				if isa.LayerCollector or depth == 0 and (name == "PlayerGui" or name == "PlayerScripts" or name == "StarterGear") then
+					continue
+				end
+				if c.__n.name == "Tool" then
+					out["+" .. name] = (out["+" .. name] or 0) + 1
+				elseif isa.ValueBase then
+					local v = c.Value
+					if plain(v) then
+						put(prefix .. name, v, name)
+					end
+				end
+				if c.__k and #c.__k > 0 and depth < 4 and c.__n.name ~= "Tool" then
+					walk(c, prefix .. name .. ".", depth + 1)
+				end
+			end
+		end
+		walk(p, "", 0)
+		for k, v in p.__a or {} do
+			if plain(v) then
+				put("@" .. k, v, k)
+			end
+		end
+		local c = p.__p.Character
+		if c and not c.__d then
+			for _, x in kids(c, SERVER) do
+				if x.__n.name == "Tool" then
+					out["+" .. x.__p.Name] = (out["+" .. x.__p.Name] or 0) + 1
+				end
+			end
+			for k, v in c.__a or {} do
+				if plain(v) then
+					put("*@" .. k, v, k)
+				end
+			end
+			local h = find(c, "Humanoid", SERVER)
+			if h then
+				for _, k in { "WalkSpeed", "JumpPower", "JumpHeight", "MaxHealth", "Health" } do
+					out["*" .. k] = h[k]
+				end
+			end
+		end
+		return out
+	end
+	local function between(a, b)
+		local out = {}
+		for k, v in b do
+			if a[k] ~= v then
+				out[k] = { a[k], v }
+			end
+		end
+		for k, v in a do
+			if b[k] == nil then
+				out[k] = { v, nil }
+			end
+		end
+		return out
+	end
+	-- A table without an entry for anybody can't be recognised, so what was seen once stays known.
+	local met = {}
+	local function relook()
+		look()
+		for _, c in containers do
+			met[c.t] = c
+		end
+		containers = {}
+		for _, c in met do
+			table.insert(containers, c)
+		end
+	end
+	local function keep(p)
+		return { all = remember(p), state = stateOf(p) }
+	end
+	-- Puts the player back into a known state. Things that were built stay, so that is no perfect undo.
+	local function bring(p, s)
+		restore(p, s.all)
+		local ids, had = idsOf(p), {}
+		for _, c in s.all.list do
+			had[c.t] = true
+		end
+		for t, c in met do
+			if not had[t] and plain(rawget(t, ids[c.how])) then
+				pcall(rawset, t, ids[c.how], nil)
+			end
+		end
+		local old = R.side
+		R.side = SERVER
+		local now = stateOf(p)
+		for k, v in now do
+			local first, name = string.sub(k, 1, 1), string.sub(k, 2)
+			local was = s.state[k]
+			if was == v then
+				continue
+			elseif first == "@" then
+				p:SetAttribute(name, was)
+			elseif first == "+" and (was or 0) < v then
+				local many = v - (was or 0)
+				for _, where in { find(p, "Backpack", SERVER), p.__p.Character } do
+					for _, x in if where and not where.__d then kids(where, SERVER) else {} do
+						if many > 0 and x.__n.name == "Tool" and x.__p.Name == name then
+							many -= 1
+							R.destroy(x)
+						end
+					end
+				end
+			elseif first ~= "~" and first ~= "^" and first ~= "*" and was ~= nil and type(v) ~= "number" then
+				local x = p
+				for part in string.gmatch(k, "[^.]+") do
+					x = x and find(x, part, SERVER)
+				end
+				if x and x.__n.isa.ValueBase then
+					x.Value = was
+				end
+			end
+		end
+		for k, was in s.state do
+			if string.sub(k, 1, 1) == "@" and now[k] == nil then
+				p:SetAttribute(string.sub(k, 2), was)
+			end
+		end
+		local c = p.__p.Character
+		local h = c and not c.__d and find(c, "Humanoid", SERVER)
+		if h and not h.__dead then
+			for _, k in { "WalkSpeed", "JumpPower", "JumpHeight", "MaxHealth", "Health" } do
+				local was = s.state["*" .. k]
+				if was and h[k] ~= was then
+					h[k] = was
+				end
+			end
+		end
+		R.side = old
+	end
+	-- Whether the server's tables name something as this player's: an entry of a list, or a key that isn't false.
+	local function holds(p, name, except)
+		local ids, met, found = idsOf(p), {}, false
+		local function walk(t, path, depth)
+			if found or met[t] or depth > 6 then
+				return
+			end
+			met[t] = true
+			for k, v in next, t do
+				local at = `{path}.{if type(k) == "string" or type(k) == "number" then k else "?"}`
+				if at == except then
+					continue
+				elseif k == name and v ~= false and v ~= 0 or v == name and type(k) == "number" then
+					found = true
+				elseif type(v) == "table" and not kind(v) and not isUnknown(v) then
+					-- A list of things with a name each.
+					if type(k) == "number" and (rawget(v, "name") == name or rawget(v, "Name") == name) then
+						found = true
+					end
+					walk(v, at, depth + 1)
+				end
+			end
+		end
+		for _, c in containers do
+			local v = rawget(c.t, ids[c.how])
+			if type(v) == "table" and not kind(v) and not isUnknown(v) then
+				walk(v, "~" .. c.name, 0)
+			end
+		end
+		return found
+	end
+	-- One and the same table in the data of two players: what one of them gets, both have.
+	local function sharedBetween(p, q)
+		local a, b, out = idsOf(p), idsOf(q), {}
+		local function walk(x, y, path, depth)
+			if x == y then
+				if not table.isfrozen(x) then
+					table.insert(out, path)
+				end
+				return
+			elseif depth > 4 then
+				return
+			end
+			for k, v in next, x do
+				local w = rawget(y, k)
+				if type(k) == "string" and type(v) == "table" and type(w) == "table" and not kind(v) and not kind(w) and not isUnknown(v) and not isUnknown(w) then
+					walk(v, w, `{path}.{k}`, depth + 1)
+				end
+			end
+		end
+		for _, c in containers do
+			local v, w = rawget(c.t, a[c.how]), rawget(c.t, b[c.how])
+			if type(v) == "table" and type(w) == "table" and not kind(v) and not kind(w) and not isUnknown(v) and not isUnknown(w) then
+				walk(v, w, "~" .. c.name, 0)
+			end
+		end
+		return out
+	end
+	-- Set every number that `want` picks, in the list of players and in the server's own tables.
+	local function set(p, want, value)
+		local old, any = R.side, false
+		R.side = SERVER
+		local function walk(x, prefix)
+			for _, c in kids(x, SERVER) do
+				local n = prefix .. c.__p.Name
+				if (c.__n.name == "IntValue" or c.__n.name == "NumberValue") and want(n) then
+					c.Value, any = value, true
+				end
+				if #c.__k > 0 and not c.__n.isa.GuiBase then
+					walk(c, n .. ".")
+				end
+			end
+		end
+		walk(p, "")
+		for k, v in p.__a or {} do
+			if type(v) == "number" and want("@" .. k) then
+				p:SetAttribute(k, value)
+				any = true
+			end
+		end
+		eachState(p, function(name, _, t, k)
+			if want(name) then
+				any = pcall(rawset, t, k, value) or any
+			end
+		end)
+		R.side = old
+		return any
+	end
+	local function isPurse(k)
+		local leaf = leafOf(k)
+		return has(leaf, PURSE) and not has(leaf, RANK) and not has(leaf, BOUND) and not has(leaf, CLOCK)
+	end
+	local function isRank(k)
+		return has(leafOf(k), RANK) and not has(leafOf(k), PURSE)
+	end
+	local function isCounter(k)
+		local leaf = leafOf(k)
+		return not isPurse(k) and not isRank(k) and not has(leaf, BOUND) and not has(leaf, CLOCK)
+	end
+	local function sameLeaf(stat)
+		local leaf = string.lower(leafOf(stat))
+		return function(k)
+			return string.lower(leafOf(k)) == leaf
+		end
+	end
+	-- The words on a control, and what stands beside it when it is the only control there.
+	local function textOf(x, side)
+		local out = {}
+		if not x or x.__d then
+			return ""
+		end
+		if x.__n.name == "ProximityPrompt" then
+			return `{x.ActionText} {x.ObjectText}`
+		elseif not x.__n.isa.GuiObject then
+			return ""
+		end
+		R.side = side
+		local function take(top)
+			for _, c in R.descendants(top, side) do
+				local isText = c.__n.name == "TextLabel" or c.__n.name == "TextButton"
+				if isText and c.Visible and type(c.Text) == "string" and c.Text ~= "" and #out < 6 then
+					table.insert(out, string.sub(c.Text, 1, 90))
+				end
+			end
+		end
+		if (x.__n.name == "TextButton" or x.__n.name == "TextBox") and x.Text ~= "" then
+			table.insert(out, string.sub(x.Text, 1, 90))
+		end
+		take(x)
+		local up = R.parentOf(x, side)
+		if up and up.__n.isa.GuiObject then
+			local n = 0
+			for _, c in R.descendants(up, side) do
+				n += if c.__n.isa.GuiButton then 1 else 0
+			end
+			if n == 1 then
+				take(up)
+			end
+		end
+		R.side = SERVER
+		return table.concat(out, " | ")
+	end
+	local function screen(side)
+		local out = {}
+		local gui = find(side.player, "PlayerGui", SERVER)
+		R.side = side
+		for _, x in if gui then R.descendants(gui, side) else {} do
+			if (x.__n.name == "TextLabel" or x.__n.name == "TextButton") and type(x.Text) == "string" and x.Text ~= "" and shownOnScreen(x, side) then
+				-- Labels often share one name, such as TextLabel.
+				local name, n = R.nameOf(x, SERVER), 1
+				while out[if n == 1 then name else `{name} ({n})`] do
+					n += 1
+				end
+				out[if n == 1 then name else `{name} ({n})`] = string.sub(x.Text, 1, 90)
+			end
+		end
+		R.side = SERVER
+		return out
+	end
+	-- The work since the last call, by place. What also runs while nobody does anything isn't the action's.
+	local always = {}
+	local function count(on)
+		R.cost, R.calls, R.traffic, R.changes, R.measuring = {}, {}, {}, {}, on
+	end
+	local function idles(m)
+		for _, list in { m.cost or {}, m.calls or {}, m.traffic or {} } do
+			for key in list do
+				always[key] = true
+			end
+		end
+	end
+	local function counted()
+		local w = { server = 0, client = 0, made = 0, sent = 0, bytes = 0, at = {} }
+		local most = {}
+		local function top(what, n, key)
+			if n > (most[what] or 0) then
+				most[what] = n
+				w.at[what] = string.match(key, "([^|]+)$")
+			end
+		end
+		for key, c in R.cost do
+			if key ~= "?" and not always[key] then
+				w[c.side] += c.steps
+				top("steps", c.steps, key)
+			end
+		end
+		for key, c in R.calls do
+			if not always[key] and (string.find(key, "|Instance.new|", 1, true) or string.find(key, "|Clone|", 1, true)) then
+				w.made += c.items
+				top("made", c.items, key)
+			end
+		end
+		for key, t in R.traffic do
+			if not always[key] and string.sub(key, 1, 5) == "down|" then
+				w.sent += t.calls
+				w.bytes += t.bytes
+				top("bytes", t.bytes, key)
+			end
+		end
+		return w
+	end
+	-- Changes of the place by the server, without what belongs to a player.
+	local function witness(f)
+		local seen = {}
+		R.witness = function(x, name, from, to)
+			if (plain(from) or from == nil) and (plain(to) or to == nil) then
+				local at = R.nameOf(x, SERVER)
+				if string.sub(at, 1, 10) == "Workspace." then
+					local key = at .. "." .. name
+					seen[key] = { if seen[key] then seen[key][1] else from, to }
+				end
+			end
+		end
+		f()
+		R.witness = nil
+		local out, n = {}, 0
+		for k, d in seen do
+			if d[1] ~= d[2] then
+				local own = false
+				for _, c in R.clients do
+					own = own or c.player and not c.left and string.sub(k, 11, 11 + #c.player.__p.Name) == c.player.__p.Name .. "."
+				end
+				if not own and n < 6 then
+					n += 1
+					out[k] = d
+				end
+			end
+		end
+		return out
+	end
+	-- The most that ever came in by itself while nobody did anything.
+	local rates, ways = {}, {}
+	local function without(d, idle)
+		for k, rate in rates do
+			local now = d[k]
+			local by = now and type(now[1]) == "number" and type(now[2]) == "number" and now[2] - now[1]
+			-- Hunger that only falls by itself doesn't explain why it went up.
+			if by and math.abs(by) <= rate * 3 and ways[k] ~= -math.sign(by) then
+				d[k] = nil
+			end
+		end
+		-- What also comes in by itself makes the amount uncertain by that much.
+		for k, v in d do
+			if rates[k] and type(v[1]) == "number" and type(v[2]) == "number" then
+				v.about = rates[k]
+			end
+		end
+		for k, v in idle do
+			local now = d[k]
+			if not now then
+				continue
+			elseif type(v[1]) == "number" and type(v[2]) == "number" and type(now[1]) == "number" and type(now[2]) == "number" then
+				-- What comes in by itself. A payment every few seconds can hit one of the two and miss the other.
+				local own = now[2] - now[1] - (v[2] - v[1])
+				d[k] = if math.abs(own) <= math.abs(v[2] - v[1]) * 2 then nil else { now[1], now[1] + own, about = math.abs(v[2] - v[1]) }
+			else
+				d[k] = nil
+			end
+		end
+		return d
+	end
+	-- Moments in time that only came closer, and texts of a clock.
+	local function settle(d)
+		for k, v in d do
+			if string.sub(k, 1, 1) == "^" and (v[2] == nil or type(v[1]) == "number" and v[2] <= v[1]) then
+				d[k] = nil
+			elseif d["^" .. k] or v[2] == nil and (string.sub(k, -1) == "#" or type(v[1]) == "number" and has(leafOf(k), CLOCK)) then
+				d[k] = nil
+			end
+		end
+		return d
+	end
+	local function quiet(p, seconds, dt)
+		local before = stateOf(p)
+		advance(seconds, dt)
+		local d = settle(between(before, stateOf(p)))
+		for k, v in d do
+			-- Health that comes back is a player's own. Health that goes is hunger or a storm.
+			if type(v[1]) == "number" and type(v[2]) == "number" and (string.sub(k, 1, 1) ~= "*" or k == "*Health" and v[2] < v[1]) then
+				local way = math.sign(v[2] - v[1])
+				rates[k] = math.max(rates[k] or 0, math.abs(v[2] - v[1]))
+				ways[k] = if ways[k] == nil or ways[k] == way then way else 0
+			end
+		end
+		return d
+	end
+	local function ready(a, side)
+		local x = a.x
+		if not x then
+			return true
+		elseif x.__d or a.kind == "prompt" and not x.Enabled then
+			return false
+		elseif a.kind ~= "button" and a.kind ~= "text" then
+			return true
+		end
+		local function shown()
+			R.side = side
+			local ok = shownOnScreen(x, side)
+			R.side = SERVER
+			return ok
+		end
+		return shown() or reopen(side, shown)
+	end
+	local function alive(side)
+		local c = not side.left and side.player.__p.Character
+		local h = c and not c.__d and find(c, "Humanoid", SERVER)
+		if not side.left and (not h or h.__dead) then
+			advance(R.service("Players").RespawnTime + 0.5, 1 / 10)
+		end
+		return not side.left
+	end
+	local drift = {}
+	-- What comes in by itself in a state that was only put together says nothing about the others.
+	local usualRates, usualWays
+	local function forgetRates()
+		if usualRates then
+			rates, ways = table.clone(usualRates), table.clone(usualWays)
+		end
+	end
+	-- One use of an action: what changed for the player who did it.
+	local function use(a, side, pause)
+		if not alive(side) or not ready(a, side) then
+			return nil
+		end
+		local p = side.player
+		R.sent, R.acting = {}, true
+		local before = stateOf(p)
+		a.run(side)
+		advance(pause or 0.4, 1 / 20)
+		local d = without(settle(between(before, stateOf(p))), drift)
+		local sent = R.sent or {}
+		R.sent, R.acting = nil, false
+		return d, #sent > 0 or a.kind ~= "button" and a.kind ~= "text" and a.kind ~= "key" and a.kind ~= "action"
+	end
+	-- The money an action took, and whether it gave something.
+	local function bill(d)
+		local stat, cost, other, up = nil, 0, false, nil
+		for k, v in d or {} do
+			local n = type(v[1]) == "number" and type(v[2]) == "number" and v[2] - v[1]
+			-- A till that fills by itself and was emptied is no price.
+			if n and n < 0 and isPurse(k) and not (v.about and -n <= v.about * 10) then
+				if not stat or string.sub(stat, 1, 1) == "~" and string.sub(k, 1, 1) ~= "~" then
+					stat, cost = k, -n
+				end
+			elseif not n or not isPurse(k) then
+				other = true
+			elseif n > 0 then
+				up = if up and string.sub(up, 1, 1) ~= "~" then up else k
+			end
+		end
+		return stat, cost, other, up
+	end
+	-- "Max = 10" in the settings of the thing whose name the number has, or a number of the player that names a bound.
+	local function settingFor(leaf)
+		local met, found = {}, nil
+		local function walk(t, depth)
+			if found or met[t] or depth > 5 then
+				return
+			end
+			met[t] = true
+			for k, v in next, t do
+				if type(v) == "table" and not kind(v) and not isUnknown(v) then
+					if k == leaf then
+						for name, m in next, v do
+							if type(name) == "string" and type(m) == "number" and m >= 1 and m <= 40 and string.find(string.lower(name), "^max") then
+								found = { m, name }
+							end
+						end
+					end
+					walk(v, depth + 1)
+				elseif type(v) == "number" and type(k) == "string" and v >= 1 and v <= 40 then
+					local n = string.lower(k)
+					if n == "max" .. string.lower(leaf) or n == "max" .. string.lower(leaf) .. "s" then
+						found = { v, k }
+					end
+				end
+			end
+		end
+		for _, entry in R.modules[SERVER] or {} do
+			if type(entry.value) == "table" and not kind(entry.value) and not isUnknown(entry.value) then
+				walk(entry.value, 0)
+			end
+		end
+		return found
+	end
+	local function empty(d)
+		return d == nil or next(d) == nil
+	end
+	local function numbersIn(text)
+		local out = {}
+		for n in string.gmatch(string.gsub(text, "(%d),(%d%d%d)", "%1%2"), "%d+%.?%d*") do
+			table.insert(out, tonumber(n))
+		end
+		return out
+	end
+
+	-- The player whose name, id or object marks something as theirs. Anybody who was ever here counts.
+	local function whose(x)
+		local function player(v)
+			for _, c in R.clients do
+				local q = c.player
+				if q and (v == q or v == q.__p.Name or v == q.__p.UserId or v == tostring(q.__p.UserId)) then
+					return q
+				end
+			end
+			return nil
+		end
+		for k, v in x.__a or {} do
+			local q = (has(k, OWNER) or not has(k, FAME)) and player(v)
+			if q then
+				return q, k
+			end
+		end
+		for _, c in kids(x, SERVER) do
+			local q = c.__n.isa.ValueBase and has(c.__p.Name, OWNER) and c.Value ~= nil and player(c.Value)
+			if q then
+				return q, c.__p.Name
+			end
+		end
+		return nil
+	end
+	local function ownerOf(x)
+		local top = x
+		while top and top ~= R.game do
+			local q = whose(top)
+			if q then
+				return q
+			end
+			top = R.parentOf(top, SERVER)
+		end
+		return nil
+	end
+
+	local ticking = {}
+	local function firstUses(tester, other, most)
+		local p, list = tester.player, {}
+		local early = screen(tester)
+		drift = quiet(p, 2.2, 1 / 20)
+		for name, now in screen(tester) do
+			ticking[name] = early[name] ~= now or nil
+		end
+		for i = 1, most do
+			if not alive(tester) then
+				break
+			end
+			local a = nextAction(tester)
+			if not a and #untried(tester) > 0 then
+				local hidden = #untried(tester)
+				reopen(tester, function()
+					return #untried(tester) < hidden
+				end)
+				a = nextAction(tester)
+			end
+			if not a then
+				break
+			elseif a.kind == "purchase" then
+				continue
+			end
+			R.action = `{a.kind} {a.name}`
+			relook()
+			local e = { kind = a.kind, name = a.name, at = a.at, text = textOf(a.x, tester) }
+			local from = keep(p)
+			count(true)
+			local early = screen(tester)
+			drift = quiet(p, 0.6, 1 / 20)
+			idles(R)
+			local before, view = stateOf(p), screen(tester)
+			for name, now in view do
+				ticking[name] = ticking[name] or early[name] ~= now or nil
+			end
+			local theirs = other and not other.left and stateOf(other.player)
+			local saves = #R.saves
+			count(true)
+			R.sent, R.acting = {}, true
+			e.world = witness(function()
+				a.run(tester)
+				advance(0.6, 1 / 30)
+			end)
+			local sent = R.sent or {}
+			R.sent, R.acting = nil, false
+			local work = counted()
+			work.saves = #R.saves - saves
+			count(false)
+			e.work = work
+			if tester.left then
+				e.kicked = true
+				table.insert(list, { a = a, e = e, from = from })
+				break
+			end
+			e.first = without(settle(between(before, stateOf(p))), drift)
+			if theirs and not other.left then
+				e.other = settle(between(theirs, stateOf(other.player)))
+				-- What everybody gets by itself, the second player gets too.
+				for k in drift do
+					e.other[k] = nil
+				end
+			end
+			e.says = {}
+			local n = 0
+			local shown = screen(tester)
+			for name, now in shown do
+				if view[name] ~= now and n < 4 and not ticking[name] then
+					n += 1
+					e.says[name] = now
+				end
+			end
+			-- "Knife: Rusty" that stays when the server has another knife.
+			for k, v in e.first or {} do
+				if type(v[1]) == "string" and type(v[2]) == "string" and #v[1] > 2 and not string.find(v[1], "%A") then
+					for name, now in shown do
+						local head = string.match(now, `^(%a+)%s*:%s*{v[1]}$`)
+						if head and view[name] == now and string.lower(head) == string.lower(leafOf(k)) then
+							e.stale = { name, now, v[2] }
+						end
+					end
+				end
+			end
+			local asked, met = {}, {}
+			for _, m in sent do
+				local known = type(m.first) == "string" and requestNames()[m.first]
+				local id = if known then `{m.name}("{m.first}")` else m.name
+				if not met[id] and #asked < 4 then
+					met[id] = true
+					table.insert(asked, id)
+				end
+				if not e.server then
+					local to = m.x
+					e.server = known or (if to.__n.name == "RemoteFunction" then to.__b and to.__b.OnServerInvoke and to.__b.OnServerInvoke.ctx.from else listens(to, { "OnServerEvent" }, SERVER))
+				end
+			end
+			e.asks = asked
+			local touchesServer = #sent > 0 or a.kind ~= "button" and a.kind ~= "text" and a.kind ~= "key" and a.kind ~= "action"
+			-- What it left behind is a situation of its own: a dish in the hand, a unit on the field.
+			local after = not empty(e.first) and touchesServer and #list < 60 and keep(p) or nil
+			for k, v in e.first or {} do
+				if string.sub(k, 1, 1) == "~" and type(v[2]) == "string" and v[2] ~= "" then
+					e.holds = e.holds or {}
+					e.holds[k] = holds(p, v[2], k)
+				end
+			end
+			table.insert(list, { a = a, e = e, from = from, after = after, live = touchesServer })
+			deeds[#deeds + 1] = e
+		end
+		return list
+	end
+
+	-- Numbers that some player had once: goods that this one hasn't met yet.
+	local function setPath(p, name, value)
+		local ids = idsOf(p)
+		for _, c in containers do
+			local t, path = rawget(c.t, ids[c.how]), "~" .. c.name
+			if type(t) == "table" and string.sub(name, 1, #path + 1) == path .. "." then
+				local parts = string.split(string.sub(name, #path + 2), ".")
+				for i = 1, #parts - 1 do
+					t = type(t) == "table" and not kind(t) and rawget(t, parts[i])
+				end
+				if type(t) == "table" and not kind(t) and not isUnknown(t) and rawget(t, parts[#parts]) == nil then
+					pcall(rawset, t, parts[#parts], value)
+				end
+			end
+		end
+	end
+	local function known(state, want)
+		return function(k)
+			return want(k) and state[k] ~= nil
+		end
+	end
+	-- Paid with money, or for money.
+	local function withMoney(d)
+		for k in d do
+			if isPurse(k) then
+				return true
+			end
+		end
+		return false
+	end
+	local function probe(row, tester, other, base, ranks, scenes)
+		local a, e, p = row.a, row.e, tester.player
+		local function from(s, change)
+			bring(p, s)
+			if change then
+				change()
+			end
+		end
+		-- A server that asks for a pause between two requests gets one.
+		local function try(s, change)
+			forgetRates()
+			from(s, change)
+			drift = quiet(p, 0.7, 1 / 10)
+			if change then
+				change()
+			end
+			local d, sent = use(a, tester)
+			return d, sent
+		end
+		if not ready(a, tester) then
+			e.gone = true
+			return
+		end
+		local fresh, sent = try(base)
+		if fresh == nil then
+			e.gone = true
+			return
+		elseif not sent then
+			e.unsent = true
+			return
+		end
+		e.base = fresh
+		for k, v in fresh do
+			if string.sub(k, 1, 1) == "~" and type(v[2]) == "string" and v[2] ~= "" then
+				e.holds = e.holds or {}
+				e.holds[k] = holds(p, v[2], k)
+			end
+		end
+		-- The state in which it does something: a newcomer's, or the one it had when it was first used.
+		local s = if not empty(fresh) then base elseif not empty(e.first) then row.from else nil
+		if not s then
+			local later = try(row.late)
+			if not empty(later) then
+				e.later, s = later, row.late
+			end
+			-- After each of the other actions, and with empty hands.
+			for i, scene in scenes do
+				if s or i > 8 then
+					break
+				elseif scene ~= row.after then
+					later = try(scene)
+					if not empty(later) then
+						e.later, s = later, scene
+					end
+				end
+			end
+			if not s then
+				bring(p, base)
+				set(p, known(base.state, isCounter), 0)
+				local bare = keep(p)
+				later = try(bare)
+				if not empty(later) then
+					e.later, s = later, bare
+				end
+			end
+		end
+		local works = s and (if s == base then fresh elseif s == row.from then e.first else e.later)
+		local hasMoney = false
+		for k, v in base.state do
+			hasMoney = hasMoney or type(v) == "number" and isPurse(k)
+		end
+		if not s then
+			if hasMoney then
+				local d = try(base, function()
+					set(p, isPurse, 0)
+				end)
+				if not empty(d) then
+					e.poor = d
+				end
+			end
+			if empty(e.poor) then
+				-- "2 iron, 1 glass": just that, or a little of everything.
+				local named, any = {}, false
+				for n, word in string.gmatch(string.lower(e.text), "(%d+)%s+(%a+)") do
+					named[if #word > 3 then string.gsub(word, "s$", "") else word] = tonumber(n)
+				end
+				bring(p, base)
+				for k in base.state do
+					for word in wordsOf(leafOf(k)) do
+						if named[word] and isCounter(k) then
+							any = true
+							set(p, function(x)
+								return x == k
+							end, named[word])
+						end
+					end
+				end
+				-- Copper that this player never had belongs where the coal is.
+				local goods = {}
+				for _, d in deeds do
+					for k in d.first or {} do
+						goods[k] = true
+					end
+				end
+				for word, n in named do
+					local list, there
+					for k in base.state do
+						there = there or wordsOf(leafOf(k))[word]
+					end
+					for k in if there then {} else goods do
+						if string.sub(k, 1, 1) == "~" and isCounter(k) and string.find(k, "%..+%.") and not string.find(k, "[%d#]$") then
+							for other in named do
+								if wordsOf(leafOf(k))[other] then
+									list = string.match(k, "^(.+%.)[^.]+$")
+								end
+							end
+						end
+					end
+					if list then
+						any = true
+						setPath(p, list .. string.upper(string.sub(word, 1, 1)) .. string.sub(word, 2), n)
+						setPath(p, list .. word, n)
+					end
+				end
+				if not any then
+					set(p, function(k)
+						return isCounter(k) and base.state[k] ~= nil and base.state[k] < 5
+					end, 5)
+				end
+				local some = keep(p)
+				local d = try(some)
+				if not empty(d) then
+					e.later, s = d, some
+				end
+			end
+			if not s and empty(e.poor) then
+				local function plenty()
+					set(p, isCounter, 1000)
+					for name in moves do
+						if string.sub(name, 1, 1) == "~" and isCounter(name) and not string.find(name, "%.%d+%.") and not string.find(name, "%.%d+$") then
+							setPath(p, name, 1000)
+						end
+					end
+				end
+				bring(p, row.late)
+				plenty()
+				local many = keep(p)
+				local d = try(many)
+				if not empty(d) then
+					e.plenty, s = d, many
+				end
+			end
+			if not s and ranks and empty(e.poor) then
+				for _, from in { base, row.late } do
+					bring(p, from)
+					set(p, known(from.state, isRank), 1000)
+					local raised = keep(p)
+					local d = try(raised)
+					if not empty(d) then
+						e.high, s = d, raised
+						break
+					end
+				end
+			end
+			if not s then
+				return
+			end
+			works = if not empty(e.later) then e.later elseif empty(e.plenty) then e.high else e.plenty
+		end
+		-- Something was used up and nothing came of it. Does it work with just what it takes?
+		local eaten, gained = {}, false
+		for k, v in works do
+			if type(v[1]) == "number" and type(v[2] or 0) == "number" and (v[2] or 0) < v[1] then
+				if isCounter(k) and string.sub(k, 1, 1) == "~" and string.sub(k, -1) ~= "#" then
+					eaten[k] = v[1] - (v[2] or 0)
+				end
+			else
+				gained = true
+			end
+		end
+		if next(eaten) and not gained then
+			local function just(less)
+				bring(p, base)
+				eachState(p, function(name, _, t, k)
+					if eaten[name] then
+						pcall(rawset, t, k, eaten[name] - (if name == less then 1 else 0))
+					end
+				end)
+				-- What the player never had has no entry yet.
+				for name, n in eaten do
+					setPath(p, name, n - (if name == less then 1 else 0))
+				end
+				return keep(p)
+			end
+			local fit = just()
+			local d = try(fit)
+			local gives = false
+			for k, v in d or {} do
+				if eaten[k] and type(v[1]) == "number" and type(v[2]) == "number" and v[2] > v[1] then
+					gives = false
+					break
+				end
+				gives = gives or not (type(v[1]) == "number" and type(v[2] or 0) == "number" and (v[2] or 0) < v[1])
+			end
+			-- Food for somebody who isn't hungry changes nothing either. That is no loss of a thing.
+			local had = 0
+			for k, v in d or {} do
+				if not eaten[k] and type(v[2]) == "number" and type(s.state[k]) == "number" and s.state[k] >= v[2] then
+					had += 1
+				end
+			end
+			if gives then
+				if had > 0 then
+					e.sated = true
+				end
+				e.fit, s, works = d, fit, d
+				for name in eaten do
+					local short, same = try(just(name)), false
+					for k, v in short or {} do
+						same = same or fit.state[k] ~= nil and works[k] ~= nil and not eaten[k] or works[k] ~= nil and works[k][2] == v[2] and not eaten[k]
+					end
+					if same then
+						e.lacks = { name, eaten[name] }
+					end
+				end
+			end
+		end
+		-- The same for somebody whose bag is full.
+		if next(eaten) and gained and not withMoney(works) then
+			bring(p, s)
+			set(p, isCounter, 1000)
+			for name in moves do
+				if string.sub(name, 1, 1) == "~" and isCounter(name) and not string.find(name, "%.%d+%.") and not string.find(name, "%.%d+$") then
+					setPath(p, name, 1000)
+				end
+			end
+			local d = try(keep(p))
+			local took, gave = false, false
+			for k, v in d or {} do
+				if eaten[k] then
+					took = took or type(v[1]) == "number" and (v[2] or 0) < v[1]
+				else
+					gave = true
+				end
+			end
+			if took and not gave and not e.fit then
+				e.full = d
+			end
+		end
+		row.works = s
+		-- Selling one of ten: is it paid like one, or like ten?
+		local only, others = next(eaten)
+		if only and gained and not next(eaten, only) then
+			local function sell(many)
+				local d = try(s, function()
+					set(p, function(k)
+						return k == only
+					end, many)
+				end)
+				local got = 0
+				for k, v in d or {} do
+					if isPurse(k) and type(v[1]) == "number" and type(v[2]) == "number" then
+						got = math.max(got, v[2] - v[1])
+					end
+				end
+				local used = d and d[only] and d[only][1] - (d[only][2] or 0) or 0
+				return got, used
+			end
+			local g1, u1 = sell(2)
+			local g2, u2 = sell(20)
+			if g1 > 0 and g2 > 0 and u1 > 0 and u2 > 0 then
+				e.sale = { stat = only, two = g1, usedTwo = u1, twenty = g2, usedTwenty = u2 }
+			end
+		end
+		-- Does it do the same twice? Prizes by chance and prices that grow say nothing about a price.
+		local stat, cost, gives, up = bill(works)
+		-- An amount that isn't in the text may have a prize in it.
+		local plainly = not stat
+		for _, n in numbersIn(e.text) do
+			plainly = plainly or n == cost
+		end
+		for _ = 1, if up or not plainly then 3 else 1 do
+			local same = try(s)
+			local stat2, cost2, _, up2 = bill(same)
+			local loose = 1e-6 + 2 * math.max(stat and rates[stat] or 0, up and rates[up] or 0)
+			if not e.varies and (stat ~= stat2 or math.abs(cost - cost2) > loose or up ~= up2 or up and math.abs((works[up][2] - works[up][1]) - (same[up][2] - same[up][1])) > loose) then
+				e.varies = same or {}
+			end
+		end
+		local steady = not e.varies
+		-- Everything gone is a new beginning, not a price.
+		local reset = stat and works[stat][2] == 0 and cost >= FULL / 2
+		if stat and steady and not reset and not works[stat].about and gives then
+			local mine = sameLeaf(stat)
+			local function with(amount)
+				return function()
+					set(p, mine, amount)
+				end
+			end
+			local function got(d)
+				for k in d or {} do
+					if not isPurse(k) then
+						return true
+					end
+				end
+				return false
+			end
+			e.exact = got((try(s, with(cost))))
+			if cost >= 1 then
+				e.short = got((try(s, with(if cost > 1 then cost - 1 else 0))))
+			end
+		elseif not stat and hasMoney then
+			local d = try(s, function()
+				set(p, isPurse, 0)
+			end)
+			if empty(d) then
+				e.needs = true
+			end
+		end
+		if ranks and steady and s ~= base and empty(e.high) or ranks and steady and s == base then
+			local own = false
+			for k in works do
+				own = own or isRank(k)
+			end
+			if not own then
+				local d = try(s, function()
+					set(p, known(s.state, isRank), 1000)
+				end)
+				e.high = if empty(d) then false else nil
+			end
+		end
+		-- "Catch 5 fish" that pays at three.
+		local prize = up
+		for k, v in works do
+			if not prize and (not stat or reset) and type(v[2]) == "number" and v[2] > (type(v[1]) == "number" and v[1] or 0) and string.sub(k, 1, 1) ~= "^" and string.sub(k, 1, 1) ~= "*" then
+				prize = k
+			end
+		end
+		if prize and (not stat or reset) and not next(eaten) and steady and empty(e.base) and empty(e.first) then
+			local gain = works[prize][2] - (works[prize][1] or 0)
+			for _, n in numbersIn(e.text) do
+				if n < 2 or n == gain or n ~= math.floor(n) or n > 1e6 or e.gate then
+					continue
+				end
+				for k, v in s.state do
+					if type(v) == "number" and v >= 1 and v == math.floor(v) and not isPurse(k) and not has(leafOf(k), BOUND) and not works[k] and string.sub(k, 1, 1) ~= "*" and string.sub(k, 1, 1) ~= "^" and not has(leafOf(k), CLOCK) and not string.find(k, "#$") then
+						local mine = sameLeaf(k)
+						local function at(value)
+							local d = try(s, function()
+								set(p, mine, value)
+							end)
+							return d and d[prize] ~= nil
+						end
+						if not at(0) then
+							e.gate = { stat = k, says = n, early = at(n - 1), exact = at(n) }
+							if e.gate.exact and works[k] == nil then
+								bring(p, s)
+								set(p, mine, n)
+								advance(0.7, 1 / 10)
+								use(a, tester)
+								advance(1.2, 1 / 10)
+								local more = use(a, tester)
+								local still = stateOf(p)[k]
+								e.gate.again = more ~= nil and more[prize] ~= nil and more[prize][2] > (more[prize][1] or 0) and still == n
+							end
+							break
+						end
+					end
+				end
+			end
+		end
+		-- A switch that goes one way only, and what one more of the same adds.
+		if steady then
+			local flips = if stat then nil else 0
+			for k, v in works do
+				flips = flips and (if type(v[1]) == "boolean" and type(v[2]) == "boolean" then flips + 1 else nil)
+			end
+			from(s)
+			advance(0.7, 1 / 10)
+			local seen = { stateOf(p) }
+			use(a, tester)
+			advance(1.2, 1 / 10)
+			seen[2] = stateOf(p)
+			e.text2 = if a.x then textOf(a.x, tester) else nil
+			e.second = use(a, tester)
+			for k, v in works do
+				if type(v[2]) == "string" and string.sub(k, 1, 1) == "~" and stat then
+					local n = 0
+					for _, c in containers do
+						local t = rawget(c.t, idsOf(p)[c.how])
+						for _, x in if type(t) == "table" and not kind(t) and not isUnknown(t) then t else {} do
+							if type(x) == "table" and not kind(x) and not isUnknown(x) then
+								local same = 0
+								for _, y in x do
+									same += if y == v[2] then 1 else 0
+								end
+								n = math.max(n, same)
+							end
+						end
+					end
+					e.double = if n >= 2 then v[2] else e.double
+				end
+			end
+			if flips and flips > 0 then
+				-- The screen may not know the state that was put back, so its first word can be the old one.
+				seen[3] = stateOf(p)
+				advance(1.2, 1 / 10)
+				use(a, tester)
+				seen[4] = stateOf(p)
+				e.returns = true
+				for k in works do
+					local turns = 0
+					for i = 2, 4 do
+						turns += if seen[i][k] ~= seen[i - 1][k] then 1 else 0
+					end
+					e.returns = e.returns and turns >= 2
+				end
+			end
+		end
+		-- Again and again, with everything it uses up filled in each time.
+		local grows
+		for k, v in works do
+			local n = type(v[1]) == "number" and type(v[2]) == "number" and v[2] - v[1] or v[1] == nil and type(v[2]) == "number" and v[2]
+			if n and n > 0 and not isPurse(k) and string.sub(k, 1, 1) ~= "^" and string.sub(k, 1, 1) ~= "*" and v[2] < 1000 and (not grows or string.sub(k, -1) == "#" or string.sub(grows, 1, 1) ~= "~") then
+				grows = k
+			end
+		end
+		if grows then
+			from(s)
+			local spent = {}
+			for k, v in works do
+				if type(v[1]) == "number" and type(v[2]) == "number" and v[2] < v[1] and string.sub(k, -1) ~= "#" then
+					spent[k] = v[1]
+				end
+			end
+			local n, stopped, refused = 0, false, 0
+			local bound
+			-- Only the money is made up here. An error that comes by chance is a real one.
+			local real = s == base
+			for k in spent do
+				real = real and isPurse(k)
+			end
+			R.probing = not real
+			while n < 45 and not tester.left do
+				for k, v in spent do
+					set(p, sameLeaf(k), if isPurse(k) then 1e12 else v)
+				end
+				local was = stateOf(p)[grows] or 0
+				a.run(tester)
+				advance(0.35, 1 / 20)
+				local now = stateOf(p)[grows] or 0
+				if now > was then
+					n += 1
+					refused = 0
+				else
+					refused += 1
+					advance(1.2, 1 / 20)
+					if refused >= 3 then
+						stopped = true
+						break
+					end
+				end
+				if not bound and n >= 1 then
+					local leaf = string.gsub(leafOf(grows), "#$", "")
+					bound = settingFor(leaf) or false
+				end
+			end
+			R.probing = true
+			local after = stateOf(p)
+			local reached = after[grows]
+			e.many = { stat = grows, times = n, stopped = stopped, reached = reached }
+			if bound then
+				e.many.max, e.many.from = bound[1], bound[2]
+			elseif stopped and type(reached) == "number" then
+				for k, v in after do
+					if type(v) == "number" and v == reached - 1 and v >= 3 and has(leafOf(k), BOUND) and s.state[k] == v then
+						e.many.max, e.many.from = v, leafOf(k)
+					end
+				end
+			end
+		end
+		-- What wears off, and when.
+		local passing, promised = false, 0
+		local words = string.lower(e.text)
+		for _, w in e.says or {} do
+			words ..= " | " .. string.lower(w)
+		end
+		for _, pattern in PASSING do
+			passing = passing or string.find(words, pattern) ~= nil
+		end
+		for k in works do
+			passing = passing or string.sub(k, 1, 1) == "*" and k ~= "*Health"
+		end
+		if passing and stat then
+			for n, unit in string.gmatch(words, "(%d+)%s*(%a+)") do
+				n = tonumber(n)
+				if string.find(unit, "^s$") or string.find(unit, "^sec") then
+					promised = math.max(promised, n)
+				elseif string.find(unit, "^min") or unit == "m" then
+					promised = math.max(promised, n * 60)
+				end
+			end
+			local watched = math.min(math.max(promised * 1.5 + 5, 40), 400)
+			-- Timers of the earlier tries run out first.
+			advance(watched, 1 / 10)
+			from(s)
+			advance(0.7, 1 / 10)
+			local start = stateOf(p)
+			local d = use(a, tester)
+			local back, left = {}, {}
+			for k, v in d or {} do
+				local first = string.sub(k, 1, 1)
+				if not isPurse(k) and first ~= "^" and first ~= "+" and string.sub(k, -1) ~= "#" and k ~= "*Health" then
+					left[k] = true
+				end
+			end
+			if next(left) then
+				local passed = 0.4
+				while passed < watched and next(left) and not tester.left do
+					advance(0.5, 1 / 10)
+					passed += 0.5
+					local now = stateOf(p)
+					for k in left do
+						if now[k] == start[k] or not now[k] and not start[k] then
+							back[k], left[k] = passed, nil
+						end
+					end
+				end
+				local stays = {}
+				for k in left do
+					stays[k] = { start[k], stateOf(p)[k] }
+				end
+				e.lasts = { back = back, stays = stays, watched = watched, promised = promised }
+				-- Twice in a row: the second one must not make the first one last for good.
+				if next(back) and not tester.left then
+					from(s)
+					advance(0.7, 1 / 10)
+					local begun = stateOf(p)
+					use(a, tester)
+					advance(1.2, 1 / 10)
+					local twice = use(a, tester)
+					if not empty(twice) then
+						advance(watched * 2, 1 / 10)
+						local now = stateOf(p)
+						for k in back do
+							if now[k] ~= begun[k] and (now[k] or begun[k]) then
+								e.lasts.twice = e.lasts.twice or {}
+								e.lasts.twice[k] = { begun[k], now[k] }
+							end
+						end
+					end
+				end
+			end
+		end
+		-- Something that was sold or removed and is still in use.
+		for k, v in works do
+			if v[2] == nil and v[1] == true or v[2] == false and v[1] == true then
+				local leaf = string.match(k, "([^.]+)$")
+				from(s)
+				for path, now in s.state do
+					if type(now) == "string" and now ~= leaf and string.sub(path, 1, 1) == "~" then
+						row.slots = row.slots or {}
+						table.insert(row.slots, path)
+					end
+				end
+				for path, now in s.state do
+					if now == leaf and works[path] == nil then
+						e.still = { path, leaf }
+					end
+				end
+			end
+		end
+		-- A thing in the world that belongs to one player and works for another.
+		if a.x and a.kind ~= "button" and a.kind ~= "text" then
+			local owner = ownerOf(a.x)
+			if owner and owner ~= p then
+				e.foreign = true
+			elseif owner and other and not other.left and alive(other) then
+				from(s)
+				local guest = keep(other.player)
+				if base.rich then
+					set(other.player, isPurse, FULL)
+				end
+				advance(0.7, 1 / 10)
+				local b1, b2 = stateOf(p), stateOf(other.player)
+				a.run(other)
+				advance(0.4, 1 / 20)
+				local d1, d2 = without(settle(between(b1, stateOf(p))), drift), without(settle(between(b2, stateOf(other.player))), drift)
+				if not empty(d1) or not empty(d2) then
+					e.stranger = { mine = d1, theirs = d2 }
+				end
+				bring(other.player, guest)
+			end
+		end
+	end
+
+	-- A list of everything a player can do, with what it does.
+	doing("deeds", function()
+		local saved = lastSaved()
+		if not first.left then
+			R.leave(first)
+		end
+		advance(4, 1 / 20)
+		local before = lastSaved()
+		local keptUsed, keptAt = used, usedAt
+		used, usedAt = {}, {}
+		local tester = R.join("Tester", 7001)
+		mend = function()
+			R.probing, R.attacking, R.witness, R.acting = false, false, nil, false
+			count(false)
+			R.side = SERVER
+			used, usedAt = keptUsed, keptAt
+			if not tester.left then
+				R.leave(tester)
+			end
+			advance(4, 1 / 20)
+			restoreSaved(before)
+			first = R.join("Player1", 1001)
+			advance(6, 1 / 20)
+			restart(first)
+		end
+		advance(5, 1 / 20)
+		look()
+		report.deeds = deeds
+		if tester.left then
+			mend()
+			return
+		end
+		local p = tester.player
+		local other = second
+		local base = keep(p)
+		report.start = base.state
+		local rich = set(p, isPurse, FULL)
+		advance(0.2, 1 / 20)
+		base = keep(p)
+		base.rich = rich
+		local ranks = false
+		for k, v in base.state do
+			ranks = ranks or type(v) == "number" and isRank(k)
+		end
+		relook()
+		idles(report.measure or {})
+		idles({ cost = report.slow })
+		-- "Rope - 25 shells": what the controls ask for is money here, whatever it is called.
+		local asked = {}
+		for _, text in screen(tester) do
+			for word in string.gmatch(string.lower(text), "%d%s+(%a+)") do
+				word = if #word > 3 then string.gsub(word, "s$", "") else word
+				asked[word] = (asked[word] or 0) + 1
+			end
+		end
+		for k, v in base.state do
+			if type(v) == "number" and string.sub(k, 1, 12) == "leaderstats." and not isPurse(k) and not isRank(k) then
+				for word in wordsOf(leafOf(k)) do
+					if (asked[word] or 0) >= 2 then
+						PURSE[word] = true
+						report.purses = report.purses or {}
+						table.insert(report.purses, word)
+					end
+				end
+			end
+		end
+		if report.purses then
+			rich = set(p, isPurse, FULL)
+			advance(0.2, 1 / 20)
+			base = keep(p)
+			base.rich = rich
+		end
+		if other and not other.left then
+			report.shared = sharedBetween(p, other.player)
+		end
+		local list = firstUses(tester, other, options.actions or 45)
+		R.action = nil
+		if not tester.left then
+			local late = keep(p)
+			R.probing, R.attacking = true, true
+			-- What came with the shopping may pay by itself now.
+			for _ = 1, 12 do
+				quiet(p, 1, 1 / 10)
+			end
+			usualRates, usualWays = table.clone(rates), table.clone(ways)
+			local scenes = {}
+			for _, row in list do
+				row.e.first = without(row.e.first or {}, {})
+				if row.after and not empty(row.e.first) and #scenes < 30 then
+					table.insert(scenes, row.after)
+				end
+			end
+			for _, row in list do
+				if tester.left then
+					break
+				end
+				if row.live then
+					row.late = late
+					row.e.probed = true
+					probe(row, tester, other, base, ranks, scenes)
+				end
+			end
+			-- "x2 power" and "double wood": does whatever brings power or wood bring more afterwards?
+			for _, row in list do
+				local e = row.e
+				local text = string.lower(e.text or "")
+				local word = string.match(text, "x%s?%d%s+(%a+)") or string.match(text, "%d%s?x%s+(%a+)") or string.match(text, "double%s+(%a+)") or string.match(text, "triple%s+(%a+)")
+				local s = row.works
+				if not word or not s or tester.left or not row.live then
+					continue
+				end
+				bring(p, s)
+				advance(0.7, 1 / 10)
+				if empty(use(row.a, tester)) then
+					continue
+				end
+				local after = keep(p)
+				for _, source in list do
+					if source == row or not source.works or e.same or tester.left then
+						continue
+					end
+					local function raise(state)
+						bring(p, state)
+						-- Both with the hands that the source needs.
+						set(p, isPurse, FULL)
+						advance(0.7, 1 / 10)
+						local was = stateOf(p)
+						if not alive(tester) or not ready(source.a, tester) then
+							return nil
+						end
+						source.a.run(tester)
+						advance(0.4, 1 / 20)
+						for k, v in between(was, stateOf(p)) do
+							if wordsOf(leafOf(k))[word] and type(v[1] or 0) == "number" and type(v[2]) == "number" and v[2] > (v[1] or 0) then
+								return v[2] - (v[1] or 0)
+							end
+						end
+						return nil
+					end
+					local one = raise(s)
+					local two = one and raise(after)
+					if one and two then
+						if math.abs(one - two) < 1e-6 then
+							e.same = { word = word, by = one, source = source.e.name, text = source.e.text }
+						else
+							break
+						end
+					end
+				end
+			end
+			-- Something in use can be sold: use each thing first, then sell it.
+			for _, row in list do
+				local e = row.e
+				if e.still or not row.slots or tester.left then
+					continue
+				end
+				for k, v in e.base and not empty(e.base) and e.base or e.first or {} do
+					local leaf = v[1] == true and not v[2] and string.match(k, "([^.]+)$")
+					if not leaf then
+						continue
+					end
+					for _, user in list do
+						local slot
+						for path, c in user.e.first or {} do
+							slot = if c[2] == leaf and type(c[1]) == "string" then path else slot
+						end
+						if not slot then
+							for path, c in user.e.base or {} do
+								slot = if c[2] == leaf and type(c[1]) == "string" then path else slot
+							end
+						end
+						if slot and not e.still then
+							bring(p, row.from)
+							advance(0.7, 1 / 10)
+							use(user.a, tester)
+							if stateOf(p)[slot] == leaf then
+								advance(0.7, 1 / 10)
+								local sold = use(row.a, tester)
+								if not empty(sold) and stateOf(p)[slot] == leaf and sold[k] then
+									e.still = { slot, leaf }
+								end
+							end
+						end
+					end
+				end
+			end
+			-- What was paid for with money that is saved has to be there the next time.
+			if not tester.left and next(R.stores) then
+				bring(p, late)
+				advance(0.5, 1 / 10)
+				for _, row in list do
+					local e = row.e
+					if not tester.left and row.live and empty(e.base) and empty(e.first) and type(e.high) == "table" and next(e.high) then
+						set(p, known(late.state, isRank), 1000)
+						set(p, isPurse, FULL)
+						advance(0.7, 1 / 10)
+						use(row.a, tester)
+					end
+				end
+				local had = stateOf(p)
+				R.leave(tester)
+				advance(6, 1 / 20)
+				tester = R.join("Tester", 7001)
+				advance(6, 1 / 20)
+				relook()
+				if not tester.left then
+					local has = stateOf(tester.player)
+					local lost = {}
+					for k, v in had do
+						local root = string.match(k, "^~([^.]+)%.")
+						if root and type(v) == "number" and type(has[k]) == "number" and has[k] < v and has[k] == base.state[k] and not isPurse(k) then
+							lost[k] = { v, has[k] }
+						elseif root and type(has[k]) ~= type(v) and v ~= false and v ~= 0 and v ~= "" or root and v == true and has[k] == false then
+							lost[k] = { v, has[k] }
+						end
+					end
+					report.lost = { gone = lost, had = had, has = has }
+				end
+			end
+			R.probing, R.attacking = false, false
+		end
+		-- A place that is still taken by somebody who left runs out one day.
+		if not tester.left then
+			R.leave(tester)
+		end
+		advance(6, 1 / 20)
+		for _, x in R.descendants(R.service("Workspace"), SERVER) do
+			local q, key = whose(x)
+			if q and places[x] and not report.reserved then
+				local here = false
+				for _, c in R.clients do
+					here = here or c.player == q and not c.left
+				end
+				if not here then
+					report.reserved = { name = R.nameOf(x, SERVER), key = key }
+				end
+			end
+		end
+		mend()
+	end)
+
+	-- How long somebody was away can pay. A month of it shouldn't pay thirty times a day.
+	doing("away", function()
+		if first.left or not next(R.stores) then
+			return
+		end
+		R.leave(first)
+		advance(4, 1 / 20)
+		local saved, epoch = lastSaved(), R.epoch
+		mend = function()
+			for _, c in table.clone(R.clients) do
+				if not c.left and c.player and c.player.__p.UserId == 1001 then
+					R.leave(c)
+				end
+			end
+			advance(4, 1 / 20)
+			restoreSaved(saved)
+			first = { left = true }
+			back()
+			restart(first)
+		end
+		local function after(days)
+			restoreSaved(saved)
+			R.epoch = epoch + days * 86400
+			first = R.join("Player1", 1001)
+			advance(5, 1 / 20)
+			look()
+			local out = numbersOf(first.player)
+			R.leave(first)
+			advance(4, 1 / 20)
+			return out
+		end
+		local now, days, months = after(0), after(3), after(90)
+		for k, v in now do
+			local short, long = (days[k] or 0) - v, (months[k] or 0) - v
+			if short > 0 and long >= short * 15 and counts(k) then
+				report.away = { stat = k, three = short, ninety = long }
+				if string.sub(k, 1, 1) ~= "~" then
+					break
+				end
+			end
+		end
+		restoreSaved(saved)
+		first = R.join("Player1", 1001)
+		advance(6, 1 / 20)
+		restart(first)
+	end)
+
+	-- The same quiet seconds with two and six players: what grows faster than they do?
+	doing("crowd", function()
+		local guests, thin = {}, R.saving
+		R.saving = nil
+		report.crowd = {}
+		mend = function()
+			R.saving = thin
+			count(false)
+			for _, g in guests do
+				R.leave(g)
+			end
+			advance(4, 1 / 20)
+		end
+		local function here()
+			local n = 0
+			for _, c in R.clients do
+				n += if c.left then 0 else 1
+			end
+			return n
+		end
+		local function count2()
+			-- Frame events come at their full pace only while they are counted.
+			R.saving = nil
+			count(true)
+			local seconds, from = 0, host.now()
+			repeat
+				advance(0.2, 1 / 30)
+				seconds += 0.2
+			until seconds > 3.1 or seconds > 1 and host.now() - from > limit * 0.025
+			local cost, traffic = {}, {}
+			for key, c in R.cost do
+				if c.steps >= 20 * seconds then
+					cost[key] = { steps = c.steps, runs = c.runs, side = c.side, kind = c.kind, wait = c.wait }
+				end
+			end
+			for key, t in R.traffic do
+				if string.sub(key, 1, 5) == "down|" then
+					traffic[key] = t
+				end
+			end
+			count(false)
+			R.saving = thin
+			return { players = here(), seconds = seconds, cost = cost, traffic = traffic }
+		end
+		for _, want in { 2, 6 } do
+			while here() < want and #guests < 12 do
+				table.insert(guests, R.join("Crowd" .. #guests + 1, 8001 + #guests))
+				advance(0.2, 1 / 20)
+			end
+			advance(4, 1 / 20)
+			table.insert(report.crowd, count2())
+		end
+		-- With the first number of players again. What got slower by itself says nothing about players.
+		for i = #guests, 1, -1 do
+			R.leave(guests[i])
+			if here() <= report.crowd[1].players then
+				break
+			end
+		end
+		advance(4, 1 / 20)
+		table.insert(report.crowd, count2())
+		mend()
+	end)
+end
 doing("attack", function()
 	local remotes = openRemotes()
 	report.remotes = #remotes
@@ -2459,6 +4255,30 @@ for path in R.scriptAt do
 	end
 end
 report.wall = host.now() - began
+-- A change with nothing on one side would lose its place in a list.
+local function pairsIn(d)
+	local out = {}
+	for k, v in d do
+		out[k] = { from = v[1], to = v[2], about = v.about }
+	end
+	return out
+end
+if report.lost then
+	report.lost.gone = pairsIn(report.lost.gone)
+end
+for _, e in deeds do
+	for _, k in { "first", "other", "base", "world", "later", "poor", "varies", "plenty", "second", "fit", "full" } do
+		e[k] = e[k] and pairsIn(e[k])
+	end
+	e.high = if type(e.high) == "table" then pairsIn(e.high) else e.high
+	if e.stranger then
+		e.stranger = { mine = pairsIn(e.stranger.mine or {}), theirs = pairsIn(e.stranger.theirs or {}) }
+	end
+	if e.lasts then
+		e.lasts.stays = pairsIn(e.lasts.stays)
+		e.lasts.twice = e.lasts.twice and pairsIn(e.lasts.twice)
+	end
+end
 -- What can't be written as JSON stays out of the report.
 local function clean(v, depth)
 	if type(v) == "table" and not kind(v) and not isUnknown(v) then
@@ -2472,6 +4292,8 @@ local function clean(v, depth)
 		return out
 	elseif type(v) == "number" and v ~= v then
 		return "NaN"
+	elseif type(v) == "number" and math.abs(v) == math.huge then
+		return if v > 0 then 1e308 else -1e308
 	elseif type(v) == "string" or type(v) == "number" or type(v) == "boolean" then
 		return v
 	end

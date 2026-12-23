@@ -2,6 +2,7 @@
 // resolved scopes and only speaks when the code can't do what it says.
 import { visit } from "../luau/ast.js";
 import { CLASSES } from "../luau/classes.js";
+import { neverSlips } from "./never.js";
 const BUILTIN = new Set(`_G _VERSION assert buffer bit32 collectgarbage coroutine debug error gcinfo getfenv getmetatable ipairs loadstring math newproxy next os pairs pcall
 print rawequal rawget rawlen rawset require select setfenv setmetatable string table task tonumber tostring type typeof unpack utf8 vector xpcall
 delay Delay DebuggerManager elapsedTime ElapsedTime Enum game Game Instance LoadLibrary plugin PluginManager printidentity script settings shared spawn Spawn stats Stats
@@ -36,7 +37,7 @@ export function meant(word, options) {
     return undefined;
 }
 /** Same text means same value: no calls, functions or tables. */
-function plain(e) {
+export function plain(e) {
     switch (e.k) {
         case "name": return e.name;
         case "text": return e.mixed ? null : JSON.stringify(e.value);
@@ -486,6 +487,7 @@ export function findSlips(s, o) {
                 add({ kind: "window-too-big", name: `${w.x} x ${w.y}`, line: w.line });
                 break;
             }
+    neverSlips(s).forEach(add);
     const late = afterDestroy(s);
     if (late)
         add(late);

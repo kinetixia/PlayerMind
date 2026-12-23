@@ -350,3 +350,48 @@ test("a car that costs more and is slower", async () => {
   const cars = (muscle: string) => `return { Cars = { Hatch = { Price = 0, Speed = 60 }, Coupe = { Price = 800, Speed = 85 }, Muscle = { Price = 2500, ${muscle} } } }`;
   await pairs("economy/worse-for-more", { slower: cars("Speed = 80") }, { faster: cars("Speed = 90"), same: cars("Speed = 85"), special: cars("Speed = 80, Nitro = true") }, "src/shared/Config.luau");
 });
+
+test("conditions that can't be true, keys that can't be found and lists with a hole", async () => {
+  await pairs("logic/fixed-condition", {
+    night: "local t = game.Lighting.ClockTime\nif t > 18 and t < 6 then print(t) end",
+    either: "local function f(kind) if kind ~= 'Wood' or kind ~= 'Stone' then return end print(kind) end f('x')",
+    everything: "local function f(n) if n < 10 or n > 5 then return end print(n) end f(1)",
+  }, {
+    night: "local t = game.Lighting.ClockTime\nif t > 18 or t < 6 then print(t) end",
+    day: "local t = game.Lighting.ClockTime\nif t > 6 and t < 18 then print(t) end",
+    exact: "local function f(n) if n >= 5 and n <= 5 then print(n) end end f(5)",
+    two: "local function f(a, b) if a > 18 and b < 6 then print(a, b) end end f(1, 2)",
+    neither: "local function f(kind) if kind ~= 'Wood' and kind ~= 'Stone' then return end print(kind) end f('x')",
+  });
+  const codes = (keys: string, how: string, more = "") => `local CODES = { ${keys} }\n${more}\nlocal function redeem(code) return CODES[${how}] end\nprint(redeem("a"))`;
+  await pairs("logic/key-never-found", {
+    lower: codes("RELEASE = 100, SORRY = 50", "string.lower(code)"),
+    method: codes("release = 100", "code:upper()"),
+    brackets: codes("['New Year'] = 5", "code:lower()"),
+  }, {
+    upper: codes("RELEASE = 100", "string.upper(code)"),
+    some: codes("RELEASE = 100, sorry = 50", "code:lower()"),
+    digits: codes("['2026'] = 5", "code:lower()"),
+    later: codes("RELEASE = 100", "code:lower()", "CODES.extra = 5"),
+  });
+  const bag = (remove: string) => `local bags = {}\nlocal function add(player, item) local mine = bags[player] table.insert(mine, item) end\nlocal function drop(player, index) ${remove} end\nadd(1, 2) drop(1, 2)`;
+  await pairs("logic/hole-in-list", { hole: bag("bags[player][index] = nil"), alias: bag("local mine = bags[player] mine[index] = nil") }, {
+    remove: bag("table.remove(bags[player], index)"),
+    all: bag("bags[player] = nil"),
+    byName: "local on = {}\nlocal function add(c) table.insert(on, c) end\nlocal function drop(connectionKey) on[connectionKey] = nil end\nadd(1) drop('a')",
+    ring: "local last = {}\nlocal function add(n, v) table.insert(last, 1, v) last[n] = nil end\nadd(5, 1)",
+    clear: bag("for i = #bags[player], 1, -1 do bags[player][i] = nil end"),
+  });
+});
+
+test("one entry that sells the other way round, and a loop that one player ends", async () => {
+  const goods = (last: string) => `return {\n  Carrot = { seed = 10, sell = 16 },\n  Corn = { seed = 40, sell = 70 },\n  Pumpkin = { seed = 150, ${last} },\n}`;
+  await pairs("economy/one-sells-differently", { loss: goods("sell = 130"), gain: "return { A = { price = 10, sell = 5 }, B = { price = 20, sell = 10 }, C = { price = 30, sell = 60 } }" },
+    { fine: goods("sell = 260"), same: goods("sell = 150"), unknown: goods("sell = nil"), mixed: "return { A = { price = 10, sell = 5 }, B = { price = 20, sell = 30 }, C = { price = 30, sell = 20 }, D = { price = 3, sell = 9 } }" }, "src/shared/Config.luau");
+  const loop = (end: string, before = "farm.barn += 1") => `local farms = {}\ngame.Players.PlayerAdded:Connect(function(player) farms[player] = { barn = 0 } end)\ntask.spawn(function()\nwhile true do\ntask.wait(5)\nfor player, farm in farms do\nif farm.helper then\n${before}\n${end}\nend\nend\nend\nend)`;
+  await pairs("logic/loop-ends-for-all", { table: loop("return"), list: "while task.wait(1) do for _, p in game.Players:GetPlayers() do if p:GetAttribute('Won') then p:Kick() return end end end" }, {
+    break: loop("break"),
+    one: "local function watch(player) while true do task.wait(1) if not player.Parent then print(1) return end end end watch(1)",
+    round: "local function find() for _, p in game.Players:GetPlayers() do if p.Team then print(p) return end end end find()",
+  });
+});

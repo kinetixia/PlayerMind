@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.24.0_
+_Applies to version 0.25.0_
 
 playermind is local software. This policy explains what it touches and where data goes.
 
@@ -20,7 +20,7 @@ playermind is local software. This policy explains what it touches and where dat
 
 ## What playermind stores
 
-Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. `rehearsal.json` holds the result of the last simulated run: error messages, instance paths, script paths with line numbers, counts and saved test values. `watch-<session>.json` holds hashes of its problems, one file for each Claude session. The session is stored as a hash, and files older than a week are removed at the start of a new one. Both come from invented players, and nothing leaves your computer. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
+Inside `.playermind/` in your project: the index, incremental cache, findings, scan history, the rules you keep for your game, experiment runs, comparisons, memory facts and reports. It stores file paths, line numbers, content hashes and extracted facts (such as "Price = 50 at Config.luau:10"). It doesn't store copies of your scripts. `rehearsal.json` holds the result of the last simulated run: error messages, instance paths, script paths with line numbers, counts and saved test values. `watch-<session>.json` holds hashes of its problems, one file for each Claude session. The session is stored as a hash, and files older than a week are removed at the start of a new one. Both come from invented players, and nothing leaves your computer. Output from your own test commands is kept as a short tail, after credential-looking values have been redacted.
 
 When you approve your own test commands, playermind saves the project's folder path and a short hash of those commands in `trusted-tests.json` in your user config folder (`~/.config/playermind/` on macOS and Linux, `%APPDATA%\playermind\` on Windows). It contains nothing else.
 

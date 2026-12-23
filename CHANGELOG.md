@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.0
+
+The simulated player now tries out what every button really does, and you can write down the rules of your game. Update rocore to 0.14.0 at the same time.
+
+- **Every action is an experiment.** After the first use, the same button, prompt or pad is tried again with no money, with exactly its price, with one coin less, with a full bag, twice in a row, and until something stops it. The run notes what it took, what it gave and how long it lasted.
+- **What the game says is compared with what it does.** Reported are a price that differs from the text, a boost that is over too early or never, a purchase that is paid twice and helps once, goods that are sold and stay in the bag, a recipe that leaves one material, a limit that is passed by one, a level that is ignored, purchases that are missing after the next visit, and more.
+- **Your own rules.** Say "the sword costs 100" and Claude keeps it with `playermind_rules`. Every later run checks it. `playermind rules` lists them.
+- **Before and after.** `playermind rehearse actions` lists every action with its effect, `playermind rehearse changes` shows what your edits altered. Claude is told by itself when an edit changed how something works.
+- **Five new rules when reading code:** a range that is always true or never, a key that is written in another case, a hole left in a list, one item in a price list whose buying and selling price are the wrong way round, and a `return` for one player that ends the loop for everybody.
+- Fixed: labels with the same name hid each other, so many texts were never read. Two reports about different numbers could cancel each other. A list that was put back lost its parts, which caused a false "pays for every message".
+- Measured four times on new games, each before any tuning on it: **31 of 109 mistakes found, 0.24.0 found 19**, with 8 false alarms, which were removed afterwards. Two of three mistakes still go unnoticed, see [benchmarks](BENCHMARKS.md).
+- Tested without Roblox Studio.
+
 ## 0.24.0
 
 Short waits after an edit, a simulated player that misses less, and 39 new rules. Update rocore to 0.13.0 at the same time. Both names are written in lower case from now on.

@@ -9,7 +9,7 @@ import { readBinary, isBinary } from "../src/sim/binary.js";
 import { rehearse } from "../src/sim/index.js";
 import { judge, type Problem } from "../src/sim/judge.js";
 import { looseWorld, readWorld } from "../src/sim/place.js";
-import { runWorld, type Raw } from "../src/sim/run.js";
+import { runWorld, type Phase, type Raw } from "../src/sim/run.js";
 import { readXml } from "../src/sim/xml.js";
 import { REPO, write } from "./helpers.js";
 
@@ -217,7 +217,7 @@ test("the packed simulator is the one in sim/, and rocore carries the same", asy
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
   // Change it together with test/rehearse.test.mjs in rocore.
-  assert.equal(h.digest("hex").slice(0, 16), "0654d169e1f2d80f");
+  assert.equal(h.digest("hex").slice(0, 16), "92f2f411df496a11");
 });
 
 /** What a run of these scripts reports. */
@@ -443,10 +443,13 @@ thing("Palace", 20):Connect(function(player)
 	error("no palace yet")
 end)
 game.Players.PlayerRemoving:Connect(function(player) save(player) bags[player] = nil end)`;
-  const raw = await runWorld(looseWorld([{ path: "ServerScriptService.Main", side: "server", text }]));
-  assert.equal(raw.rich, true);
-  assert.match(said(raw), /no palace yet/);
-  assert.equal(raw.errors.find((e) => /no palace yet/.test(e.message))!.phase, "veteran");
+  const world = looseWorld([{ path: "ServerScriptService.Main", side: "server", text }]);
+  for (const phases of [undefined, ["play", "veteran"] as Phase[]]) {
+    const raw = await runWorld(world, phases ? { phases } : {});
+    assert.equal(raw.rich, true);
+    // The newcomer with a full purse sees it first. Without them the veteran still does.
+    assert.equal(raw.errors.find((e) => /no palace yet/.test(e.message))!.phase, phases ? "veteran" : "deeds");
+  }
 });
 
 test("a message that no script sends is tried too, also with the amount below zero", { concurrency: 3 }, async (t) => {

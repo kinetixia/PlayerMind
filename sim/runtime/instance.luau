@@ -401,6 +401,11 @@ function R.note(name, soft)
 end
 local LIMIT = 300
 function R.report(message, co, ctx)
+	-- A state that was put together to try something out proves nothing about the game.
+	if R.probing then
+		ctx.failed = true
+		return
+	end
 	message = if type(message) == "string" then message elseif R.isUnknown(message) then "?" elseif message == nil then "nil" else "Error object: " .. host.typeof(message)
 	local frames = {}
 	for level = 0, 60 do
@@ -445,6 +450,9 @@ function R.report(message, co, ctx)
 	}
 end
 function R.warn(message, place)
+	if R.probing then
+		return
+	end
 	local key = message .. (place or "")
 	local w = R.log.warnings[key]
 	if w then
@@ -964,6 +972,9 @@ local function put(self, name, value)
 	if old ~= value then
 		if R.measuring == true and side == SERVER then
 			R.replicates(self, name)
+		end
+		if R.witness and side == SERVER then
+			R.witness(self, name, old, value)
 		end
 		if self.__v then
 			-- The server's value replaces what clients had written over it.
@@ -1734,6 +1745,9 @@ function I.SetAttribute(s, name, v)
 	if old ~= v then
 		if R.measuring == true and side == SERVER then
 			R.replicates(s, "attribute " .. name)
+		end
+		if R.witness and side == SERVER then
+			R.witness(s, "@" .. name, old, v)
 		end
 		local scope = if side == SERVER then nil else side
 		emit(s, "AttributeChanged", scope, name)

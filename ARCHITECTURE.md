@@ -3,7 +3,7 @@
 ```
 Claude Code
  ├─ skills/                     8 slash commands + 1 background skill (lab-rules, with references/)
- └─ MCP: playermind (stdio)     dist/mcp/server.js, 33 tools (8 core, 20 studio, 4 initially in auto), no network listener
+ └─ MCP: playermind (stdio)     dist/mcp/server.js, 34 tools (9 core, 21 studio, 5 initially in auto), no network listener
         │
         ▼
    updates/                 original CLI or MCP launcher → verified runtime or fallback

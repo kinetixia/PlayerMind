@@ -2,7 +2,8 @@
 // every edit again. Only what an edit brought in is told, as fixed words and numbers.
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
-import { LABELS, rehearsal } from "../rehearse.js";
+import { LABELS, rehearsal, validActs } from "../rehearse.js";
+import { acts, shifts } from "../sim/deeds.js";
 import type { Known, Rehearsal } from "../sim/index.js";
 import type { Problem } from "../sim/judge.js";
 import type { ProjectIndex } from "../types.js";
@@ -26,6 +27,8 @@ interface Watch {
   serious?: string[];
   /** the game could not be played after the last edit, so the lists are from before it */
   unplayed?: boolean;
+  /** the changed actions that Claude was told about */
+  moved?: string;
   /** the last run ended before all its parts were done, and Claude was told */
   cut?: boolean;
 }
@@ -33,13 +36,16 @@ const OWN = ".playermind", OTHER = ".rocore";
 /** After an edit: long enough for a small game, short enough not to be in the way. */
 const GLANCE = 2_000;
 /** Sessions run side by side in one project, so each keeps its own file. */
-const FILE = /^watch(?:-[a-f0-9]{12})?\.json$/;
+const FILE = /^(?:watch(?:-[a-f0-9]{12})?|acts-[a-f0-9]{12})\.json$/;
+const actsOf = (id: string) => `acts-${id}.json`;
+/** What every action did before this session changed anything. */
+const saveActs = async (ws: Workspace, id: string, r: Rehearsal) => { const a = acts(r.raw); if (a) await writeJsonAtomic(ws.p(actsOf(id)), a, false); };
 const nameOf = (id: string) => `watch-${id}.json`;
 const keys = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 2000 && v.every((k) => typeof k === "string" && k.length <= 80);
 const load = (ws: Workspace, session: string) => loadId(ws, idOf(session));
 async function loadId(ws: Workspace, id: string): Promise<Watch | null> {
   const w = await readJson<Watch>(ws.p(nameOf(id)), 2_000_000).catch(() => null);
-  return w && w.version === 1 && w.session === id && keys(w.base) && keys(w.open) && typeof w.asked === "boolean" && Number.isSafeInteger(w.healed) && (w.serious === undefined || keys(w.serious)) ? w : null;
+  return w && w.version === 1 && w.session === id && keys(w.base) && keys(w.open) && typeof w.asked === "boolean" && Number.isSafeInteger(w.healed) && (w.serious === undefined || keys(w.serious)) && (w.moved === undefined || typeof w.moved === "string") ? w : null;
 }
 const save = (ws: Workspace, w: Watch) => writeJsonAtomic(ws.p(nameOf(w.session)), w, false);
 /** Forget sessions that ended long ago, and the shared file from before 0.20.1. */
@@ -71,13 +77,17 @@ export async function beforePlay(ws: Workspace, session: string): Promise<void> 
   const index = await readJson<ProjectIndex>(ws.p("index.json")).catch(() => null);
   // Scripts that live only in Studio are not what this edit changes.
   if (index?.studio) return;
-  const r = await rehearsal(ws, null, { seconds: 15, signal: AbortSignal.timeout(28_000) });
-  if (r) await save(ws, fresh(session, r.problems.map((p) => p.key)));
+  const r = await rehearsal(ws, null, { seconds: 20, signal: AbortSignal.timeout(28_000) });
+  if (!r) return;
+  await saveActs(ws, idOf(session), r);
+  await save(ws, fresh(session, r.problems.map((p) => p.key)));
 }
 /** The state before the first edit, played apart from the hook. */
 export async function baseline(ws: Workspace, job: Job, signal: AbortSignal) {
   const r = await rehearsal(ws, null, { world: job.world, seconds: 25, signal });
-  if (r) await save(ws, { ...fresh("", r.problems.map((p) => p.key)), session: job.session });
+  if (!r) return;
+  await saveActs(ws, job.session, r);
+  await save(ws, { ...fresh("", r.problems.map((p) => p.key)), session: job.session });
 }
 
 /** Before an edit, without waiting: remember what the game is like now, or look at the last edit's result. */
@@ -119,21 +129,21 @@ export async function catchUp(ws: Workspace, session: string): Promise<string | 
   if (o.open && !await settled(ws.root, OWN, OTHER, id, 28_000)) return "The game is still being played with the last edit, so nothing is known about its effect. Call playermind_rehearse before you report that it works.";
   const { text } = o.open ? await tell(ws, session, o, Math.max(5_000, 38_000 - (Date.now() - began))) : o;
   await owe(ws.root, OWN, id, { files: [], open: false, ...(o.told ? { told: true } : {}) });
-  return text && /New since|cut short|could not be played/.test(text) ? text : undefined;
+  return text && /New since|cut short|could not be played|something else than|be reached any more/.test(text) ? text : undefined;
 }
 
 const stops = (p: Problem) => (p.certainty === "sure" || p.kind === "error" && p.certainty === "likely") && (p.severity === "critical" || p.severity === "high");
 /** A phase that was cut off can't show that its problems are gone. */
 const whole = (r: Rehearsal) => !cutAt(r.raw) && !r.raw.broken;
 
-const PARTS: Record<string, string> = { start: "the start", join: "joining", play: "the first tries", measure: "the measurement", wait: "waiting", again: "playing on", second: "the second player", respawn: "dying", return: "coming back", outage: "the data store failure", early: "a purchase while loading", cycles: "players who come and go", attack: "the changed remote messages", comeback: "coming back once more", close: "the shutdown" };
+const PARTS: Record<string, string> = { start: "the start", join: "joining", play: "the first tries", measure: "the measurement", wait: "waiting", again: "playing on", second: "the second player", respawn: "dying", return: "coming back", outage: "the data store failure", early: "a purchase while loading", deeds: "trying every action from known states", away: "coming back after weeks", crowd: "several players at once", cycles: "players who come and go", attack: "the changed remote messages", comeback: "coming back once more", close: "the shutdown" };
 export async function afterPlay(ws: Workspace, session: string, edited: string | string[], limit = 28_000): Promise<string | undefined> {
   const files = typeof edited === "string" ? [edited] : edited, by = (t: { file: string }) => files.includes(t.file);
   if (!await on(ws)) return;
   const index = await readJson<ProjectIndex>(ws.p("index.json")).catch(() => null);
   if (index?.studio) return;
   let w = await load(ws, session), r: Rehearsal | null;
-  try { r = await rehearsal(ws, index, { seconds: 15, signal: AbortSignal.timeout(limit) }); }
+  try { r = await rehearsal(ws, index, { seconds: 20, signal: AbortSignal.timeout(limit) }); }
   catch {
     // Nothing was seen, which is not the same as nothing being wrong.
     if (!w || w.unplayed) return;
@@ -165,8 +175,13 @@ export async function afterPlay(ws: Workspace, session: string, edited: string |
   // What comes after the cut was not checked at all, and silence would sound like a pass.
   const part = cutAt(r.raw);
   const cut = part ? `The run was cut short during ${PARTS[part] ?? "one part"}, because the game is heavy, so not everything was checked. playermind_rehearse gives it more time.` : undefined;
-  const note = cut && !w.cut ? ` ${cut}` : "";
-  await save(ws, { ...w, cut: !!cut, open: open.slice(0, 2000), serious: serious.slice(0, 2000), healed, unplayed: false, asked: w.asked && !news.length });
+  // Prices, effects and limits that are different now. Only whoever made the edit knows which of them were meant.
+  const start = validActs(await readJson<unknown>(ws.p(actsOf(w.session)), 1_000_000).catch(() => null)), after = acts(r.raw);
+  const list = start && after && whole(r) ? shifts(start, after) : [], moved = list.length ? sha256(JSON.stringify(list)).slice(0, 16) : "";
+  const n = (what: string) => list.filter((s) => s.what === what).length;
+  const told = list.length && moved !== w.moved ? ` ${[n("changed") ? `${n("changed")} action${n("changed") === 1 ? " does" : "s do"} something else than at the start of this session` : "", n("new") ? `${n("new")} ${n("new") === 1 ? "is" : "are"} new` : "", n("gone") ? `${n("gone")} can't be reached any more` : ""].filter(Boolean).join(", ")}. playermind_rehearse with show changes lists before and after. Check that each one was meant.` : "";
+  const note = told + (cut && !w.cut ? ` ${cut}` : "");
+  await save(ws, { ...w, cut: !!cut, moved, open: open.slice(0, 2000), serious: serious.slice(0, 2000), healed, unplayed: false, asked: w.asked && !news.length });
   if (news.length) {
     const lines = news.slice(0, 5).map((p) => {
       const at = p.trace.find(by);

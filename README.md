@@ -108,7 +108,7 @@ You only need these when you want to be sure.
 | `/playermind:economy` | Prices that are off |
 | `/playermind:security` | Can a client cheat |
 | `/playermind:experiment` | Can a new player finish |
-| `/playermind:play rehearse` | What breaks, without Studio |
+| `/playermind:play rehearse` | What breaks and what every button does, without Studio |
 | `/playermind:play` | An agent plays in Studio |
 | `/playermind:senses` | Easy to see and hear |
 

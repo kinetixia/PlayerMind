@@ -701,7 +701,7 @@ export class Engine {
     async played(index) {
         if ((await this.ws.config()).rehearsal === "off")
             return [];
-        const r = await rehearsal(this.ws, index, this.waits ? { seconds: 15 } : { saved: true }).catch(() => null);
+        const r = await rehearsal(this.ws, index, this.waits ? { seconds: 20 } : { saved: true }).catch(() => null);
         return r?.problems ?? [];
     }
     async frictionFindings(snapshot, loaded) {

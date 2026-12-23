@@ -2,7 +2,7 @@
 name: play
 description: Play the game. A rehearsal runs its code in seconds without Studio and finds script errors, exploits, lost saves and leaks. Rule-based agents play it in a Roblox Studio playtest to check that a tutorial, purchase, stage, area or interaction works, or that remotes withstand malformed values. Use when the creator wants a real playtest, a bug reproduced or two code versions compared.
 argument-hint: "[rehearse | scenario or goal] [agent]"
-allowed-tools: [mcp__plugin_playermind_playermind__playermind_rehearse, mcp__plugin_playermind_playermind__playermind_play, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_init]
+allowed-tools: [mcp__plugin_playermind_playermind__playermind_rehearse, mcp__plugin_playermind_playermind__playermind_rules, mcp__plugin_playermind_playermind__playermind_play, mcp__plugin_playermind_playermind__playermind_studio, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_init]
 ---
 
 # Gameplay agents

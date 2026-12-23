@@ -8,6 +8,71 @@ export interface Frame { 0: string; 1: number; 2: string }
 export interface Cost { steps: number; runs: number; most: number; kind?: string; side: string; first: number; last: number;
   /** the line a loop waits on */
   wait?: string }
+export type Scalar = number | string | boolean;
+/** One value before and after. A missing side means that it wasn't there. */
+export interface Change { from?: Scalar; to?: Scalar; /** as much came in by itself in the same time */ about?: number }
+export type Changes = Record<string, Change>;
+export interface DeedWork { server: number; client: number; made: number; sent: number; bytes: number; saves: number; at?: Record<string, string> }
+/**
+ * One action of the game. The names of values: leaderstats.Coins is what players see, ~profiles.Coins a table of
+ * the server, @Name an attribute, *Name the humanoid, +Name a tool, ^Name the seconds until a moment, Name# a count.
+ */
+export interface Deed {
+  kind: string; name: string; at: string; text: string;
+  /** the server code that answers */
+  server?: string;
+  asks?: string[];
+  first?: Changes; other?: Changes; world?: Changes; says?: Record<string, string>;
+  work?: DeedWork;
+  kicked?: boolean; probed?: boolean; gone?: boolean; unsent?: boolean;
+  /** used by a newcomer with a full purse */
+  base?: Changes;
+  /** only after everything else had been used */
+  later?: Changes;
+  /** one more of the same right after the first */
+  second?: Changes;
+  /** belongs to another player and still works */
+  foreign?: boolean;
+  /** only when every counter of the player was high */
+  plenty?: Changes;
+  /** a switch that goes back when it is used twice */
+  returns?: boolean;
+  /** only without money, only with a high level. `false`: a high level is refused */
+  poor?: Changes; high?: Changes | false;
+  /** the second try from the same state, when it came out differently */
+  varies?: Changes;
+  /** works with exactly the price, and with one less */
+  exact?: boolean; short?: boolean;
+  /** takes no money but is refused without any */
+  needs?: boolean;
+  gate?: { stat: string; says: number; early: boolean; exact: boolean; /** gave the prize twice in a row, with the counter untouched */ again?: boolean };
+  /** what it does with just the material it uses up, when it gave nothing before */
+  fit?: Changes;
+  /** what it takes from a player who has a thousand of everything, when it gives nothing then */
+  full?: Changes;
+  /** what it gives was already there in full */
+  sated?: boolean;
+  /** a material it needs, and that one less was enough */
+  lacks?: [string, number];
+  /** a name that was put into use → whether the player has it anywhere else */
+  holds?: Record<string, boolean>;
+  /** text that names the old value: where, the text, the new value */
+  stale?: [string, string, string];
+  /** what it pays with two and with twenty in stock, and how many it takes */
+  sale?: { stat: string; two: number; usedTwo: number; twenty: number; usedTwenty: number };
+  /** a name that is in a list twice after the second use */
+  double?: string;
+  /** a promised multiplier, and an action that brings the same with and without it */
+  same?: { word: string; by: number; source: string; text: string };
+  /** the words on it right before the second use */
+  text2?: string;
+  many?: { stat: string; times: number; stopped: boolean; reached?: Scalar; max?: number; from?: string };
+  lasts?: { back: Record<string, number>; stays: Changes; watched: number; promised: number; twice?: Changes };
+  still?: [string, string];
+  /** what happened when another player used a thing that belongs to this one */
+  stranger?: { mine: Changes; theirs: Changes };
+}
+export interface Crowd { players: number; seconds: number; cost: Record<string, { steps: number; runs: number; side: string; kind?: string; wait?: string }>; traffic: Record<string, { calls: number; bytes: number; class: string }> }
 export interface Raw {
   phases: { name: string; seconds: number; wall: number; stopped?: boolean; /** ended before all of it was done, so that later parts got their turn */ cut?: boolean }[];
   timeout?: string;
@@ -34,7 +99,7 @@ export interface Raw {
   fresh?: Record<string, number>;
   back?: { had: Record<string, number>; has: Record<string, number>; before: Record<string, number>; saved: number; /** saves before the player was back */ leaving?: number; ever: number; stores: boolean;
     /** amounts that came out of the save */ proof?: Record<string, true>; /** the whole save could be read */ clear?: boolean;
-    /** what the server's own table held at that moment, where the leaderboard shows a copy of it */ behind?: Record<string, number> };
+    /** what the server's own table held at that moment, where the leaderboard shows a copy of it */ behind?: Record<string, number>; /** came back whole and went down by itself */ fine?: Record<string, boolean> };
   /** leaderboard numbers that stayed behind the number they copy */
   stale?: Record<string, { action: { kind: string; name: string; at?: string }; shown: number; real: number }>;
   /** texts that show another amount than the player has, seconds after joining */
@@ -71,6 +136,24 @@ export interface Raw {
   closed?: { stat: string; saved: number; handlers: number; at?: string; waited: number };
   tags?: { asked: Record<string, string>; present: string[] };
   remotes?: number;
+  /** what every action does, tried by a newcomer with a full purse and then from known states */
+  deeds?: Deed[];
+  /** what that newcomer had after joining */
+  start?: Record<string, number | string | boolean>;
+  /** a place in the world that still names its owner after that player left */
+  reserved?: { name: string; key: string };
+  /** words for money that only this game's controls use */
+  purses?: string[];
+  /** tables that two newcomers have together */
+  shared?: string[];
+  /** what a player who bought everything had before leaving and after coming back */
+  lost?: { gone: Changes; had: Record<string, Scalar>; has: Record<string, Scalar> };
+  /** things of one name in one place of the world, "place|name", during the run */
+  census?: { phase: string; at: number; many: Record<string, number> }[];
+  /** what three and ninety days away paid */
+  away?: { stat: string; three: number; ninety: number };
+  /** the same quiet seconds with more and more players */
+  crowd?: Crowd[];
   moreToTry?: boolean;
   /** "wrong name|class" → the closest name that exists */
   hints: Record<string, string>;
@@ -81,7 +164,7 @@ export interface Raw {
   never: string[];
   time: number; wall: number; prints: number;
 }
-export type Phase = "play" | "measure" | "wait" | "again" | "twice" | "early" | "second" | "respawn" | "return" | "outage" | "veteran" | "traces" | "comeback" | "attack" | "cycles" | "close";
+export type Phase = "play" | "measure" | "wait" | "again" | "twice" | "early" | "second" | "respawn" | "return" | "outage" | "veteran" | "traces" | "comeback" | "deeds" | "away" | "crowd" | "attack" | "cycles" | "close";
 export interface RunOptions {
   phases?: Phase[];
   /** real seconds the whole run may take */
@@ -95,7 +178,7 @@ export interface RunOptions {
 }
 
 /** An empty Luau table can arrive as a list. */
-const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes", "proof"];
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes", "proof", "first", "other", "base", "later", "poor", "plenty", "second", "high", "varies", "world", "says", "stays", "twice", "back", "mine", "theirs", "start", "fit", "full", "gone", "many", "fine", "holds"];
 const revive = (key: string, v: unknown) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
 const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed", "untried", "paid"] as const;
 
@@ -119,6 +202,7 @@ export async function runWorld(world: World, o: RunOptions = {}): Promise<Raw> {
     if (!answer.report) throw new Error(answer.error ?? "The simulator returned nothing.");
     const raw = JSON.parse(answer.report, revive) as Raw;
     for (const k of lists) if (!Array.isArray(raw[k])) (raw as unknown as Record<string, unknown>)[k] = [];
+    for (const k of ["deeds", "crowd", "shared", "census", "purses"] as const) if (raw[k] !== undefined && !Array.isArray(raw[k])) delete raw[k];
     if (raw.outage) for (const k of ["writes", "kept"] as const) if (!Array.isArray(raw.outage[k])) raw.outage[k] = [];
     return raw;
   } finally {

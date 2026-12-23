@@ -2,10 +2,11 @@
 // Two rules keep this honest. A thread that met something the project doesn't contain can't
 // prove anything. And what the simulator only approximates is never called certain.
 import { createHash } from "node:crypto";
+import { contradictions } from "./deeds.js";
 const WHEN = {
     start: "when the server starts", join: "when a player joins", play: "while a player tries the game", measure: "while a player stands still",
     wait: "after two minutes in the game", again: "while a player keeps playing", second: "with a second player in the server", respawn: "after the player dies", return: "when the player leaves and comes back",
-    outage: "while Roblox's data stores are down", cycles: "when players join and leave", twice: "while a new player tries one thing after the other", veteran: "while a rich player plays", traces: "while a player plays and leaves", comeback: "when the player comes back", early: "when a purchase arrives while the player is loading", attack: "when a remote message arrives", close: "when the server shuts down",
+    outage: "while Roblox's data stores are down", cycles: "when players join and leave", twice: "while a new player tries one thing after the other", veteran: "while a rich player plays", traces: "while a player plays and leaves", comeback: "when the player comes back", early: "when a purchase arrives while the player is loading", deeds: "while a player with a full purse uses everything", away: "when a player comes back after weeks", crowd: "with six players in the server", attack: "when a remote message arrives", close: "when the server shuts down",
 };
 const names = { button: "pressing", text: "typing in", prompt: "using", click: "clicking", touch: "touching", tool: "using", action: "using the action", key: "pressing", chat: "saying", purchase: "buying product", receipt: "buying product" };
 const short = (s) => s.replace(/^Players\.[^.]+\.(PlayerGui|Backpack|Character)\./, "");
@@ -73,6 +74,25 @@ function advice(message, hint) {
     return "Read this line with the message above.";
 }
 const NAMED = /is not a valid member of|Unable to assign property|Unable to create an Instance/;
+/** The name of a limit with this value in the script that the place is in: local MAX_UNITS = 8. */
+const limitIn = (world) => (where, n) => {
+    const text = where && sources(world).get(where.slice(0, where.lastIndexOf(":")));
+    for (const line of text || []) {
+        const m = /^\s*(?:local\s+)?([\w.]*(?:max|limit|cap(?:acity)?)[\w]*)\s*(?::\s*number\s*)?=\s*(\d+)\s*(?:--.*)?$/i.exec(line);
+        if (m && Number(m[2]) === n)
+            return m[1];
+    }
+    return undefined;
+};
+/** The limit that carries the name of a number: MAX_ENERGY for Energy. */
+const maximumOf = (world) => (where, name) => {
+    const text = where && sources(world).get(where.slice(0, where.lastIndexOf(":"))), want = name.toLowerCase().replace(/[^a-z]/g, "");
+    const found = (text || []).flatMap((line) => {
+        const m = /^\s*(?:local\s+)?(\w+)\s*(?::\s*number\s*)?=\s*(\d+)\s*(?:--.*)?$/.exec(line), bare = m?.[1].toLowerCase().replace(/[^a-z]/g, "");
+        return m && want && (bare === "max" + want || bare === want + "max") ? [{ name: m[1], n: Number(m[2]) }] : [];
+    });
+    return found.length === 1 ? found[0] : undefined;
+};
 export function judge(raw, world) {
     const out = [], early = new Set();
     const text = (script) => sources(world).get(script);
@@ -173,8 +193,11 @@ export function judge(raw, world) {
             severity: "critical", certainty: "sure",
         });
     }
+    // What is refused without money isn't free, even when a prize is higher than the price.
+    const priced = new Set((raw.deeds ?? []).filter((d) => d.needs || Object.values(d.base ?? {}).some((c) => typeof c.from === "number" && typeof c.to === "number" && c.to < c.from)).flatMap((d) => d.asks ?? []));
     for (const x of raw.spam)
-        add({ kind: "spam", id: `${x.remote} ${x.stat}`, side: "server", at: place(x.at), title: `${short(x.remote)} pays for every message, however fast they come`, detail: `One message gave ${quote(x.one)} ${label(x.stat)}. Thirty at once gave ${quote(x.thirty)}.`, fix: "Remember when each player was last paid with os.clock() and ignore messages that come too soon.", severity: "medium", certainty: "sure" });
+        if (!priced.has(x.remote))
+            add({ kind: "spam", id: `${x.remote} ${x.stat}`, side: "server", at: place(x.at), title: `${short(x.remote)} pays for every message, however fast they come`, detail: `One message gave ${quote(x.one)} ${label(x.stat)}. Thirty at once gave ${quote(x.thirty)}.`, fix: "Remember when each player was last paid with os.clock() and ignore messages that come too soon.", severity: "medium", certainty: "sure" });
     // Something the project doesn't have can still be in the place. A neighbour with almost the same name makes that unlikely.
     for (const [full, where] of Object.entries(raw.missing)) {
         const cut = full.lastIndexOf("."), name = full.slice(cut + 1), twin = cut > 0 ? closest(name, [...childrenOf(world, full.slice(0, cut)), ...(Array.isArray(raw.near?.[full]) ? raw.near[full] : [])]) : undefined;
@@ -249,7 +272,7 @@ export function judge(raw, world) {
         // comes back is proof. A number that starts at zero again can also belong to one round only.
         // Money of one round starts over too, and a timer that pays right after joining makes it look like an
         // old amount. So the amount has to be in the save, unless the save is packed and can't be read.
-        const fell = Object.keys(b.before).filter((k) => owned(k) && b.has[k] !== undefined && b.before[k] > b.has[k]);
+        const fell = Object.keys(b.before).filter((k) => owned(k) && !b.fine?.[k] && b.has[k] !== undefined && b.before[k] > b.has[k]);
         const proof = (k) => b.proof?.[k] === true;
         const saved = (k) => proof(k) || b.clear === false && k.startsWith("leaderstats.") && b.has[k] > 0 && b.has[k] !== raw.fresh?.[k];
         const older = fell.find(proof) ?? fell.find(saved), k = older ?? (late && !b.saved ? fell.find((x) => x.startsWith("leaderstats.")) : undefined);
@@ -261,10 +284,10 @@ export function judge(raw, world) {
             add({ kind: "not-saved", id: "", side: "server", title: `What happened to ${label(stale)} since the last save is lost when a player leaves`, detail: `The player left with ${quote(b.before[stale])} ${label(stale)} and came back with ${quote(b.has[stale])}, an amount from an earlier save. Nothing was saved when the player left.`, fix, severity: "critical", certainty: missing ? "possible" : "likely" });
         // A save of the minute that comes later belongs to somebody else: this player is gone.
         else if (late) {
-            const gone = Object.keys(b.had).filter((k) => k.startsWith("leaderstats.") && b.had[k] - (b.has[k] ?? 0) >= 4000);
+            const gone = Object.keys(b.had).filter((k) => (k.startsWith("leaderstats.") || b.ever > 0 && b.proof?.[k]) && b.had[k] - (b.has[k] ?? 0) >= 4000);
             const changedByPlay = raw.actions.some((a) => a.changed && gone.some((k) => a.changed[k]));
             if (gone.length)
-                add({ kind: "not-saved", id: "", side: "server", title: `${gone.map(label).join(" and ")} ${gone.length > 1 ? "are" : "is"} lost when a player leaves`, detail: `The player left with ${quote(b.had[gone[0]])} ${label(gone[0])} and came back with ${quote(b.has[gone[0]] ?? 0)}. The game opened a data store, but nothing was saved when the player left.`, fix, severity: "critical", certainty: b.ever === 0 && changedByPlay && !missing ? "sure" : "possible" });
+                add({ kind: "not-saved", id: "", side: "server", title: `${gone.map(label).join(" and ")} ${gone.length > 1 ? "are" : "is"} lost when a player leaves`, detail: `The player left with ${quote(b.had[gone[0]])} ${label(gone[0])} and came back with ${quote(b.has[gone[0]] ?? 0)}. The game opened a data store, but nothing was saved when the player left.`, fix, severity: "critical", certainty: b.ever === 0 && changedByPlay && !missing ? "sure" : gone.some((k) => b.proof?.[k]) && !missing ? "likely" : "possible" });
         }
     }
     for (const [set, word, per] of [["respawn", "respawn", "each time a player dies"], ["visit", "visit", "for every player who came and left"]]) {
@@ -310,6 +333,18 @@ export function judge(raw, world) {
                 add({ kind: "leak", id: what + " round", side: side(key.slice(0, bar)), at: spot, title: `${more} more ${noun} stay behind each time the player does the same things again`, detail: `${n.join(", ")} after ${n.length} rounds of playing. ${key.startsWith("client") ? "The player's game" : "The server"} gets slower the longer it runs.`,
                     fix: what === "instances" ? "Destroy what is no longer needed, for example with Debris:AddItem, or use the old ones again. If the game builds these on purpose, set a limit." : what === "waiting" ? "Let the loop end when its job is done." : "Disconnect the connection when its job is done, or connect once outside this function.", severity: more >= 20 || what !== "instances" ? "medium" : "low", certainty: "likely" });
             }
+    const absent = Object.keys(raw.missing).length;
+    for (const { where, ...p } of contradictions(raw, closest, limitIn(world), maximumOf(world))) {
+        // Two reports about one cause: the run that got below zero, and the experiment that shows why.
+        if (p.kind === "wrong-way" || p.kind === "unpaid")
+            for (const x of out.filter((x) => x.kind === "below-zero" && (!p.paid || x.title.toLowerCase().startsWith(p.paid.toLowerCase() + " "))))
+                out.splice(out.indexOf(x), 1);
+        if (p.kind === "below-zero")
+            for (const x of out.filter((x) => x.kind === "below-zero" && x.title.startsWith(p.id + " ")))
+                out.splice(out.indexOf(x), 1);
+        const { paid: _, ...rest } = p;
+        add({ ...rest, side: "server", ...(where ? { at: place(where) } : {}), certainty: absent && p.certainty === "sure" ? "likely" : p.certainty });
+    }
     // When a server script fell over at the start, everything that waits for it is a result, not a cause.
     if (out.some((p) => p.side === "server" && p.certainty === "sure" && (p.kind === "syntax" || p.kind === "error" && early.has(p.key))))
         for (const p of out)

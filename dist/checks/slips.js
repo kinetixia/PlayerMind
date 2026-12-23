@@ -8,6 +8,7 @@ const RULE = {
     "exact-price": "logic/exact-price-refused", "record-not-kept": "logic/record-not-kept", "gui-vanishes": "ui/gone-after-death", "made-without-limit": "integrity/objects-without-limit", "leavers-stay": "logic/round-waits-for-leavers", "no-character": "logic/loop-needs-character", "field-not-saved": "data/field-not-saved",
     "never-marked": "integrity/code-never-used-up", "same-one-twice": "integrity/same-item-twice", "entry-again": "integrity/equipped-again", "paid-refused": "logic/paid-then-refused", "saved-anyway": "data/failed-save-forgotten", "shared-lists": "data/new-players-share-lists", "stage-goes-back": "logic/checkpoint-goes-back",
     "in-list-twice": "logic/player-in-list-twice", "paid-overwritten": "logic/paid-and-overwritten", "day-too-short": "logic/daily-wait-too-short", "paid-for-asking": "integrity/paid-for-asking", "touch-stacks": "logic/touch-stacks", "notice-stays": "ui/notices-pile-up", "never-cleared": "logic/paid-again-next-round", "relay-without-limit": "integrity/broadcast-without-limit", "place-without-prize": "logic/more-places-than-prizes", "worse-for-more": "economy/worse-for-more",
+    "fixed-range": "logic/fixed-condition", "key-case": "logic/key-never-found", "list-hole": "logic/hole-in-list", "sold-at-loss": "economy/one-sells-differently", "loop-ends": "logic/loop-ends-for-all",
 };
 export const SLIP_LIMITS = {
     "logic/undefined-name": "Reported when a local with this name is declared further down, or when it is the only unknown name in the file and nearly matches a local. Other unknown names stay quiet, because module loaders can inject them.",
@@ -160,6 +161,27 @@ export function slipText(s) {
         case "worse-for-more": return { ...base, category: "confusing-economy", severity: "medium", title: `${s.name} costs more than ${s.hint} and is worse`,
             evidence: `On line ${s.line} ${s.name} has a higher price than ${s.hint} on line ${s.other}, and none of its numbers is better. Whoever saves up for it is disappointed.`,
             fix: `Give ${s.name} a better number or a lower price.` };
+        case "fixed-range": {
+            const never = s.hint.startsWith("and"), parts = s.hint.split(" ");
+            return { ...base, severity: "high", title: `This condition is always ${never ? "false" : "true"} (${s.name})`,
+                evidence: parts[1] === "~=" ? `Line ${s.line} asks whether ${s.name} is not the one thing or not the other. It can't be both at once, so one of the two is always true.` : `Line ${s.line} asks for ${s.name} ${parts[1]} ${parts[2]} ${parts[0]} ${parts[3]} ${parts[4]}. ${never ? "No number is both" : "Every number is one of the two"}.`,
+                fix: never ? "For a range that goes over the end, such as from 18 to 6 o'clock, write \"or\" instead of \"and\"." : "Write \"and\" instead of \"or\"." };
+        }
+        case "key-case": return { ...base, severity: "high", title: `Nothing is ever found in ${s.name}`,
+            evidence: `Line ${s.line} turns the text into ${s.hint === "lower" ? "lower" : "upper"} case first, but every key of ${s.name} on line ${s.other} has ${s.hint === "lower" ? "capital" : "small"} letters. No text can match.`,
+            fix: `Use string.${s.hint === "lower" ? "upper" : "lower"}, or write the keys in ${s.hint === "lower" ? "lower" : "upper"} case.` };
+        case "list-hole": return { ...base, severity: "medium", title: `Removing an entry leaves a hole in ${s.name}`,
+            evidence: `${s.name} is filled with table.insert, and line ${s.line} sets entry ${s.hint} to nil. The entries behind it don't move up, so #${s.name} and loops can stop at the hole.`,
+            fix: `Use table.remove(${s.name}, ${s.hint}).` };
+        case "sold-at-loss": {
+            const [buy, sell] = s.hint.split(" ").map(Number);
+            return { ...base, category: "confusing-economy", severity: sell > buy ? "high" : "medium", title: sell > buy ? `${s.name} sells for more than it costs` : `${s.name} sells for less than it costs`,
+                evidence: `On line ${s.line} ${s.name} costs ${buy} and sells for ${sell}. For everything else in this list it is the other way round.`,
+                fix: sell > buy ? "Lower the selling price, or players buy and sell it over and over." : "Raise the selling price, or nobody has a reason to buy it." };
+        }
+        case "loop-ends": return { ...base, severity: "high", title: "One player's turn ends this loop for everybody",
+            evidence: `Line ${s.line} returns from inside a loop over the players. That ends the endless loop from line ${s.other} too, so nothing in it ever runs again.`,
+            fix: "Use break to stop only the inner loop, or continue for the next player." };
         case "never-marked": return { ...base, category: "integrity", severity: "high", title: `The same reward can be taken again and again (${s.name})`,
             evidence: `Line ${s.line} stops when the entry is already in ${s.name}, but nothing in this file ever writes one into it. So the check never says no, and every request pays.`,
             fix: `Write it down before paying: ${s.name}[...] = true. Save ${s.name} with the player's data.` };

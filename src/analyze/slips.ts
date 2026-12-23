@@ -2,12 +2,14 @@
 // resolved scopes and only speaks when the code can't do what it says.
 import { visit, type Expr, type Fn, type Script, type Stat, type Variable } from "../luau/ast.js";
 import { CLASSES } from "../luau/classes.js";
+import { neverSlips } from "./never.js";
 
 export type SlipKind = "undefined-name" | "lost-assignment" | "dead-fallback" | "fixed-comparison" | "same-check-twice" | "unknown-class" | "layout-order-ignored" | "stale-character" | "window-too-big" | "player-table" | "loaded-not-saved" | "save-key-name" | "owner-unchecked" | "shared-template" | "after-destroy" | "shared-cooldown"
   | "late-join" | "memory-cooldown" | "votes-again" | "placed-by-client" | "saved-as-sent" | "touch-pays" | "granted-anyway" | "join-unprotected" | "trade-unchecked" | "paid-first" | "timer-cut-short" | "past-the-last" | "text-too-early"
   | "exact-price" | "record-not-kept" | "gui-vanishes" | "made-without-limit" | "leavers-stay" | "no-character" | "field-not-saved"
   | "never-marked" | "same-one-twice" | "entry-again" | "paid-refused" | "saved-anyway" | "shared-lists" | "stage-goes-back"
-  | "in-list-twice" | "paid-overwritten" | "day-too-short" | "paid-for-asking" | "touch-stacks" | "notice-stays" | "never-cleared" | "relay-without-limit" | "place-without-prize" | "worse-for-more";
+  | "in-list-twice" | "paid-overwritten" | "day-too-short" | "paid-for-asking" | "touch-stacks" | "notice-stays" | "never-cleared" | "relay-without-limit" | "place-without-prize" | "worse-for-more"
+  | "fixed-range" | "key-case" | "list-hole" | "sold-at-loss" | "loop-ends";
 export interface Slip { kind: SlipKind; name: string; line: number; /** the line this one conflicts with */ other?: number; hint?: string }
 
 const BUILTIN = new Set(`_G _VERSION assert buffer bit32 collectgarbage coroutine debug error gcinfo getfenv getmetatable ipairs loadstring math newproxy next os pairs pcall
@@ -40,7 +42,7 @@ export function meant(word: string, options: Iterable<string>): string | undefin
   return undefined;
 }
 /** Same text means same value: no calls, functions or tables. */
-function plain(e: Expr): string | null {
+export function plain(e: Expr): string | null {
   switch (e.k) {
     case "name": return e.name;
     case "text": return e.mixed ? null : JSON.stringify(e.value);
@@ -339,6 +341,7 @@ export function findSlips(s: Script, o: { client: boolean; server: boolean; pers
   // size beyond a large phone (932 x 430) is cut off on all of them.
   if (o.client && !fitted) for (const w of windows) if ((w.x > 932 && w.y > 200) || (w.y > 430 && w.x > 200)) { add({ kind: "window-too-big", name: `${w.x} x ${w.y}`, line: w.line }); break; }
 
+  neverSlips(s).forEach(add);
   const late = afterDestroy(s);
   if (late) add(late);
   if (o.server) {

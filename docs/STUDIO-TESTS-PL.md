@@ -1,6 +1,6 @@
 # Testy w prawdziwym Roblox Studio
 
-Te scenariusze sprawdzają playermind 0.24.0 i rocore 0.13.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
+Te scenariusze sprawdzają playermind 0.25.0 i rocore 0.14.0 w Studio. Cały zestaw zajmuje około godziny. Możesz go zrobić po kawałku albo wysłać komuś, kto ma Studio.
 
 > [!IMPORTANT]
 > Połączenie ze Studio zostało na razie sprawdzone tylko na symulacji i w oficjalnym interpreterze Luau. Dopóki ktoś nie przejdzie tych kroków, traktuj je jako niepotwierdzone w prawdziwym Studio.
@@ -160,6 +160,8 @@ Tu porównujemy symulowany przebieg z prawdziwym Studio.
 4. Zapisz, które błędy się powtórzyły, a których Studio nie pokazuje.
 5. Zagraj w Studio pięć minut. Zapisz czerwone błędy z **Output**, których próba nie znalazła.
 6. Jeśli masz rocore, wpisz `/rocore:profile rehearse`. Porównaj najbardziej zajęte miejsca z **MicroProfilerem** albo **Script Profilerem**.
+
+7. Wpisz `playermind rehearse actions`. Użyj w Studio pięciu przycisków z tej listy i sprawdź, czy zabierają i dają to samo.
 
 ## Co odesłać
 

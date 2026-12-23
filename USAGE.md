@@ -414,6 +414,8 @@ The agents were tested against a simulated game and the official Luau runtime. T
 
 ```sh
 playermind rehearse                       # the Rojo project or saved place in this folder
+playermind rehearse actions               # every button, prompt and pad with what it does
+playermind rehearse changes               # what the edits of this session altered
 playermind rehearse --place Game.rbxl     # another place file
 playermind rehearse --full                # also what may only come from missing parts
 playermind rehearse --fresh               # run again although nothing changed
@@ -421,10 +423,23 @@ playermind rehearse --fresh               # run again although nothing changed
 
 - **What the player does.** Joins, presses buttons, types, uses prompts, tools and pads, buys products, waits two minutes, does it all again for up to twelve rounds, meets a second player, dies, leaves and comes back. Then the data stores fail for a while, changed remote messages arrive, and guests come and go. If time is left, it collects each reward several times in a row and plays once with a lot of money. At the end the server shuts down.
 - **What it finds.** Script errors with their call chain, waits that never end, calls without an answer, saves that wipe or lose progress, purchases that pay twice or never, a save that can never work, remotes that give away money, purchases nobody pays for, rewards without a limit, rewards that pay again for the same thing, things of a player that stay after leaving, saves a closing server cuts off, names that are one letter off, and connections or loops that stay behind.
+- **What every action does.** Each button, prompt and pad is used once and then tried again from known states: without money, with exactly its price, with one less, with a full bag, twice in a row, and until something stops it. What comes out is compared with the text on the button. A price, a duration or an amount that differs is reported, and so is a purchase that gives nothing, never ends or is gone at the next visit.
 - **How sure it is.** `certain` means that nothing outside the project was involved. `likely` means that the script also uses something the project doesn't contain. `check first` rests on a stand-in for such a thing. It is hidden unless you use `--full` and never becomes a finding in the report.
 - **What it reads.** A Rojo project, a saved `.rbxl`, `.rbxlx`, `.rbxm` or `.rbxmx`, or scripts read from the open Studio place. A place next to the project adds the map. In Studio use **File > Save to File**.
 - **By itself.** The game is played once before the first edit of a session and again after every edit. Claude hears only what the edits brought in, and is asked once before it finishes when something serious is left. Reports and the release gate use the same run. Turn it off with `"rehearsal": "off"` in `.playermind/config.json`.
 - **Limits.** Physics, animation, rendering and path finding are only roughly there. HTTP requests, teleports and other places don't exist. The run lists the lines that never ran. The command exits with 3 when a certain high or critical problem is left.
+
+### Rules of your own game
+
+No tool can know that your sword should cost 100. Tell Claude, for example "the sword always costs 100 coins" or "the potion lasts 30 seconds". Claude keeps it with `playermind_rules`, and every later run checks it. When an edit breaks a rule, Claude is told with the next edit or before it finishes.
+
+```sh
+playermind rules                          # the rules and whether the last run kept them
+playermind rules keep "Sword: 100 coins"  # hold this action as it works now
+playermind rules remove ID
+```
+
+A rule that no run could check is called unclear, never kept. The command exits with 3 when a rule is broken.
 
 The game's code runs in the official Luau VM compiled to WebAssembly. It has a clock and its own memory, and no files, network or processes. See [Security](SECURITY.md).
 

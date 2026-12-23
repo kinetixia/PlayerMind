@@ -122,8 +122,8 @@ export function coverage(raw) {
     }
     return { percent: total ? Math.round(hit / total * 100) : 0, hit, total, dark: [...new Set([...dark, ...raw.never])] };
 }
-const LONG = { second: "the second player", respawn: "dying", return: "leaving and coming back", outage: "the data store failure", cycles: "players who come and go", early: "a purchase while loading", attack: "the changed remote messages" };
-const said = { join: "joined", play: "tried everything in reach", wait: "waited", again: "kept playing", second: "met a second player", respawn: "died and came back", return: "left and returned", outage: "lived through a data store failure", early: "bought something while still loading", attack: "sent changed remote messages", close: "saw the server close" };
+const LONG = { second: "the second player", respawn: "dying", return: "leaving and coming back", outage: "the data store failure", cycles: "players who come and go", early: "a purchase while loading", deeds: "trying every action from known states", crowd: "several players at once", attack: "the changed remote messages" };
+const said = { join: "joined", play: "tried everything in reach", wait: "waited", again: "kept playing", second: "met a second player", respawn: "died and came back", return: "left and returned", outage: "lived through a data store failure", early: "bought something while still loading", deeds: "tried every action rich, poor and with exactly enough", crowd: "stood in a server with six players", attack: "sent changed remote messages", close: "saw the server close" };
 export const tried = (raw) => raw.actions.filter((a) => !a.round).length;
 /** What the simulated player did, in one sentence. */
 export function story(raw) {

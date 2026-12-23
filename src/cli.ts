@@ -17,7 +17,7 @@ import { opAutopilot } from "./autopilot/index.js";
 import { opGate } from "./gate.js";
 import { opStudio, STUDIO_ACTIONS } from "./studio/ops.js";
 import { opPlay, PLAY_ACTIONS } from "./play/ops.js";
-import { opRehearse } from "./rehearse.js";
+import { opRehearse, opRules } from "./rehearse.js";
 import type { Problem } from "./sim/judge.js";
 import { session } from "./studio/project.js";
 import { DEVICES, type Device } from "./experiments/playtest.js";
@@ -44,7 +44,8 @@ Usage: playermind <command> [options]   (run inside your Roblox project, or pass
   experiment <journey> <profile> [--level auto|A|B|C] [--set key=value]... [--allow-exec] [--fresh]
           [--device desktop|phone|tablet|gamepad] [--players 1..8]   setup of a level C run
   studio [detect|analyze|observe RUN] [--studio NAME|ID]   find the open place, analyse it from memory, record live facts
-  rehearse [--place FILE] [--full] [--fresh]   run the game's real code without Studio: errors, exploits, lost saves (exit 3 on a certain high problem)
+  rules [list | keep ACTION | remove ID]   the creator's own rules and whether the last run kept them (exit 3 on a broken one)
+  rehearse [actions | changes] [--place FILE] [--full] [--fresh]   run the game's real code without Studio: errors, exploits, lost saves (exit 3 on a certain high problem)
   play [scenarios|run|report|list|compare|clear]   agents that play a Studio playtest
           run SCENARIO | --goal FILE.json | --session ID  [--agent A] [--seed S] [--repeat 1..5] [--max-actions N] [--max-minutes N]
           [--studio NAME|ID] [--allow-published] [--confirm CODE]   without --confirm it only shows what would happen
@@ -143,9 +144,16 @@ export async function main(argv: string[]): Promise<number> {
         break;
       }
       case "rehearse": {
-        if (rest.length || Object.keys(args.flags).some((k) => !["root", "json", "place", "full", "fresh"].includes(k))) throw new Error("Use rehearse [--place FILE] [--full] [--fresh] [--json].");
+        const [show] = rest;
+        if (rest.length > 1 || show !== undefined && show !== "actions" && show !== "changes" || Object.keys(args.flags).some((k) => !["root", "json", "place", "full", "fresh"].includes(k))) throw new Error("Use rehearse [actions | changes] [--place FILE] [--full] [--fresh] [--json].");
         const place = str(args, "place");
-        res = await opRehearse(root, { full: !!args.flags.full, fresh: !!args.flags.fresh, ...(place ? { place } : {}) });
+        res = await opRehearse(root, { ...(show ? { show } : {}), full: !!args.flags.full, fresh: !!args.flags.fresh, ...(place ? { place } : {}) });
+        break;
+      }
+      case "rules": {
+        const [action = "list", what] = rest;
+        if (!["list", "keep", "remove"].includes(action) || (action === "list" ? rest.length > 1 : rest.length !== 2) || Object.keys(args.flags).some((k) => !["root", "json"].includes(k))) throw new Error("Use rules [list | keep ACTION | remove ID] [--json].");
+        res = await opRules(root, { action: action as "list" | "keep" | "remove", ...(action === "remove" ? { id: what! } : {}), ...(action === "keep" ? { rule: { action: what } } : {}) });
         break;
       }
       case "play": {
@@ -338,6 +346,7 @@ export async function main(argv: string[]): Promise<number> {
     return 1;
   }
   process.stdout.write((args.flags.json ? JSON.stringify(res.data ?? null, null, 2) : stripControl(res.text)) + "\n");
+  if (cmd === "rules") return (res.data as { rules: { status?: string }[] }).rules.some((r) => r.status === "broken") ? 3 : 0;
   if (cmd === "rehearse") return (res.data as { problems: Problem[] }).problems.some((p) => p.certainty === "sure" && (p.severity === "critical" || p.severity === "high")) ? 3 : 0;
   return cmd === "gate" && (res.data as { decision: string }).decision === "HOLD" ? 3 : 0;
 }

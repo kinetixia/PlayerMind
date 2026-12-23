@@ -2,7 +2,7 @@
 import { Worker } from "node:worker_threads";
 import { redact } from "../util/redact.js";
 /** An empty Luau table can arrive as a list. */
-const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes", "proof"];
+const tables = ["cost", "slow", "calls", "traffic", "samples", "connections", "waiting", "instances", "hints", "missing", "approx", "lines", "had", "has", "before", "asked", "writes", "changed", "again", "other", "left", "near", "changes", "proof", "first", "other", "base", "later", "poor", "plenty", "second", "high", "varies", "world", "says", "stays", "twice", "back", "mine", "theirs", "start", "fit", "full", "gone", "many", "fine", "holds"];
 const revive = (key, v) => typeof v === "string" ? redact(v) : Array.isArray(v) && !v.length && tables.includes(key) ? {} : v;
 const lists = ["errors", "warnings", "stuck", "actions", "exploits", "spam", "snapshots", "phases", "never", "missed", "untried", "paid"];
 export async function runWorld(world, o = {}) {
@@ -28,6 +28,9 @@ export async function runWorld(world, o = {}) {
         for (const k of lists)
             if (!Array.isArray(raw[k]))
                 raw[k] = [];
+        for (const k of ["deeds", "crowd", "shared", "census", "purses"])
+            if (raw[k] !== undefined && !Array.isArray(raw[k]))
+                delete raw[k];
         if (raw.outage)
             for (const k of ["writes", "kept"])
                 if (!Array.isArray(raw.outage[k]))
