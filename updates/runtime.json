@@ -1,17 +1,17 @@
 {
   "format": 1,
   "name": "playermind",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "files": [
     {
       "path": ".claude-plugin/marketplace.json",
       "bytes": 498,
-      "sha256": "a050207f46306acfe605a99795f03bfaa74d98fb50aef4f9c67afaf40937babe"
+      "sha256": "8b641171fba67515252bde90ac6bef56253aff1598f321ecec73fc5aec330f2f"
     },
     {
       "path": ".claude-plugin/plugin.json",
       "bytes": 667,
-      "sha256": "2a818f845706ff49974518b9f0b80911a6974d1dc0b3a69439306baba40ff6bf"
+      "sha256": "3949675b03b7be45e4a82606d13632c54a47747df22c2fea187a56e7d82985a7"
     },
     {
       "path": "LICENSE",
@@ -105,8 +105,8 @@
     },
     {
       "path": "dist/autopilot/hook.js",
-      "bytes": 8695,
-      "sha256": "c7c8e636275e2b2e70b5a0a7744ba7958c98a5e56597be584a02b9b0c0641149"
+      "bytes": 8693,
+      "sha256": "c24e8b8fed5659ab6bcffcc1bd593b093e9a3ce882ecfa857511eba752ee64d5"
     },
     {
       "path": "dist/autopilot/index.js",
@@ -255,8 +255,8 @@
     },
     {
       "path": "dist/mcp/server.js",
-      "bytes": 12361,
-      "sha256": "fe0c1b0f00d09ab111ffd2d81a56f5bd8bf1757f6840cefa187a6834d89b92c9"
+      "bytes": 12885,
+      "sha256": "0eb9b96383c70465ea1a830dc2c0de9196c0dd19d6d115a5e5d46383c7c7fd01"
     },
     {
       "path": "dist/mcp/tools.js",
@@ -579,6 +579,11 @@
       "sha256": "97781bdcb59bd069ab68e697a1ce71a3cf9577a498a8b9b3b359617bf15be366"
     },
     {
+      "path": "dist/util/other-game.js",
+      "bytes": 2533,
+      "sha256": "9ed4cf49043e5575db8fc34fc43b2e3af433c1329b502c5e28ea2d972e888253"
+    },
+    {
       "path": "dist/util/redact.js",
       "bytes": 3811,
       "sha256": "d98dd50973f442d8910ca7a8a06611e159fee344cb01d62fc7150271056658da"
@@ -591,7 +596,7 @@
     {
       "path": "dist/version.js",
       "bytes": 129,
-      "sha256": "b6c4f75a77f7b3be7e49a44d83f4cb55006efbf7ec9f5e6d66ffd182c33fd0fe"
+      "sha256": "1464c3c0eaea485417376b6bb6da153bdf82a00fab7f820938d87e9e6941008c"
     },
     {
       "path": "dist/workspace.js",
@@ -601,7 +606,7 @@
     {
       "path": "package.json",
       "bytes": 1140,
-      "sha256": "ef97ca2f0e9bb311537f53d5a3f8fde433c78a6cd019bc43a504ab97a6a89699"
+      "sha256": "5293a318535ae0b3cdad55db4988cfda613f40fe768b9c6b4a6789839f96b3ed"
     },
     {
       "path": "skills/autopilot/SKILL.md",
@@ -610,8 +615,8 @@
     },
     {
       "path": "skills/economy/SKILL.md",
-      "bytes": 2164,
-      "sha256": "7388ce53d3ed75a25ae24e6694d37c3c29aaba3b82bd921e50fa0ac409c54b87"
+      "bytes": 2175,
+      "sha256": "46430baeda7ca8ac55f81de9445453791c92fbf5407d97f813dfbf8fa7f4c34b"
     },
     {
       "path": "skills/economy/references/agents.md",
@@ -630,8 +635,8 @@
     },
     {
       "path": "skills/experiment/SKILL.md",
-      "bytes": 2675,
-      "sha256": "4077e1e3f57df682012f7447b98ea497fa5a7bf4c7d704307fc60fbf575fd2c1"
+      "bytes": 2692,
+      "sha256": "f055c37f30eacd1098d4a5d8eab90eba380af58ceeebdd6e48b73afd937f0204"
     },
     {
       "path": "skills/experiment/references/compare.md",
@@ -675,8 +680,8 @@
     },
     {
       "path": "skills/play/SKILL.md",
-      "bytes": 3655,
-      "sha256": "a637d6764f22e08c5524c40ea3092c14afd85eb750a9fc22ab4efb2c81000996"
+      "bytes": 3660,
+      "sha256": "18a9f411aa6011c1dd13e1cbdf6be64a97657d1d5363950003cdd60bad2b4aff"
     },
     {
       "path": "skills/play/references/rehearse.md",
@@ -740,8 +745,8 @@
     },
     {
       "path": "skills/verify/SKILL.md",
-      "bytes": 1676,
-      "sha256": "dac5fa0eda19341ab27b0cc1248527c4667abded9bf2bc2ae9daada032c071b4"
+      "bytes": 1693,
+      "sha256": "c57744dc40faf3ed7815999b71dfc4282c47c03d43bf7180eb800f8b6e559c0e"
     },
     {
       "path": "skills/verify/references/gate.md",

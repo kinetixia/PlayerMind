@@ -8,6 +8,7 @@ import { launch, type Updates } from "../updates/manager.js";
 import { stripControl } from "../util/redact.js";
 import * as path from "node:path";
 import { TOOLS, validate, setUpdateManager } from "./tools.js";
+import { notHere, otherGame } from "../util/other-game.js";
 import { ENGINE_VERSION } from "../version.js";
 
 const MAX_MESSAGE_CHARS = 4_000_000;
@@ -82,12 +83,13 @@ export async function handle(req: Request, root: string, signal?: AbortSignal, s
   if (id === null) return fail(-32600, "invalid request id");
   switch (req.method) {
     case "initialize": {
+      const other = await otherGame(root);
       const asked = typeof req.params?.protocolVersion === "string" ? req.params.protocolVersion : SUPPORTED_VERSIONS[0]!;
       return ok({
         protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
         capabilities: { tools: { listChanged: process.env.PLAYERMIND_TOOLS === "auto" } },
         serverInfo: { name: "playermind", title: "Roblox playermind", version: ENGINE_VERSION },
-        instructions: (process.env.PLAYERMIND_TOOLS === "auto"
+        instructions: other ? notHere("playermind", other) : (process.env.PLAYERMIND_TOOLS === "auto"
           ? "Use playermind_autopilot for Roblox changes. Refresh tools after list_changed. Use focus live for Studio tools, all for every tool. "
           : "") + "Roblox. A code, B model, tests or rehearsal, C Studio. Use rehearse to run the game without Studio, query for evidence. Profiles are synthetic. Only observed Studio runs are live.",
       });
@@ -97,8 +99,11 @@ export async function handle(req: Request, root: string, signal?: AbortSignal, s
       return null;
     case "ping":
       return ok({});
-    case "tools/list":
-      return ok({ tools: catalog(undefined, session).map(({ run: _run, title: _title, ...t }) => t) });
+    case "tools/list": {
+      const other = await otherGame(root);
+      // One tool is left, so that a question about playermind still gets an answer.
+      return ok({ tools: catalog(undefined, session).filter((t) => !other || t.name === "playermind_status").map(({ run: _run, title: _title, ...t }) => t) });
+    }
     case "tools/call": {
       const name = req.params?.name;
       const rawArgs = req.params?.arguments === undefined ? {} : req.params.arguments;
@@ -107,6 +112,8 @@ export async function handle(req: Request, root: string, signal?: AbortSignal, s
       const tool = catalog(undefined, session).find((t) => t.name === name);
       if (!tool) return fail(-32602, `unknown tool: ${String(name)}`);
       if (!boundedArguments(args)) return fail(-32602, "arguments exceed size or depth limits");
+      const other = await otherGame(root);
+      if (other) return ok({ content: [{ type: "text", text: notHere("playermind", other) }] });
       const errors = validate(tool.inputSchema, args);
       if (errors.length) return ok({ content: [{ type: "text", text: stripControl(`Invalid arguments: ${errors.slice(0, 8).join("; ")}`).slice(0, 1500) }], isError: true });
       try {

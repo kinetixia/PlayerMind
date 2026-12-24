@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Applies to version 0.26.0_
+_Applies to version 0.27.0_
 
 playermind is local software. This policy explains what it touches and where data goes.
 

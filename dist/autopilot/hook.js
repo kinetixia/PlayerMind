@@ -38,7 +38,7 @@ function subject(file, project) {
         return;
     const rel = path.relative(project, absolute).split(path.sep).join("/");
     const settings = /^\.playermind\/(config\.json|profiles\/[^/]+\.json)$/.test(rel);
-    // Folders with a dot belong to tools, such as the map data in .streetsmith.
+    // Folders with a dot belong to tools, such as the map data in .cobblecat.
     if (!settings && rel.split("/").some((part, i, all) => ALWAYS_SKIP_DIRS.has(part) || part.startsWith(".") && i < all.length - 1))
         return;
     if (!settings && !["luau", "test", "rojo-project", "roblox-xml", "config"].includes(classify(rel, true) ?? "")

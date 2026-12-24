@@ -1,6 +1,6 @@
 ---
 name: verify
-description: After a change, recheck findings and rerun stale results to show what was resolved, what is new and how metrics moved. Also shows what an update touches before it ships, compares earlier scans and checks a release candidate.
+description: After a change to a Roblox game, recheck findings and rerun stale results to show what was resolved, what is new and how metrics moved. Also shows what an update touches before it ships, compares earlier scans and checks a release candidate.
 argument-hint: "[impact|history|gate] [--allow-exec]"
 ---
 

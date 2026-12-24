@@ -1,6 +1,6 @@
 ---
 name: economy
-description: Economy balance calculated from the game's config. Time to progress per player profile, payback per upgrade, useless upgrades, sell-back loops, drop odds and free-to-play vs paid. Also purchase forecasts, rule-based players that go through the economy, and reports from a CSV with retention or drop-off.
+description: Economy balance of a Roblox game, calculated from its config. Time to progress per player profile, payback per upgrade, useless upgrades, sell-back loops, drop odds and free-to-play vs paid. Also purchase forecasts, rule-based players that go through the economy, and reports from a CSV with retention or drop-off.
 argument-hint: "[forecast|agents|metrics]"
 allowed-tools: [mcp__plugin_playermind_playermind__playermind_economy, mcp__plugin_playermind_playermind__playermind_compare, mcp__plugin_playermind_playermind__playermind_query, mcp__plugin_playermind_playermind__playermind_forecast, mcp__plugin_playermind_playermind__playermind_agents, mcp__plugin_playermind_playermind__playermind_experiment, mcp__plugin_playermind_playermind__playermind_metrics, mcp__plugin_playermind_playermind__playermind_journeys]
 ---

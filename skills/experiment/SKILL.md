@@ -1,6 +1,6 @@
 ---
 name: experiment
-description: Test a player journey for a profile at the highest level that is genuinely available (static, deterministic, or a live Roblox Studio playtest). Also proposes journeys, previews many at once, compares two designs or versions, and lists where different players would get stuck.
+description: Test a player journey in a Roblox game for a profile at the highest level that is genuinely available (static, deterministic, or a live Roblox Studio playtest). Also proposes journeys, previews many at once, compares two designs or versions, and lists where different players would get stuck.
 argument-hint: "<journey-id> <profile-id> [--level A|B|C] [--device desktop|phone|tablet|gamepad] [--players N] [--full] [--set key=value] | journeys | compare | matrix | swarm"
 ---
 
