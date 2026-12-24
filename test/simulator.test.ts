@@ -217,7 +217,7 @@ test("the packed simulator is the one in sim/, and rocore carries the same", asy
   for (const dir of ["sim", "sim/native", "sim/runtime", "src/sim"]) for (const f of (await fs.readdir(path.join(REPO, dir), { withFileTypes: true })).filter((x) => x.isFile()).sort((a, b) => a.name < b.name ? -1 : 1))
     h.update(f.name).update(await fs.readFile(path.join(REPO, dir, f.name)));
   // Change it together with test/rehearse.test.mjs in rocore.
-  assert.equal(h.digest("hex").slice(0, 16), "92f2f411df496a11");
+  assert.equal(h.digest("hex").slice(0, 16), "96b51d052f8ea3f9");
 });
 
 /** What a run of these scripts reports. */

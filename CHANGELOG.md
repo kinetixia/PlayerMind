@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.0
+
+Works together with oops, stunttux and streetsmith. Tried in Claude Code with all of them installed. Update rocore to 0.15.0 at the same time.
+
+- **An undo with [oops](https://github.com/kinetixia/oops) is checked like an edit.** The game is played again with the files that were put back. Before, an undo that brought an exploit back went unnoticed.
+- **City maps from [streetsmith](https://github.com/kinetixia/streetsmith).** A map with 43,000 objects is read once per check and no longer up to three times. Such a map still makes an edit about 5 seconds slower with both plugins.
+- Edits in folders that belong to tools, such as `.streetsmith`, no longer start a check of the game.
+- Tested without Roblox Studio.
+
 ## 0.25.0
 
 The simulated player now tries out what every button really does, and you can write down the rules of your game. Update rocore to 0.14.0 at the same time.

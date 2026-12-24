@@ -1,6 +1,7 @@
 // Put the whole place together: a Rojo project, a saved place file, or both.
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
+import { deserialize, serialize } from "node:v8";
 import { IgnoreMatcher } from "../util/ignore.js";
 import { SENSITIVE_PATTERNS } from "../util/redact.js";
 import { isInside, readFileNoFollow } from "../util/fsSafe.js";
@@ -12,9 +13,19 @@ const SERVICES = ["Workspace", "Players", "Lighting", "ReplicatedFirst", "Replic
 const denied = new IgnoreMatcher().addPatterns(SENSITIVE_PATTERNS);
 const SKIP = new Set([".git", "node_modules", ".playermind", ".rocore", ".vscode", ".idea"]);
 const MAX_FILE = 200_000_000, MAX_SCRIPT = 2_000_000, MAX_FILES = 30_000;
+/** One hook looks at the game several times, and reading a city map takes a second. The last big file is kept, packed, because its nodes get changed afterwards. */
+let last;
+const BIG = 1_000_000;
 export async function readPlaceFile(file) {
+    const st = await fs.lstat(file, { bigint: true }).catch(() => null);
+    const key = st && st.size >= BIG ? [file, st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join("|") : "";
+    if (key && last?.key === key)
+        return deserialize(last.packed);
     const b = await readFileNoFollow(file, MAX_FILE);
-    return isBinary(b) ? readBinary(b) : readXml(b.toString("utf8"));
+    const place = isBinary(b) ? readBinary(b) : readXml(b.toString("utf8"));
+    if (key)
+        last = { key, packed: serialize(place) };
+    return place;
 }
 /** Values as Rojo writes them: plain, or wrapped in their type. */
 function plain(v) {

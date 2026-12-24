@@ -110,9 +110,9 @@ const tell = async (ws: Workspace, session: string, o: { files: string[]; text?:
   return text ? { text } : {};
 };
 /** After an edit: start a run, wait a moment, and say what is known by then. */
-export async function afterPlaySoon(ws: Workspace, session: string, file: string, entry: string): Promise<{ text?: string | undefined; waiting: boolean } | undefined> {
+export async function afterPlaySoon(ws: Workspace, session: string, edited: string[], entry: string): Promise<{ text?: string | undefined; waiting: boolean } | undefined> {
   if (!await on(ws) || (await readJson<ProjectIndex>(ws.p("index.json")).catch(() => null))?.studio) return;
-  const id = idOf(session), o = await owed(ws.root, OWN, id), files = [...new Set([...o.files, file])];
+  const id = idOf(session), o = await owed(ws.root, OWN, id), files = [...new Set([...o.files, ...edited])];
   await request(entry, ws.root, OWN, OTHER, "after", id);
   if (await settled(ws.root, OWN, OTHER, id, GLANCE)) {
     const now = await tell(ws, session, { ...o, files });

@@ -149,6 +149,8 @@ Add a word after the command, or just ask about it.
 
 rocore checks how fast the game runs. With both plugins installed, a live run measures frame timing while Claude plays the journey, and both results land in one record. Without Studio they share one simulated run after each edit: playermind says what broke, rocore says what got heavier. A slow shop then shows up as a slow shop, next to the step where the player opened it. Each plugin also works alone.
 
+Both also get along with the other Kinetixia plugins. A change taken back with [oops](https://github.com/kinetixia/oops) is checked like an edit, and maps from [streetsmith](https://github.com/kinetixia/streetsmith) are read as part of the game.
+
 **[Open rocore](https://github.com/kinetixia/rocore)**
 
 ## Documentation

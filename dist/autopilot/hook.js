@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInside, readTextInside } from "../util/fsSafe.js";
 import { ALWAYS_SKIP_DIRS } from "../util/redact.js";
+import { UNDO, undone } from "../util/undone.js";
 import { classify } from "../scan/scanner.js";
 import { Workspace } from "../workspace.js";
 import { studioAvailable } from "../studio/project.js";
@@ -20,18 +21,25 @@ async function ready(project) {
     await ws.assertSafe();
     return await ws.isInitialized() ? ws : null;
 }
-/** The project path of an edited file that belongs to the game, and whether it is a playermind setting. */
-function subject(event, project) {
+/** What an edit changed in the game, or what an undo put back. */
+function subjects(event, project) {
     const e = event;
-    const file = e.tool_input?.file_path;
-    if (typeof e.tool_name !== "string" || !["Edit", "Write", "MultiEdit"].includes(e.tool_name) || typeof file !== "string" || !file || file.length > 4096 || file.includes("\0"))
+    if (typeof e.tool_name !== "string")
+        return [];
+    const files = ["Edit", "Write", "MultiEdit"].includes(e.tool_name) ? [e.tool_input?.file_path] : undone(e, project);
+    return files.map((file) => subject(file, project)).filter((s) => s !== undefined);
+}
+/** The project path of a changed file that belongs to the game, and whether it is a playermind setting. */
+function subject(file, project) {
+    if (typeof file !== "string" || !file || file.length > 4096 || file.includes("\0"))
         return;
     const absolute = path.resolve(project, file);
     if (!isInside(path.resolve(project), absolute))
         return;
     const rel = path.relative(project, absolute).split(path.sep).join("/");
     const settings = /^\.playermind\/(config\.json|profiles\/[^/]+\.json)$/.test(rel);
-    if (!settings && rel.split("/").some(part => ALWAYS_SKIP_DIRS.has(part)))
+    // Folders with a dot belong to tools, such as the map data in .streetsmith.
+    if (!settings && rel.split("/").some((part, i, all) => ALWAYS_SKIP_DIRS.has(part) || part.startsWith(".") && i < all.length - 1))
         return;
     if (!settings && !["luau", "test", "rojo-project", "roblox-xml", "config"].includes(classify(rel, true) ?? "")
         && !/(^|\/)\.(gitignore|playermindignore)$/.test(rel) && !rel.endsWith(".json"))
@@ -44,7 +52,11 @@ const sessionOf = (event) => { const s = event.session_id; return typeof s === "
  * `entry`, the file of this hook, a process of its own does that and the edit doesn't wait.
  */
 export async function beforeEdit(event, project, entry) {
-    if (!project || !path.isAbsolute(project) || event?.hook_event_name !== "PreToolUse" || !subject(event, project))
+    if (!project || !path.isAbsolute(project) || event?.hook_event_name !== "PreToolUse")
+        return;
+    // Before an undo nobody knows yet which files it will touch.
+    const tool = event.tool_name;
+    if (!subjects(event, project).length && !(typeof tool === "string" && UNDO.test(tool)))
         return;
     const ws = await ready(project);
     if (ws)
@@ -60,18 +72,19 @@ export async function afterEdit(event, project, entry) {
             await markDue(ws);
         return;
     }
-    const edited = other.hook_event_name === "PostToolUse" ? subject(event, project) : undefined;
-    if (!edited)
+    const edited = other.hook_event_name === "PostToolUse" ? subjects(event, project) : [];
+    if (!edited.length)
         return;
-    const { rel, settings } = edited;
+    const code = edited.filter((s) => !s.settings).map((s) => s.rel);
     const ws = await ready(project);
     if (!ws)
         return;
     const root = ws.root;
-    if (!settings && INTERFACE.test(await readTextInside(root, rel, 1_000_000).catch(() => "")))
-        await markDue(ws, rel);
+    for (const rel of code)
+        if (INTERFACE.test(await readTextInside(root, rel, 1_000_000).catch(() => "")))
+            await markDue(ws, rel);
     // First the run, because the gate counts what it found.
-    const played = settings ? undefined : await (entry ? afterPlaySoon(ws, sessionOf(event), rel, entry) : afterPlay(ws, sessionOf(event), rel).then((text) => ({ text, waiting: false }))).catch(() => undefined);
+    const played = !code.length ? undefined : await (entry ? afterPlaySoon(ws, sessionOf(event), code, entry) : afterPlay(ws, sessionOf(event), code).then((text) => ({ text, waiting: false }))).catch(() => undefined);
     const result = await opAutopilot(root, { fromEdit: true });
     const d = result.data;
     if (!played?.text && !d.initial && !d.partial && !d.rows.length && !d.retired && !d.changes.added && !d.changes.edited && !d.changes.removed)
